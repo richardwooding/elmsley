@@ -46,7 +46,9 @@ func TestServe(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	var out, errOut syncBuffer
 	done := make(chan int)
-	go func() { done <- Main(ctx, []string{"serve", "../../examples/refunds"}, strings.NewReader(""), &out, &errOut) }()
+	go func() {
+		done <- Main(ctx, []string{"serve", "../../examples/refunds"}, strings.NewReader(""), &out, &errOut)
+	}()
 
 	var addr net.Addr
 	select {
