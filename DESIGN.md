@@ -148,7 +148,7 @@ it can be tested and fuzzed independently of the rest.
 on click
   set customer to the current record
   if customer.status is "overdue" then
-    send email to customer.email using template "reminder"
+    email.send(to: customer.email, template: "reminder")
     set customer.lastReminded to the time
     save customer
     notify "Reminder sent to " & customer.name
@@ -156,12 +156,15 @@ on click
 end click
 
 on openCard
-  set orders to query "orders" where customerId = the current record.id
+  set orders to query "orders" where customerId is the current record.id
   set table "Recent Orders" to orders
 end openCard
 ```
 
-### 4.3 Language sketch (to be formalised)
+### 4.3 Language overview
+
+The normative grammar is [docs/patter-grammar.md](docs/patter-grammar.md); this
+section is an overview.
 
 **Handlers and functions**
 
@@ -185,9 +188,10 @@ end <name>
 | `send <message> [to <object>]` | Dispatch a message. |
 | `pass` | Forward the current message up the hierarchy. |
 | `go to card <ref>` / `go next` | Navigation. |
-| `save <record>` / `delete <record>` / `create record in "<bg>"` | Persistence. Field changes are staged in memory; only `save` writes (one statement, after `beforeSave`, one audit entry). Unsaved changes are discarded when the handler ends, with a checker warning if a modified record is never saved. |
-| `notify "<text>"` / `ask "<question>"` / `confirm "<question>"` | UI feedback/dialogs. |
-| `try … catch err … end try` | Error handling. |
+| `save <record>` / `delete <record>` | Persistence (create with the expression `new record in "<bg>"`). Field changes are staged in memory; only `save` writes (one statement, after `beforeSave`, one audit entry). Unsaved changes are discarded when the handler ends, with a checker warning if a modified record is never saved. |
+| `notify "<text>"` | UI feedback. (`ask` and `confirm` are expressions.) |
+| `try … catch err … end try` / `throw <expr>` | Error handling. |
+| `email.send(to: …, template: …)` | Standard-library operations are namespaced calls with named arguments. |
 
 **Expressions**
 
@@ -198,27 +202,31 @@ end <name>
 - Built-ins always take `the`: `the current record`, `the current card`,
   `the user`, `the date`, `the time`. `the` is required and only valid before a
   built-in, so built-ins can never collide with user variables.
-- Operators: `+ - * /`, `&` (concatenate), `is`, `is not`, `<`, `>`, `<=`, `>=`,
-  `and`, `or`, `not`, `contains`, `is in`.
+- Operators: `+ - * / mod`, `&` (concatenate), `is`, `is not`, `<`, `>`, `<=`,
+  `>=`, `and`, `or`, `not`, `contains`, `is in`, `is a <type>`. There is no `=`.
+- Lists index from 0: `xs[0]`.
 - Comments: `-- to end of line`.
 
 **Data**
 
 ```patter
-set rows to query "orders" where status = "open" order by createdAt desc limit 50
+set rows to query "orders" where status is "open" order by createdAt desc limit 50
 set rows to sql "select * from orders where total > $1" with [1000]
-set resp to get "https://api.example.com/items" from source "inventory"
-set resp to post {sku: s, qty: 3} to "/reserve" from source "inventory"
+set resp to request get "/items" from "inventory"
+set resp to request post "/reserve" from "inventory" with {sku: s, qty: 3}
 ```
 
-`query` is a small structured DSL over bound sources; `sql` is the escape hatch
-(always parameterised — string interpolation into SQL is a checker error).
+`query` is a small structured DSL over bound sources; `sql` is the escape hatch.
+The SQL text must be a string literal (enforced by the grammar), so values can only
+enter through `with` parameters. `request` paths are relative to the declared
+source's base URL.
 
 **AI**
 
 ```patter
 set summary to ask ai "Summarise this ticket in one sentence" with the current record
-set label to ask ai "Classify as bug, feature, or question" with ticket.body as one of ["bug", "feature", "question"]
+set label to ask ai "Classify as bug, feature, or question" with ticket.body
+  as one of ["bug", "feature", "question"]
 ```
 
 `as one of` / `as <record shape>` constrains output and makes the result typed.
@@ -370,5 +378,9 @@ environments, more data sources, WASM extensions, real-time collaboration.
 | Concurrent editing | Single-editor lock per stack | CRDTs are expensive; git covers async collaboration. |
 | Workspace storage | SQLite, with a storage interface for Postgres later | Zero-config single binary now, HA path later. |
 | License | Apache-2.0 | Permissive with patent grant; friendly to company adoption. |
+
+Further language-level decisions (case sensitivity, no `=`, library calls,
+`request`, 0-based indexing, contextual keywords) are recorded in
+[docs/patter-grammar.md §8](docs/patter-grammar.md#8-decisions-made-in-this-grammar).
 
 Still open (not blocking M0): whether there will be a hosted offering.

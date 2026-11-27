@@ -17,7 +17,9 @@ trademark search has been done.
 ## Design
 
 - [x] Resolve open questions in DESIGN.md §9
-- [ ] Write a formal Patter grammar (EBNF) and a one-page spec suitable for LLM prompts
+- [x] Write a formal Patter grammar (EBNF) — docs/patter-grammar.md
+- [x] Review grammar decisions in docs/patter-grammar.md §8
+- [ ] One-page Patter spec suitable for LLM prompts
 
 ## Build
 
