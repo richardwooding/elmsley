@@ -1,0 +1,24 @@
+# TODO
+
+## Claim the names (do soon)
+
+Checked 2026-11-27 via DNS/GitHub only — not proof of availability, and no
+trademark search has been done.
+
+- [ ] Register `elmsley.dev` (no DNS at time of check)
+- [ ] Optionally register `elmsley.sh` / `elmsley.io` / `elmsley.app` (also no DNS)
+- [ ] Register `patterlang.dev` (and/or `patterlang.org`)
+- [ ] Create GitHub org for the project — `elmsley` user is taken; try `elmsley-dev` or `elmsleyhq`
+- [ ] Create GitHub org `patter-lang` (was available)
+- [ ] USPTO trademark search for "Elmsley" and "Patter" (software classes 9 and 42)
+- [ ] Once an org exists, move the repo and update the module path in `go.mod`
+      (currently `github.com/richardwooding/elmsley`)
+
+## Design
+
+- [ ] Resolve open questions in DESIGN.md §9
+- [ ] Write a formal Patter grammar (EBNF) and a one-page spec suitable for LLM prompts
+
+## Build
+
+See DESIGN.md §8 for milestones M0–M5. Start with M0 (Patter core).
