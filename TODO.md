@@ -23,4 +23,13 @@ trademark search has been done.
 
 ## Build
 
-See DESIGN.md §8 for milestones M0–M5. Start with M0 (Patter core).
+See DESIGN.md §8 for milestones M0–M5.
+
+M0 — Patter core:
+
+- [x] Lexer (`internal/patter/lexer`)
+- [x] AST and parser (`internal/patter/ast`, `internal/patter/parser`)
+- [ ] Parser: cap expression nesting depth so pathological input can't recurse without bound
+- [ ] Formatter (`elmsley fmt`), using lexer comments
+- [ ] Interpreter for expressions, statements and handlers
+- [ ] `elmsley run file.pat` for quick testing

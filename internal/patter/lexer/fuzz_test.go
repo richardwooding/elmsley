@@ -11,7 +11,7 @@ import (
 // lexing terminates, ends in EOF, positions advance monotonically, every
 // non-synthetic token's Lit is exactly its source span, and NLs never repeat.
 func FuzzLexer(f *testing.F) {
-	if src, err := os.ReadFile("testdata/refund.pat"); err == nil {
+	if src, err := os.ReadFile("../testdata/refund.pat"); err == nil {
 		f.Add(src)
 	}
 	for _, s := range []string{

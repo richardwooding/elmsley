@@ -259,7 +259,7 @@ func TestEOFIsSticky(t *testing.T) {
 
 // TestGrammarExample lexes the full example from docs/patter-grammar.md §7.
 func TestGrammarExample(t *testing.T) {
-	src, err := os.ReadFile("testdata/refund.pat")
+	src, err := os.ReadFile("../testdata/refund.pat")
 	if err != nil {
 		t.Fatal(err)
 	}
