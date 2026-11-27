@@ -58,6 +58,10 @@ func NewMemStore(s *stack.Stack) *MemStore {
 	return m
 }
 
+// EmptyRecord returns a record of bg with every field empty, in schema
+// order, and Origin set to bg. Stores build their records from it.
+func EmptyRecord(bg *stack.Background) *interp.Record { return newRecord(bg) }
+
 // newRecord returns an empty record with every field of bg, in schema order.
 func newRecord(bg *stack.Background) *interp.Record {
 	r := interp.NewRecord()
@@ -72,7 +76,22 @@ func (m *MemStore) List(_ context.Context, bg *stack.Background, q *interp.Query
 	m.mu.Lock()
 	rows := append([]*interp.Record(nil), m.tables[bg.ID]...)
 	m.mu.Unlock()
+	rows, err := FilterRecords(rows, bg, q)
+	if err != nil {
+		return nil, err
+	}
+	out := &interp.List{Elems: make([]interp.Value, len(rows))}
+	for i, r := range rows {
+		out.Elems[i] = r.Clone()
+	}
+	return out, nil
+}
 
+// FilterRecords applies a query's condition, order, limit and offset to
+// records held in memory, with the same meaning a database would give them.
+// With a nil query it orders by key. It is for stores that cannot run
+// queries themselves.
+func FilterRecords(rows []*interp.Record, bg *stack.Background, q *interp.Query) ([]*interp.Record, error) {
 	order := []*ast.OrderItem{{Column: &ast.Ident{Name: bg.Key}}}
 	if q != nil {
 		if q.Where != nil {
@@ -100,27 +119,24 @@ func (m *MemStore) List(_ context.Context, bg *stack.Background, q *interp.Query
 			order = q.OrderBy
 		}
 	}
+	rows = append([]*interp.Record(nil), rows...)
 	sortRecords(rows, order)
-
-	if q != nil {
-		offset, err := whole(q.Offset, "offset")
-		if err != nil {
-			return nil, err
-		}
-		limit, err := whole(q.Limit, "limit")
-		if err != nil {
-			return nil, err
-		}
-		rows = rows[min(offset, len(rows)):]
-		if limit >= 0 && limit < len(rows) {
-			rows = rows[:limit]
-		}
+	if q == nil {
+		return rows, nil
 	}
-	out := &interp.List{Elems: make([]interp.Value, len(rows))}
-	for i, r := range rows {
-		out.Elems[i] = r.Clone()
+	offset, err := whole(q.Offset, "offset")
+	if err != nil {
+		return nil, err
 	}
-	return out, nil
+	limit, err := whole(q.Limit, "limit")
+	if err != nil {
+		return nil, err
+	}
+	rows = rows[min(offset, len(rows)):]
+	if limit >= 0 && limit < len(rows) {
+		rows = rows[:limit]
+	}
+	return rows, nil
 }
 
 // whole converts a limit or offset to an int; Empty means none (-1 for

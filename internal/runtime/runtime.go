@@ -11,7 +11,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"sort"
 
 	"github.com/richardwooding/elmsley/internal/patter/ast"
 	"github.com/richardwooding/elmsley/internal/patter/interp"
@@ -21,8 +20,12 @@ import (
 
 // Runtime is a loaded stack ready to run.
 type Runtime struct {
-	Stack   *stack.Stack
-	Store   Store
+	Stack *stack.Stack
+	Store Store
+	// Sources runs `sql` and `request`. Nil means they are unavailable, as
+	// when running on seed data.
+	Sources Sources
+
 	scripts map[*stack.Script]*interp.Script
 	cards   []*stack.Card // navigation order
 }
@@ -69,6 +72,12 @@ func (rt *Runtime) chain(bgID, cardID, partID string) []*interp.Script {
 	return out
 }
 
+// Sources reaches live data sources for `sql` and `request`.
+type Sources interface {
+	SQL(ctx context.Context, source, query string, args []interp.Value) (*interp.List, error)
+	Request(ctx context.Context, source, method, path string, data interp.Value) (interp.Value, error)
+}
+
 // Client is the user interface a Session talks to.
 type Client interface {
 	Notify(ctx context.Context, msg string) error
@@ -78,7 +87,7 @@ type Client interface {
 
 // Session is one user's visit to a stack.
 type Session struct {
-	interp.BaseHost // sql, request and ask ai are not available yet
+	interp.BaseHost // ask ai is not available yet
 
 	rt     *Runtime
 	client Client
@@ -372,5 +381,3 @@ func (s *Session) label(p *stack.Part) string {
 	}
 	return p.Label
 }
-
-func sortStrings(ss []string) { sort.Strings(ss) }

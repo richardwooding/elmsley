@@ -10,12 +10,23 @@ import (
 	"github.com/richardwooding/elmsley/internal/stack"
 )
 
+// FieldValue converts a value read from a data source (YAML, JSON or a
+// database driver) to a Patter value for a field of type typ. Dates may
+// arrive as time.Time or as text.
+func FieldValue(v any, typ string) interp.Value { return fromYAML(v, typ) }
+
 // fromYAML converts a value from a stack file (seed data, card values) to a
 // Patter value. The stack validator has already checked it suits typ.
 func fromYAML(v any, typ string) interp.Value {
 	switch v := v.(type) {
 	case nil:
 		return interp.Empty{}
+	case int16:
+		return interp.Number(v)
+	case int32:
+		return interp.Number(v)
+	case float32:
+		return interp.Number(v)
 	case string:
 		if typ == stack.Date {
 			if d, ok := parseDate(v); ok {
@@ -60,7 +71,7 @@ func fromInput(raw any, f *stack.Field) (interp.Value, error) {
 		return interp.Empty{}, nil
 	}
 	if f == nil {
-		return fromJSON(raw), nil
+		return interp.FromJSON(raw), nil
 	}
 	switch f.Type {
 	case stack.Text:
@@ -102,36 +113,4 @@ func fieldLabel(f *stack.Field) string {
 		return f.Label
 	}
 	return f.Name
-}
-
-// fromJSON converts decoded JSON to a Patter value.
-func fromJSON(v any) interp.Value {
-	switch v := v.(type) {
-	case nil:
-		return interp.Empty{}
-	case string:
-		return interp.Text(v)
-	case float64:
-		return interp.Number(v)
-	case bool:
-		return interp.Bool(v)
-	case []any:
-		l := &interp.List{Elems: make([]interp.Value, len(v))}
-		for i, e := range v {
-			l.Elems[i] = fromJSON(e)
-		}
-		return l
-	case map[string]any:
-		r := interp.NewRecord()
-		keys := make([]string, 0, len(v))
-		for k := range v {
-			keys = append(keys, k)
-		}
-		sortStrings(keys)
-		for _, k := range keys {
-			r.Set(k, fromJSON(v[k]))
-		}
-		return r
-	}
-	return interp.Text(fmt.Sprint(v))
 }

@@ -181,7 +181,7 @@ func TestSession(t *testing.T) {
 		t.Fatalf("confirm = %+v", d)
 	}
 	c.send(map[string]any{"type": "answer", "id": d.ID, "ok": true})
-	if got := summary(c.until("view")); got != "notify:Payment failed: not supported here | view:Refund Request" {
+	if got := summary(c.until("view")); got != "notify:Payment failed: request needs live data sources; run with --data live | view:Refund Request" {
 		t.Errorf("after confirm: %s", got)
 	}
 

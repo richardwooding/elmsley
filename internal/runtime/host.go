@@ -263,6 +263,34 @@ func (s *Session) Delete(ctx context.Context, r *interp.Record) error {
 	return s.send(ctx, s.locationChain(""), nil, "openCard")
 }
 
+// SQL runs `sql "…"`. Without `from`, it uses the stack's only postgres source.
+func (s *Session) SQL(ctx context.Context, query string, args []interp.Value, source string) (*interp.List, error) {
+	if s.rt.Sources == nil {
+		return nil, errors.New("sql needs live data sources; run with --data live")
+	}
+	if source == "" {
+		var pg []string
+		for name, src := range s.rt.Stack.Sources {
+			if src.Kind == stack.Postgres {
+				pg = append(pg, name)
+			}
+		}
+		if len(pg) != 1 {
+			return nil, errors.New("this stack has more than one postgres source (or none); say which with `from`")
+		}
+		source = pg[0]
+	}
+	return s.rt.Sources.SQL(ctx, source, query, args)
+}
+
+// Request runs `request … from "source"`.
+func (s *Session) Request(ctx context.Context, method, path, source string, data interp.Value) (interp.Value, error) {
+	if s.rt.Sources == nil {
+		return nil, errors.New("request needs live data sources; run with --data live")
+	}
+	return s.rt.Sources.Request(ctx, source, method, path, data)
+}
+
 func (s *Session) Query(ctx context.Context, q *interp.Query) (*interp.List, error) {
 	bg := s.rt.Stack.Background(q.Background)
 	if bg == nil || !bg.IsBound() {

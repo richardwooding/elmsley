@@ -54,3 +54,17 @@ M2 — Web UI, browse mode:
 - [ ] Chart and embed parts (placeholders for now)
 - [ ] Browser-level end-to-end test (e.g. chromedp) — protocol is covered by Go WebSocket tests
 - [ ] Accessibility review of the client (keyboard paths, screen reader labels)
+
+M3 — Data:
+
+- [x] Workspace file (`elmsley.yaml`, `internal/workspace`) with `${ENV}` secrets
+- [x] Postgres store and `sql` (`internal/data/postgres`), query conditions as parameterised SQL;
+      equivalence test against the in-memory store
+- [x] REST `request` and REST-backed backgrounds (`internal/data/rest`)
+- [x] `elmsley serve --data seed|live|auto --workspace …`
+- [x] Live end-to-end test of the refunds example (Postgres + fake payments API)
+- [ ] Encrypted secret store in the workspace DB (DESIGN §7), instead of env only
+- [ ] Postgres schema introspection: check a background's fields against its table
+- [ ] Environments (dev/staging/prod source mappings)
+- [ ] REST: pagination for large collections; server-side filtering where the API supports it
+- [ ] `email` and other standard-library modules

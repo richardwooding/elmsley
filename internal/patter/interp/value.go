@@ -3,6 +3,7 @@ package interp
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"math"
 	"sort"
 	"strconv"
@@ -171,6 +172,45 @@ func formatNumber(f float64) string {
 		return strconv.FormatFloat(f, 'f', -1, 64)
 	}
 	return strconv.FormatFloat(f, 'g', -1, 64)
+}
+
+// FromJSON converts data decoded by encoding/json (into any) to a Patter
+// value: null is empty, objects become records with fields in sorted order.
+func FromJSON(v any) Value {
+	switch v := v.(type) {
+	case nil:
+		return Empty{}
+	case string:
+		return Text(v)
+	case float64:
+		return Number(v)
+	case json.Number:
+		f, err := v.Float64()
+		if err != nil {
+			return Text(v.String())
+		}
+		return Number(f)
+	case bool:
+		return Bool(v)
+	case []any:
+		l := &List{Elems: make([]Value, len(v))}
+		for i, e := range v {
+			l.Elems[i] = FromJSON(e)
+		}
+		return l
+	case map[string]any:
+		r := NewRecord()
+		keys := make([]string, 0, len(v))
+		for k := range v {
+			keys = append(keys, k)
+		}
+		sort.Strings(keys)
+		for _, k := range keys {
+			r.Set(k, FromJSON(v[k]))
+		}
+		return r
+	}
+	return Text(fmt.Sprint(v))
 }
 
 // JSONValue converts a value to plain Go data that encoding/json encodes as

@@ -1,0 +1,114 @@
+// Package workspace reads elmsley.yaml: the connection details for the data
+// sources stacks refer to by name. Stacks never hold connection details or
+// secrets; the workspace does, and secrets come from the environment.
+//
+//	sources:
+//	  billing-db:
+//	    url: ${BILLING_DB_URL}              # postgres connection string
+//	  payments:
+//	    url: https://payments.example.com/api
+//	    headers:
+//	      Authorization: Bearer ${PAYMENTS_TOKEN}
+//	    timeout: 10s                         # rest only; default 30s
+//
+// ${NAME} is replaced by the environment variable NAME in url and header
+// values; a variable that is not set is an error, so a missing secret is
+// caught at startup rather than sent as an empty string.
+package workspace
+
+import (
+	"bytes"
+	"errors"
+	"fmt"
+	"os"
+	"regexp"
+	"sort"
+	"strings"
+	"time"
+
+	"go.yaml.in/yaml/v3"
+)
+
+// Workspace is a loaded elmsley.yaml.
+type Workspace struct {
+	Path    string
+	Sources map[string]*Source
+}
+
+// Source is how to reach one data source.
+type Source struct {
+	URL     string            `yaml:"url"`
+	Headers map[string]string `yaml:"headers,omitempty"`
+	Timeout time.Duration     `yaml:"timeout,omitempty"`
+}
+
+type file struct {
+	Sources map[string]*Source `yaml:"sources"`
+}
+
+var envRef = regexp.MustCompile(`\$\{([A-Za-z_][A-Za-z0-9_]*)\}`)
+
+// Load reads a workspace file, expanding ${NAME} from lookup (os.LookupEnv
+// if nil).
+func Load(path string, lookup func(string) (string, bool)) (*Workspace, error) {
+	if lookup == nil {
+		lookup = os.LookupEnv
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return nil, err
+	}
+	var f file
+	dec := yaml.NewDecoder(bytes.NewReader(data))
+	dec.KnownFields(true)
+	if err := dec.Decode(&f); err != nil {
+		return nil, fmt.Errorf("%s: %s", path, strings.TrimPrefix(err.Error(), "yaml: "))
+	}
+
+	ws := &Workspace{Path: path, Sources: map[string]*Source{}}
+	var problems []string
+	names := make([]string, 0, len(f.Sources))
+	for name := range f.Sources {
+		names = append(names, name)
+	}
+	sort.Strings(names)
+	for _, name := range names {
+		src := f.Sources[name]
+		if src == nil || src.URL == "" {
+			problems = append(problems, fmt.Sprintf("source %q: url is required", name))
+			continue
+		}
+		expand := func(what, s string) string {
+			return envRef.ReplaceAllStringFunc(s, func(ref string) string {
+				v, ok := lookup(envRef.FindStringSubmatch(ref)[1])
+				if !ok {
+					problems = append(problems, fmt.Sprintf("source %q: %s uses %s, which is not set", name, what, ref))
+				}
+				return v
+			})
+		}
+		out := &Source{URL: expand("url", src.URL), Timeout: src.Timeout}
+		if len(src.Headers) > 0 {
+			out.Headers = map[string]string{}
+			for k, v := range src.Headers {
+				out.Headers[k] = expand("header "+k, v)
+			}
+		}
+		ws.Sources[name] = out
+	}
+	if len(problems) > 0 {
+		return nil, fmt.Errorf("%s: %s", path, strings.Join(problems, "; "))
+	}
+	return ws, nil
+}
+
+// ErrNoSource is returned by Source for a name the workspace does not define.
+var ErrNoSource = errors.New("not defined in the workspace")
+
+// Source returns the named source.
+func (w *Workspace) Source(name string) (*Source, error) {
+	if s := w.Sources[name]; s != nil {
+		return s, nil
+	}
+	return nil, fmt.Errorf("source %q: %w (%s)", name, ErrNoSource, w.Path)
+}

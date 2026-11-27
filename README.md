@@ -36,17 +36,26 @@ go run ./cmd/elmsley check examples/refunds
 
 ```sh
 go run ./cmd/elmsley serve examples/refunds
-# Serving Refunds at http://localhost:8080 (in-memory data from seed/)
+# Serving Refunds at http://localhost:8080 (seed data in memory)
 ```
 
 Scripts run on the server; the browser draws cards and sends clicks and edits
-over a WebSocket. Until data sources are connected (M3), bound backgrounds use
-the records in the stack's `seed/` folder, held in memory. `--role manager`
+over a WebSocket. Without a workspace, bound backgrounds use the records in the
+stack's `seed/` folder, held in memory. `--role manager`
 sets `the user.role`, which the example's approval rule checks.
 
 The client lives in [web/](web): TypeScript built with esbuild's Go API and
 embedded in the binary. After changing `web/src`, run `go generate ./web`;
 `cd web && npm install && npm run check` type-checks it (optional, needs Node).
+
+## Live data
+
+Stacks name their data sources; an `elmsley.yaml` workspace says how to reach
+them, with secrets taken from environment variables. When `elmsley.yaml`
+exists, `elmsley serve` uses it (force either way with `--data live|seed`).
+Postgres sources store records and run `sql`; REST sources run `request` and
+can back a background too. To run the example live, see
+[examples/refunds/elmsley.example.yaml](examples/refunds/elmsley.example.yaml).
 
 ## Stacks
 

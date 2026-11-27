@@ -32,7 +32,8 @@ on click
     set refund.paymentRef to result.id
     set refund.approvedBy to the user.email
     save refund
-    email.send(to: refund.customerEmail, template: "refund-approved", data: refund)
+    -- Emailing the customer arrives with the standard library:
+    -- email.send(to: refund.customerEmail, template: "refund-approved", data: refund)
     notify "Refund approved"
   catch err
     notify "Payment failed: " & err.message

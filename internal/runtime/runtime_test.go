@@ -250,7 +250,7 @@ func TestApproveWithoutPayments(t *testing.T) {
 	if err := s.Event(ctx, "approve", "click"); err != nil {
 		t.Fatal(err)
 	}
-	if strings.Join(c.notes, "|") != "Payment failed: not supported here" {
+	if strings.Join(c.notes, "|") != "Payment failed: request needs live data sources; run with --data live" {
 		t.Errorf("notes = %v", c.notes)
 	}
 }

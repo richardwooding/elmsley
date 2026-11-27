@@ -82,6 +82,9 @@ func TestServeErrors(t *testing.T) {
 	os.WriteFile(filepath.Join(bad, "cards", "c", "card.yaml"), []byte("name: C\n"), 0o644)
 	os.WriteFile(filepath.Join(bad, "cards", "c", "card.pat"), []byte("on openCard\n  notify x\nend openCard\n"), 0o644)
 
+	emptyWS := filepath.Join(t.TempDir(), "elmsley.yaml")
+	os.WriteFile(emptyWS, []byte("sources: {}\n"), 0o644)
+
 	invalid := t.TempDir()
 	os.WriteFile(filepath.Join(invalid, "stack.yaml"), []byte("nom: S\n"), 0o644)
 
@@ -97,6 +100,9 @@ func TestServeErrors(t *testing.T) {
 		{"script errors", []string{"serve", bad}, exitError, "x is not set"},
 		{"invalid stack", []string{"serve", invalid}, exitError, "field nom not found"},
 		{"missing dir", []string{"serve", filepath.Join(bad, "nope")}, exitError, "no such file"},
+		{"bad data mode", []string{"serve", "--data", "cloud", "../../examples/refunds"}, exitUsage, "--data must be seed, live or auto"},
+		{"live without workspace", []string{"serve", "--data", "live", "--workspace", filepath.Join(bad, "none.yaml"), "../../examples/refunds"}, exitError, "no such file"},
+		{"live with missing source", []string{"serve", "--data", "live", "--workspace", emptyWS, "../../examples/refunds"}, exitError, `source "billing-db": not defined in the workspace`},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

@@ -1,0 +1,14 @@
+# Workspace for running the refunds example against live sources.
+# Copy to elmsley.yaml (in the directory you run elmsley from), then:
+#   export BILLING_DB_URL=postgres://user:pass@localhost:5432/billing
+#   psql "$BILLING_DB_URL" -f examples/refunds/schema.sql
+#   go run ./examples/refunds/fake-payments &        # or a real payments API
+#   export PAYMENTS_URL=http://localhost:8090 PAYMENTS_TOKEN=dev
+#   go run ./cmd/elmsley serve --role manager examples/refunds
+sources:
+  billing-db:
+    url: ${BILLING_DB_URL}
+  payments:
+    url: ${PAYMENTS_URL}
+    headers:
+      Authorization: Bearer ${PAYMENTS_TOKEN}
