@@ -54,6 +54,7 @@ function receive(m: ServerMsg): void {
       break;
     case "error":
       toast(m.message, "error");
+      editor.onError();
       break;
     case "dialog":
       void dialog(m.kind, m.prompt).then((r) => send({ type: "answer", id: m.id, ok: r.ok, value: r.value }));
@@ -66,6 +67,15 @@ function receive(m: ServerMsg): void {
       break;
     case "script":
       editor.onScript(m.script);
+      break;
+    case "aiStep":
+      editor.onAIStep(m.message);
+      break;
+    case "aiProposal":
+      editor.onAIProposal(m.proposal);
+      break;
+    case "aiResult":
+      editor.onAIResult(m);
       break;
   }
 }

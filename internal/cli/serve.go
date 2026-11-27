@@ -12,6 +12,7 @@ import (
 	"os/user"
 	"time"
 
+	"github.com/richardwooding/elmsley/internal/ai"
 	"github.com/richardwooding/elmsley/internal/data"
 	"github.com/richardwooding/elmsley/internal/edit"
 	"github.com/richardwooding/elmsley/internal/patter/check"
@@ -35,6 +36,7 @@ func serveCmd(ctx context.Context, args []string, stdout, stderr io.Writer) int 
 	dataMode := fset.String("data", "auto", "where records come from: seed (the stack's seed/ files, in memory), live (the workspace's sources), or auto (live if the workspace file exists)")
 	wsPath := fset.String("workspace", "elmsley.yaml", "workspace file with the data sources' connection details")
 	editable := fset.Bool("edit", true, "let browsers edit the stack (one at a time); edits are saved to stack-dir")
+	useAI := fset.Bool("ai", true, "offer the AI features (authoring, script help, ask ai); they call the Claude API")
 	fset.Usage = func() {
 		fmt.Fprintln(stderr, "Usage: elmsley serve [flags] stack-dir")
 		fset.PrintDefaults()
@@ -73,10 +75,18 @@ func serveCmd(ctx context.Context, args []string, stdout, stderr io.Writer) int 
 		return exitError
 	}
 
+	// The workspace, if there is one, configures data sources and AI.
+	var ws *workspace.Workspace
+	if _, err := os.Stat(*wsPath); err == nil || *dataMode == "live" {
+		if ws, err = workspace.Load(*wsPath, nil); err != nil {
+			fmt.Fprintf(stderr, "elmsley serve: %v\n", err)
+			return exitError
+		}
+	}
 	mode := *dataMode
 	if mode == "auto" {
 		mode = "seed"
-		if _, err := os.Stat(*wsPath); err == nil {
+		if ws != nil {
 			mode = "live"
 		}
 	}
@@ -87,11 +97,6 @@ func serveCmd(ctx context.Context, args []string, stdout, stderr io.Writer) int 
 	case "seed":
 		store, dataNote = runtime.NewMemStore(s), "seed data in memory"
 	case "live":
-		ws, err := workspace.Load(*wsPath, nil)
-		if err != nil {
-			fmt.Fprintf(stderr, "elmsley serve: %v\n", err)
-			return exitError
-		}
 		connectCtx, cancel := context.WithTimeout(ctx, 15*time.Second)
 		conns, err := data.Connect(connectCtx, s, ws)
 		cancel()
@@ -112,6 +117,15 @@ func serveCmd(ctx context.Context, args []string, stdout, stderr io.Writer) int 
 		return exitError
 	}
 	rt.Sources = sources
+	var model *ai.Client
+	if *useAI {
+		cfg := ai.Config{}
+		if ws != nil && ws.AI != nil {
+			cfg.Model, cfg.APIKey = ws.AI.Model, ws.AI.APIKey
+		}
+		model = ai.New(cfg)
+		rt.AI = model
+	}
 	name := "user"
 	if u, err := user.Current(); err == nil {
 		name = u.Username
@@ -123,6 +137,7 @@ func serveCmd(ctx context.Context, args []string, stdout, stderr io.Writer) int 
 	srv := server.New(rt, server.Options{
 		Assets: web.Assets(),
 		Editor: editor,
+		AI:     model,
 		User: func(*http.Request) *interp.Record {
 			return interp.NewRecord().Set("name", interp.Text(name)).Set("role", interp.Text(*role))
 		},
@@ -134,7 +149,11 @@ func serveCmd(ctx context.Context, args []string, stdout, stderr io.Writer) int 
 		return exitError
 	}
 	hs := &http.Server{Handler: srv, ReadHeaderTimeout: 10 * time.Second}
-	fmt.Fprintf(stdout, "Serving %s at http://%s (%s)\n", s.Name, ln.Addr(), dataNote)
+	aiNote := "AI off"
+	if model != nil {
+		aiNote = "AI: " + model.Model()
+	}
+	fmt.Fprintf(stdout, "Serving %s at http://%s (%s; %s)\n", s.Name, ln.Addr(), dataNote, aiNote)
 
 	errc := make(chan error, 1)
 	go func() { errc <- hs.Serve(ln) }()

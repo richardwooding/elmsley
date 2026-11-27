@@ -3,7 +3,7 @@
 // operation sent to the server, which validates it, saves it to the stack's
 // files and sends everyone a fresh view.
 
-import type { ClientMsg, Diagnostic, EditOp, EditorState, Outcome, PartChanges, PartView, View } from "./protocol";
+import type { ClientMsg, Diagnostic, EditOp, EditorState, Outcome, PartChanges, PartView, Proposal, View } from "./protocol";
 import type { Renderer } from "./render";
 import { dialog, el, toast } from "./ui";
 
@@ -12,13 +12,19 @@ type Send = (m: ClientMsg) => void;
 const PART_KINDS = ["field", "button", "table", "text", "image", "chart", "embed"];
 
 export class Editor {
-  private state: EditorState = { available: false, editing: false };
+  private state: EditorState = { available: false, ai: false, editing: false };
   private selected: string | null = null;
   private diagnostics: Diagnostic[] = [];
   private pendingScript: ((s: { path: string; text: string }) => void) | null = null;
   private openScript: ScriptEditor | null = null;
   private inspectorKey = ""; // what the inspector last showed, to skip needless rebuilds
   private inspectorFor = ""; // which part or card it is about
+
+  // The AI panel's state lives here, as the inspector is rebuilt often.
+  private aiDraft = "";
+  private aiRunning = false;
+  private aiSteps: string[] = [];
+  private aiProposal: Proposal | null = null;
 
   constructor(
     private readonly r: Renderer,
@@ -53,6 +59,37 @@ export class Editor {
     this.inspectorKey = ""; // rebuild
     this.openScript?.showDiagnostics(this.diagnostics);
     if (this.r.view) this.renderInspector(this.r.view);
+  }
+
+  onAIStep(message: string): void {
+    this.aiSteps.push(message);
+    this.refreshInspector();
+  }
+
+  onAIProposal(p: Proposal | null): void {
+    this.aiRunning = false;
+    this.aiProposal = p;
+    if (p) this.aiSteps = [];
+    this.refreshInspector();
+  }
+
+  onAIResult(r: { explanation?: string; fix?: { script: string; summary: string } }): void {
+    this.openScript?.showAIResult(r);
+  }
+
+  /** onError ends anything waiting on the server, such as an AI run. */
+  onError(): void {
+    if (this.aiRunning) {
+      this.aiRunning = false;
+      this.refreshInspector();
+    }
+    this.openScript?.showAIResult(null);
+  }
+
+  private refreshInspector(): void {
+    this.inspectorKey = "";
+    this.inspectorFor = "";
+    if (this.r.view && this.state.editing) this.renderInspector(this.r.view);
   }
 
   onScript(s: { path: string; text: string }): void {
@@ -327,8 +364,60 @@ export class Editor {
     ];
   }
 
+  private aiPanel(v: View): HTMLElement[] {
+    if (!this.state.ai) return [];
+    const box = el("section", { class: "ai-panel" }, el("h3", { class: "insp-sub ai-title" }, "✦ Ask AI"));
+    if (this.aiProposal) {
+      const p = this.aiProposal;
+      const apply = el("button", { type: "button", class: "btn btn-primary" }, "Apply");
+      apply.addEventListener("click", () => this.send({ type: "aiApply" }));
+      const discard = el("button", { type: "button", class: "btn" }, "Discard");
+      discard.addEventListener("click", () => this.send({ type: "aiDiscard" }));
+      const changes = p.changes ?? [];
+      const problems = (p.diagnostics ?? []).length;
+      box.append(
+        el("p", { class: "ai-summary" }, p.summary || "Done."),
+        changes.length > 0
+          ? el("ol", { class: "ai-changes" }, ...changes.map((c) => el("li", {}, c)))
+          : el("p", { class: "insp-note" }, "No changes."),
+        ...(problems > 0 ? [el("p", { class: "ai-warn" }, `${problems} problem${problems === 1 ? "" : "s"} would remain after applying.`)] : []),
+        el("div", { class: "insp-actions" }, ...(changes.length > 0 ? [apply] : []), discard),
+      );
+      return [box];
+    }
+    if (this.aiRunning) {
+      const cancel = el("button", { type: "button", class: "btn" }, "Stop");
+      cancel.addEventListener("click", () => this.send({ type: "aiCancel" }));
+      box.append(
+        el("p", { class: "ai-working" }, "Working on it…"),
+        el("ul", { class: "ai-steps" }, ...this.aiSteps.map((s) => el("li", {}, s))),
+        el("div", { class: "insp-actions" }, cancel),
+      );
+      return [box];
+    }
+    const input = el("textarea", { class: "input ai-input", rows: "3", placeholder: "Describe what to build or change, e.g. “Add a button that exports the pending refunds”" });
+    input.value = this.aiDraft;
+    input.addEventListener("input", () => (this.aiDraft = input.value));
+    const run = el("button", { type: "button", class: "btn btn-primary" }, "Ask");
+    const go = () => {
+      const request = input.value.trim();
+      if (!request) return;
+      this.aiRunning = true;
+      this.aiSteps = [];
+      this.aiDraft = "";
+      this.send({ type: "aiAuthor", request, focus: v.kind === "card" ? { card: v.card } : { background: v.background } });
+      this.refreshInspector();
+    };
+    run.addEventListener("click", go);
+    input.addEventListener("keydown", (e) => {
+      if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) go();
+    });
+    box.append(input, el("div", { class: "insp-actions" }, run, el("span", { class: "script-hint" }, "You review every change before it is saved")));
+    return [box];
+  }
+
   private cardPanel(v: View): HTMLElement[] {
-    const out: HTMLElement[] = [el("h2", { class: "insp-title" }, v.title)];
+    const out: HTMLElement[] = [el("h2", { class: "insp-title" }, v.title), ...this.aiPanel(v)];
     if (v.kind === "card") {
       const name = el("input", { class: "input", type: "text" });
       name.value = v.title;
@@ -406,19 +495,30 @@ export class Editor {
       this.send({ type: "script", op: target });
     });
     this.openScript?.close();
-    this.openScript = new ScriptEditor(title, script.path, script.text, (text) => this.edit({ op: "setScript", ...target, script: text }), () => {
-      this.openScript = null;
-    });
+    this.openScript = new ScriptEditor(
+      title,
+      script.path,
+      script.text,
+      (text) => this.edit({ op: "setScript", ...target, script: text }),
+      () => {
+        this.openScript = null;
+      },
+      this.state.ai ? (mode, text, instruction) => this.send({ type: "aiScript", mode, op: target, text, instruction }) : null,
+    );
     this.openScript.showDiagnostics(this.diagnostics);
     if (line) this.openScript.goToLine(line);
   }
 }
 
 /** ScriptEditor is a dialog for editing one script. */
+type AskScript = (mode: "explain" | "fix", text: string, instruction: string) => void;
+
 class ScriptEditor {
   private readonly d: HTMLDialogElement;
   private readonly text: HTMLTextAreaElement;
   private readonly list = el("ul", { class: "diagnostics" });
+  private readonly aiOut = el("div", { class: "ai-out", hidden: "" });
+  private beforeAI: string | null = null; // text before an AI fix, for undo
 
   constructor(
     title: string,
@@ -426,6 +526,7 @@ class ScriptEditor {
     source: string,
     save: (text: string) => void,
     onClose: () => void,
+    ask: AskScript | null,
   ) {
     this.text = el("textarea", { class: "code", spellcheck: "false", "aria-label": title });
     this.text.value = source;
@@ -442,11 +543,34 @@ class ScriptEditor {
     saveBtn.addEventListener("click", () => save(this.text.value));
     const closeBtn = el("button", { type: "button", class: "btn" }, "Close");
     closeBtn.addEventListener("click", () => this.close());
+    const aiBar: HTMLElement[] = [];
+    if (ask) {
+      const instruction = el("input", { type: "text", class: "input ai-instruction", placeholder: "Describe a change for the AI (optional)" });
+      const explain = el("button", { type: "button", class: "btn" }, "Explain");
+      explain.addEventListener("click", () => {
+        this.showAIBusy("Reading the script…");
+        ask("explain", this.text.value, "");
+      });
+      const fix = el("button", { type: "button", class: "btn" }, "✦ Fix with AI");
+      fix.addEventListener("click", () => {
+        this.showAIBusy("Writing a new version…");
+        ask("fix", this.text.value, instruction.value);
+      });
+      instruction.addEventListener("keydown", (e) => {
+        if (e.key === "Enter") {
+          e.preventDefault();
+          fix.click();
+        }
+      });
+      aiBar.push(el("div", { class: "ai-bar" }, instruction, explain, fix));
+    }
     this.d = el(
       "dialog",
       { class: "dialog script-dialog" },
       el("div", { class: "script-head" }, el("strong", {}, title), el("span", { class: "script-path" }, path)),
+      ...aiBar,
       this.text,
+      this.aiOut,
       this.list,
       el("div", { class: "dialog-actions" }, el("span", { class: "script-hint" }, "⌘S to save · Tab indents"), closeBtn, saveBtn),
     );
@@ -461,6 +585,35 @@ class ScriptEditor {
 
   close(): void {
     if (this.d.open) this.d.close();
+  }
+
+  private showAIBusy(message: string): void {
+    this.aiOut.hidden = false;
+    this.aiOut.replaceChildren(el("p", { class: "ai-working" }, message));
+  }
+
+  /** showAIResult shows an explanation, or puts a fix in the editor (unsaved). Null clears it. */
+  showAIResult(r: { explanation?: string; fix?: { script: string; summary: string } } | null): void {
+    if (!r) {
+      this.aiOut.hidden = true;
+      return;
+    }
+    this.aiOut.hidden = false;
+    if (r.explanation !== undefined) {
+      this.aiOut.replaceChildren(el("p", { class: "ai-summary" }, r.explanation));
+      return;
+    }
+    if (r.fix) {
+      this.beforeAI = this.text.value;
+      this.text.value = r.fix.script;
+      const undo = el("button", { type: "button", class: "btn btn-link" }, "Undo AI change");
+      undo.addEventListener("click", () => {
+        if (this.beforeAI !== null) this.text.value = this.beforeAI;
+        this.beforeAI = null;
+        this.aiOut.hidden = true;
+      });
+      this.aiOut.replaceChildren(el("p", { class: "ai-summary" }, `${r.fix.summary} Not saved yet: review it, then Save.`), undo);
+    }
   }
 
   showDiagnostics(all: Diagnostic[]): void {

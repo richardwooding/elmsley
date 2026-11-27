@@ -1,0 +1,100 @@
+# Patter in one page
+
+Patter is the scripting language of Elmsley, a HyperCard-like builder for
+internal tools. It is English-like but strict: one way to say each thing.
+Full references: docs/patter-grammar.md, docs/patter-semantics.md.
+
+## Files and handlers
+
+A script holds only handlers and functions. Statements end at the end of a line.
+
+```patter
+on click                      -- handles the "click" message
+  notify "Hello"
+end click
+
+on approve id, reason: text   -- parameters, optionally typed
+end approve
+
+function total r: record      -- returns a value
+  return r.amount * 1.15
+end total
+```
+
+`end` must repeat the name. Handlers cannot `return` a value; functions cannot `pass`.
+
+## Statements
+
+```patter
+set x to 1 + 2                -- the only assignment; creates x on first use
+set field "Total" to x        -- a part's value
+set button "Save".visible to false   -- a part property: visible, enabled, label, value
+set r.status to "approved"    -- a record field
+if a is 1 then … else if b then … else … end if
+repeat for each row in rows … end repeat
+repeat while n < 10 … end repeat
+repeat 3 times … end repeat
+exit repeat / next repeat
+return value                  -- functions only
+send refresh                  -- message to the current card
+send refresh with 1, by: x to card "Dashboard"
+pass                          -- let the next script on the path handle it
+go to card "Dashboard" / go to someRecord / go next | previous | first | last
+save r / delete r
+notify "text"
+try … catch err … end try     -- err.message, err.line
+throw "message"
+email.send(to: x)             -- library calls: name(args), named args with label:
+```
+
+## Expressions
+
+- Literals: `12`, `3.5`, `"text"` (escapes `\n \" \\ \u{1F600}`), `true`, `false`,
+  `empty`, lists `[1, 2]`, records `{name: "Ada", "two words": 2}`.
+- Operators, loosest first: `or`, `and`, `not`, comparisons, `&` (join as text),
+  `+ -`, `* / mod`, unary `-`. Comparisons: `is`, `is not`, `<`, `>`, `<=`, `>=`,
+  `contains`, `is in`, `is not in`, `is a number` (type test). There is no `=`.
+  Comparisons do not chain.
+- Access: `r.field`, `xs[0]` (0-based), `r["key"]`, `f(x)`, `.length` on lists and text.
+- Built-ins always take `the`: `the current record`, `the current card`,
+  `the current background`, `the current stack`, `the user`, `the date`, `the time`,
+  `the target` (the object the message was sent to).
+- Parts: `field "Label"`, `button "Label"`, `table "Label"`, `text`, `image`,
+  `chart`, `embed` - by label or ID, on the current card or its background. Also
+  `card "Name"`, `background "Name"`.
+- Data:
+  - `query "background-id" where status is "open" order by createdAt desc limit 10 offset 0`
+    - bare names in `where`/`order by` are the background's fields.
+  - `new record in "background-id"`
+  - `sql "select … where id = $1" with [x] from "source"` (SQL text must be a literal)
+  - `request post "/path" from "source" with {…}` (methods get/post/put/patch/delete;
+    for get/delete, `with` gives query parameters)
+- Dialogs: `ask "Question?"` (text, or empty if cancelled), `confirm "Sure?"` (boolean).
+- AI: `ask ai "prompt" with context as one of ["a", "b"]` (types: text, number,
+  boolean, date, record, any, `list of T`, `one of [...]`, `{field: type, …}`).
+- Long lines: end a line with an operator or `to`, or start the next with
+  `and`, `or`, `&`, `+`, `with`, `as`, `from`. Query clauses may start lines.
+
+## Meaning
+
+- No type conversion: `"1" is 1` is false. `&` turns both sides into text.
+- `empty` equals `""`, `[]` and `{}`; a missing field is `empty`.
+- Conditions must be true or false (`if count > 0`, never `if count`).
+- Lists and records are shared, not copied.
+- A part in a value position is its value: `set n to field "Amount"` stores the value.
+- Record changes stay in memory until `save`. `beforeSave` can `throw` to stop a save.
+- Messages travel part → card → background → stack. Common messages: `click`,
+  `change` (a field was edited), `openCard`, `closeCard`, `openStack`,
+  `beforeSave`, `afterSave`.
+- Built-in functions: `length(x)`, `text(x)`, `number(text)`, `round(n, places)`,
+  `keys(record)`, `append(list, value)`.
+
+## Stacks
+
+A stack has cards and backgrounds. A background bound to a data source
+(`source`, `table`/`path`, `key`, `fields`) shows one record per card; its parts
+are shared by every record, and `the current record` is the record shown. An
+unbound background is a template for standalone cards. Parts sit on a grid
+(default 12 columns): `row`, `col`, `span` (width), `height`, all 1-based.
+A `field` part may `bind` to a background field. Scripts belong to the stack, a
+background, a card, or a part.

@@ -54,6 +54,7 @@ export interface View {
 
 export interface EditorState {
   available: boolean;
+  ai: boolean;
   editing: boolean;
   by?: string;
 }
@@ -84,6 +85,14 @@ export interface PartChanges {
   enabled?: boolean;
 }
 
+/** The authoring agent's proposed edits; see internal/ai/author.go. */
+export interface Proposal {
+  summary: string;
+  ops: EditOp[] | null;
+  changes: string[] | null;
+  diagnostics: Diagnostic[] | null;
+}
+
 /** An edit operation; see internal/edit/edit.go. */
 export interface EditOp {
   op?: string;
@@ -102,7 +111,10 @@ export type ServerMsg =
   | { type: "error"; message: string }
   | { type: "editor"; editor: EditorState }
   | { type: "edited"; outcome: Outcome }
-  | { type: "script"; script: { path: string; text: string } };
+  | { type: "script"; script: { path: string; text: string } }
+  | { type: "aiStep"; message: string }
+  | { type: "aiProposal"; proposal: Proposal | null }
+  | { type: "aiResult"; explanation?: string; fix?: { script: string; summary: string } };
 
 export type Direction = "next" | "previous" | "first" | "last";
 
@@ -114,4 +126,7 @@ export type ClientMsg =
   | { type: "save" | "revert" | "new" | "delete" }
   | { type: "answer"; id: number; ok: boolean; value?: string }
   | { type: "editStart" | "editStop" }
-  | { type: "edit" | "script"; op: EditOp };
+  | { type: "edit" | "script"; op: EditOp }
+  | { type: "aiAuthor"; request: string; focus: { card?: string; background?: string } }
+  | { type: "aiCancel" | "aiApply" | "aiDiscard" }
+  | { type: "aiScript"; mode: "explain" | "fix"; op: EditOp; text: string; instruction?: string };

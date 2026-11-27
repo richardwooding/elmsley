@@ -58,6 +58,17 @@ appear as you go. Every change is saved straight to the stack's files, so it
 shows up in `git diff`, and everyone viewing the stack sees it at once. One
 person edits at a time. Use `--edit=false` to serve a stack read-only.
 
+## AI
+
+With Anthropic credentials available (`ANTHROPIC_API_KEY`, or `ai.api_key` in
+`elmsley.yaml`), edit mode gains **Ask AI**: describe what you want built or
+changed, watch the agent work, then review its proposed changes and apply or
+discard them; nothing is saved until you apply. The script editor gains
+**Explain** and **Fix with AI**, and scripts can use `ask ai "…" with data as
+type` for answers constrained to a Patter type. The default model is
+`claude-opus-5-5`; set `ai.model` to change it, or `--ai=false` to turn the AI
+features off.
+
 ## Live data
 
 Stacks name their data sources; an `elmsley.yaml` workspace says how to reach

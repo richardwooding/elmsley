@@ -116,7 +116,17 @@ A minimal set until the standard library exists: `length(x)`, `text(x)`,
 `number(text)`, `round(n[, places])`, `keys(record)`, `append(list, value)`.
 Library modules such as `email` are supplied by the host environment.
 
-## 11. Query conditions
+## 11. Asking the AI
+
+`ask ai prompt with data as type` sends the prompt and, as JSON, the data to
+the server's AI model. With `as`, the answer is constrained to the type by the
+API's structured outputs and checked again by the interpreter; dates are sent
+as `YYYY-MM-DD` text and come back as dates. A type that allows records of
+unknown shape (`record`, `any`, or one containing them) is requested as JSON
+text and parsed. Without `as`, the answer is text. If the server has no AI
+model, or the model declines, `ask ai` raises a catchable error.
+
+## 12. Query conditions
 
 In a `query … where` condition, an empty column value behaves like SQL `NULL`,
 so the in-memory store and a real database agree: arithmetic or negation
@@ -125,7 +135,7 @@ involving it is `empty`, and `<`, `>`, `<=` and `>=` with it are false. Use
 `contains`, `is in`, `+ - * /`, `&` and unary `-` may involve columns;
 parts of the condition that do not mention a column are ordinary Patter.
 
-## 12. Static checks
+## 13. Static checks
 
 `elmsley check` (package `internal/patter/check`) reports problems before a
 script runs. Inside a stack each script is checked in its own context: the

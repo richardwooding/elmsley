@@ -25,6 +25,8 @@ type Runtime struct {
 	// Sources runs `sql` and `request`. Nil means they are unavailable, as
 	// when running on seed data.
 	Sources Sources
+	// AI answers `ask ai`. Nil means it is unavailable.
+	AI AI
 
 	cur atomic.Pointer[version]
 }
@@ -101,6 +103,11 @@ type Sources interface {
 	Request(ctx context.Context, source, method, path string, data interp.Value) (interp.Value, error)
 }
 
+// AI answers `ask ai prompt with data as type`.
+type AI interface {
+	Ask(ctx context.Context, prompt string, data interp.Value, as ast.Type) (interp.Value, error)
+}
+
 // Client is the user interface a Session talks to.
 type Client interface {
 	Notify(ctx context.Context, msg string) error
@@ -110,7 +117,7 @@ type Client interface {
 
 // Session is one user's visit to a stack.
 type Session struct {
-	interp.BaseHost // ask ai is not available yet
+	interp.BaseHost
 
 	rt     *Runtime
 	v      *version // the version of the stack this session is on

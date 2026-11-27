@@ -12,3 +12,8 @@ sources:
     url: ${PAYMENTS_URL}
     headers:
       Authorization: Bearer ${PAYMENTS_TOKEN}
+# Optional: the AI features. Without this section the Anthropic SDK's usual
+# credential lookup (ANTHROPIC_API_KEY, ...) is used.
+ai:
+  model: claude-opus-5-5
+  api_key: ${ANTHROPIC_API_KEY}

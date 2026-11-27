@@ -291,6 +291,14 @@ func (s *Session) Request(ctx context.Context, method, path, source string, data
 	return s.rt.Sources.Request(ctx, source, method, path, data)
 }
 
+// AskAI runs `ask ai`. The interpreter checks the answer against `as`.
+func (s *Session) AskAI(ctx context.Context, prompt string, data interp.Value, as ast.Type) (interp.Value, error) {
+	if s.rt.AI == nil {
+		return nil, errors.New("ask ai needs an AI model; it is turned off on this server")
+	}
+	return s.rt.AI.Ask(ctx, prompt, data, as)
+}
+
 func (s *Session) Query(ctx context.Context, q *interp.Query) (*interp.List, error) {
 	bg := s.v.stack.Background(q.Background)
 	if bg == nil || !bg.IsBound() {

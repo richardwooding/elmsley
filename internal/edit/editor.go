@@ -26,6 +26,9 @@ type Editor struct {
 // NewEditor returns an editor for the stack in dir, served by rt.
 func NewEditor(dir string, rt *runtime.Runtime) *Editor { return &Editor{dir: dir, rt: rt} }
 
+// Dir returns the stack's directory.
+func (e *Editor) Dir() string { return e.dir }
+
 // LockedError says someone else is editing.
 type LockedError struct{ By string }
 
@@ -105,7 +108,7 @@ func (e *Editor) Apply(id string, op Op) (Outcome, error) {
 	if err := stack.Save(s, e.dir); err != nil {
 		return Outcome{}, fmt.Errorf("saving: %w", err)
 	}
-	out := Outcome{Result: res, Diagnostics: e.diagnostics(s)}
+	out := Outcome{Result: res, Diagnostics: Diagnose(s)}
 	if err := e.rt.Reload(s); err != nil {
 		out.ReloadError = err.Error()
 	}
@@ -118,13 +121,42 @@ func (e *Editor) Check() ([]Diagnostic, error) {
 	if err != nil {
 		return nil, err
 	}
-	return e.diagnostics(s), nil
+	return Diagnose(s), nil
 }
 
-func (e *Editor) diagnostics(s *stack.Stack) []Diagnostic {
+// ApplyAll performs several edits as one: all of them apply and save
+// together, or none do. It is how a reviewed AI proposal is applied.
+func (e *Editor) ApplyAll(id string, ops []Op) (Outcome, error) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	if e.holder != id {
+		return Outcome{}, ErrNotEditing
+	}
+	s, err := stack.Load(e.dir)
+	if err != nil {
+		return Outcome{}, fmt.Errorf("the stack on disk has problems; fix them first: %w", err)
+	}
+	for i, op := range ops {
+		if _, err := Apply(s, op); err != nil {
+			return Outcome{}, fmt.Errorf("change %d of %d (%s): %w", i+1, len(ops), op.Op, err)
+		}
+	}
+	if err := stack.Save(s, e.dir); err != nil {
+		return Outcome{}, fmt.Errorf("saving: %w", err)
+	}
+	out := Outcome{Diagnostics: Diagnose(s)}
+	if err := e.rt.Reload(s); err != nil {
+		out.ReloadError = err.Error()
+	}
+	return out, nil
+}
+
+// Diagnose runs the checker over a stack held in memory, with paths
+// relative to s.Dir.
+func Diagnose(s *stack.Stack) []Diagnostic {
 	out := []Diagnostic{}
 	for _, d := range stackcheck.Stack(s) {
-		rel, err := filepath.Rel(e.dir, d.File)
+		rel, err := filepath.Rel(s.Dir, d.File)
 		if err != nil {
 			rel = d.File
 		}

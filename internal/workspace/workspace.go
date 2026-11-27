@@ -10,9 +10,12 @@
 //	    headers:
 //	      Authorization: Bearer ${PAYMENTS_TOKEN}
 //	    timeout: 10s                         # rest only; default 30s
+//	ai:                                      # optional; for the AI features
+//	  model: claude-opus-5-5                 # default
+//	  api_key: ${ANTHROPIC_API_KEY}          # default: the Anthropic SDK's usual lookup
 //
-// ${NAME} is replaced by the environment variable NAME in url and header
-// values; a variable that is not set is an error, so a missing secret is
+// ${NAME} is replaced by the environment variable NAME in url, header and
+// api_key values; a variable that is not set is an error, so a missing secret is
 // caught at startup rather than sent as an empty string.
 package workspace
 
@@ -33,6 +36,13 @@ import (
 type Workspace struct {
 	Path    string
 	Sources map[string]*Source
+	AI      *AI // nil if the file has no ai section
+}
+
+// AI configures the AI features.
+type AI struct {
+	Model  string `yaml:"model,omitempty"`
+	APIKey string `yaml:"api_key,omitempty"`
 }
 
 // Source is how to reach one data source.
@@ -44,6 +54,7 @@ type Source struct {
 
 type file struct {
 	Sources map[string]*Source `yaml:"sources"`
+	AI      *AI                `yaml:"ai"`
 }
 
 var envRef = regexp.MustCompile(`\$\{([A-Za-z_][A-Za-z0-9_]*)\}`)
@@ -95,6 +106,15 @@ func Load(path string, lookup func(string) (string, bool)) (*Workspace, error) {
 			}
 		}
 		ws.Sources[name] = out
+	}
+	if f.AI != nil {
+		ws.AI = &AI{Model: f.AI.Model, APIKey: envRef.ReplaceAllStringFunc(f.AI.APIKey, func(ref string) string {
+			v, ok := lookup(envRef.FindStringSubmatch(ref)[1])
+			if !ok {
+				problems = append(problems, fmt.Sprintf("ai: api_key uses %s, which is not set", ref))
+			}
+			return v
+		})}
 	}
 	if len(problems) > 0 {
 		return nil, fmt.Errorf("%s: %s", path, strings.Join(problems, "; "))

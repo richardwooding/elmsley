@@ -19,7 +19,7 @@ trademark search has been done.
 - [x] Resolve open questions in DESIGN.md §9
 - [x] Write a formal Patter grammar (EBNF) — docs/patter-grammar.md
 - [x] Review grammar decisions in docs/patter-grammar.md §8
-- [ ] One-page Patter spec suitable for LLM prompts
+- [x] One-page Patter spec suitable for LLM prompts (`internal/ai/prompt/patter.md`)
 
 ## Build
 
@@ -80,3 +80,14 @@ M4 — Edit mode:
 - [ ] Edit background schemas (fields) and data sources
 - [ ] Undo (edits are git-friendly; an undo stack in the editor would help)
 - [ ] Syntax highlighting and inline error markers in the script editor
+
+M5 — AI:
+
+- [x] Authoring agent (`internal/ai`): tool use over the edit operations on a working copy; reviewed proposals applied atomically
+- [x] Script copilot: explain, and fix with an optional instruction (unsaved until reviewed)
+- [x] `ask ai … as type` via structured outputs
+- [x] Edit-mode AI panel with progress, stop, apply and discard
+- [ ] Run the live API test (`ELMSLEY_TEST_LIVE_AI=1`) to confirm the strict tool schemas are accepted — needs credentials
+- [ ] Streaming for long agent turns; show the agent's progress text, not just tool steps
+- [ ] Expose stacks as MCP servers (DESIGN §6)
+- [ ] Usage and cost display per AI request

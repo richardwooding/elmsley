@@ -19,6 +19,12 @@
 //	{"type":"edit",   "op":{"op":"updatePart", "card":"dashboard", "part":"refresh", "set":{"row":3}}}
 //	{"type":"script", "op":{"card":"dashboard", "part":"refresh"}}   fetch a script to edit
 //
+// AI (when the server has an AI client):
+//
+//	{"type":"aiAuthor", "request":"Add an export button", "focus":{"card":"dashboard"}}   needs the edit lock
+//	{"type":"aiCancel"}  {"type":"aiApply"}  {"type":"aiDiscard"}
+//	{"type":"aiScript", "mode":"explain"|"fix", "op":{…script target…}, "text":"…", "instruction":"…"}
+//
 // Server to browser:
 //
 //	{"type":"view",   "view":{…}}           after every event; see runtime.View
@@ -28,6 +34,9 @@
 //	{"type":"editor", "editor":{"available":true, "editing":true, "by":"Ada"}}   lock state, to every tab
 //	{"type":"edited", "outcome":{…}}        see edit.Outcome
 //	{"type":"script", "script":{"path":"…", "text":"…"}}
+//	{"type":"aiStep", "message":"Add button \"Export\" to card dashboard"}   progress
+//	{"type":"aiProposal", "proposal":{…}}   see ai.Proposal; null once applied or discarded
+//	{"type":"aiResult", "explanation":"…"} or {"type":"aiResult", "fix":{"script":"…", "summary":"…"}}
 //
 // After an edit every tab receives a fresh view.
 //
@@ -44,14 +53,17 @@ import (
 	"fmt"
 	"io/fs"
 	"net/http"
+	"strings"
 	"sync"
 
 	"github.com/coder/websocket"
 
+	"github.com/richardwooding/elmsley/internal/ai"
 	"github.com/richardwooding/elmsley/internal/edit"
 	"github.com/richardwooding/elmsley/internal/patter/ast"
 	"github.com/richardwooding/elmsley/internal/patter/interp"
 	"github.com/richardwooding/elmsley/internal/runtime"
+	"github.com/richardwooding/elmsley/internal/stack"
 )
 
 // Options configures a Server.
@@ -62,6 +74,8 @@ type Options struct {
 	User func(r *http.Request) *interp.Record
 	// Editor, if set, lets browsers edit the stack.
 	Editor *edit.Editor
+	// AI, if set (with Editor), offers the authoring agent and script copilot.
+	AI *ai.Client
 }
 
 // Server serves one stack.
@@ -86,14 +100,19 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) { s.mux.Serve
 
 // inMsg is any message from the browser.
 type inMsg struct {
-	Type  string   `json:"type"`
-	Op    *edit.Op `json:"op,omitempty"`
-	Part  string   `json:"part,omitempty"`
-	Value any      `json:"value,omitempty"`
-	Dir   string   `json:"dir,omitempty"`
-	Card  string   `json:"card,omitempty"`
-	ID    int      `json:"id,omitempty"`
-	OK    bool     `json:"ok,omitempty"`
+	Type        string    `json:"type"`
+	Op          *edit.Op  `json:"op,omitempty"`
+	Request     string    `json:"request,omitempty"`
+	Focus       *ai.Focus `json:"focus,omitempty"`
+	Mode        string    `json:"mode,omitempty"`
+	Text        string    `json:"text,omitempty"`
+	Instruction string    `json:"instruction,omitempty"`
+	Part        string    `json:"part,omitempty"`
+	Value       any       `json:"value,omitempty"`
+	Dir         string    `json:"dir,omitempty"`
+	Card        string    `json:"card,omitempty"`
+	ID          int       `json:"id,omitempty"`
+	OK          bool      `json:"ok,omitempty"`
 }
 
 // outMsg is any message to the browser.
@@ -107,10 +126,31 @@ type outMsg struct {
 	Editor  *editorState  `json:"editor,omitempty"`
 	Outcome *edit.Outcome `json:"outcome,omitempty"`
 	Script  *scriptText   `json:"script,omitempty"`
+
+	Proposal    *ai.Proposal `json:"proposal"`
+	Explanation string       `json:"explanation,omitempty"`
+	Fix         *ai.Fix      `json:"fix,omitempty"`
+}
+
+// MarshalJSON leaves out "proposal" except on aiProposal messages, where
+// null is meaningful (the proposal was applied or discarded).
+func (m outMsg) MarshalJSON() ([]byte, error) {
+	type plain outMsg
+	data, err := json.Marshal(plain(m))
+	if err != nil || m.Type == "aiProposal" {
+		return data, err
+	}
+	var fields map[string]json.RawMessage
+	if err := json.Unmarshal(data, &fields); err != nil {
+		return nil, err
+	}
+	delete(fields, "proposal")
+	return json.Marshal(fields)
 }
 
 type editorState struct {
 	Available bool   `json:"available"`
+	AI        bool   `json:"ai"`      // the AI features are on
 	Editing   bool   `json:"editing"` // this tab holds the lock
 	By        string `json:"by,omitempty"`
 }
@@ -180,6 +220,8 @@ func (s *Server) serveWS(w http.ResponseWriter, r *http.Request) {
 			switch m.Type {
 			case "editStart", "editStop", "edit", "script":
 				err = s.handleEdit(ctx, c, m)
+			case "aiAuthor", "aiApply", "aiDiscard", "aiScript":
+				err = s.handleAI(ctx, c, m)
 			default:
 				err = handle(ctx, sess, m)
 			}
@@ -236,11 +278,115 @@ func (s *Server) handleEdit(ctx context.Context, c *conn, m inMsg) error {
 	return nil
 }
 
+// handleAI handles the AI messages.
+func (s *Server) handleAI(ctx context.Context, c *conn, m inMsg) error {
+	ed, model := s.opts.Editor, s.opts.AI
+	if ed == nil || model == nil {
+		return errors.New("the AI features are not enabled on this server")
+	}
+	switch m.Type {
+	case "aiAuthor":
+		if !ed.HeldBy(c.id) {
+			return edit.ErrNotEditing
+		}
+		if strings.TrimSpace(m.Request) == "" {
+			return errors.New("say what you would like built or changed")
+		}
+		actx, cancel := context.WithCancel(ctx)
+		c.mu.Lock()
+		c.aiCancel = cancel
+		c.mu.Unlock()
+		defer func() {
+			cancel()
+			c.mu.Lock()
+			c.aiCancel = nil
+			c.mu.Unlock()
+		}()
+		focus := ai.Focus{}
+		if m.Focus != nil {
+			focus = *m.Focus
+		}
+		p, err := model.Author(actx, ed.Dir(), m.Request, focus, func(step string) {
+			c.send(ctx, outMsg{Type: "aiStep", Message: step})
+		})
+		if err != nil {
+			if errors.Is(err, context.Canceled) && ctx.Err() == nil {
+				return errors.New("stopped")
+			}
+			return err
+		}
+		c.proposal = p
+		return c.send(ctx, outMsg{Type: "aiProposal", Proposal: p})
+
+	case "aiApply":
+		if c.proposal == nil {
+			return errors.New("there is no proposal to apply")
+		}
+		out, err := ed.ApplyAll(c.id, c.proposal.Ops)
+		if err != nil {
+			return err
+		}
+		c.proposal = nil
+		c.send(ctx, outMsg{Type: "aiProposal"})
+		c.send(ctx, outMsg{Type: "edited", Outcome: &out})
+		s.refreshOthers(c)
+		return nil
+
+	case "aiDiscard":
+		c.proposal = nil
+		return c.send(ctx, outMsg{Type: "aiProposal"})
+
+	case "aiScript":
+		if m.Op == nil {
+			return errors.New("missing op")
+		}
+		sc, err := scriptContext(ed, *m.Op, m.Text)
+		if err != nil {
+			return err
+		}
+		switch m.Mode {
+		case "explain":
+			text, err := model.Explain(ctx, sc)
+			if err != nil {
+				return err
+			}
+			return c.send(ctx, outMsg{Type: "aiResult", Explanation: text})
+		case "fix":
+			fix, err := model.Fix(ctx, sc, m.Instruction)
+			if err != nil {
+				return err
+			}
+			return c.send(ctx, outMsg{Type: "aiResult", Fix: fix})
+		}
+		return fmt.Errorf("unknown mode %q", m.Mode)
+	}
+	return nil
+}
+
+// scriptContext describes a script as it stands in the editor, saved or
+// not: the checker runs over a copy of the stack holding the unsaved text.
+func scriptContext(ed *edit.Editor, target edit.Op, text string) (ai.ScriptContext, error) {
+	_, path, err := ed.Script(target)
+	if err != nil {
+		return ai.ScriptContext{}, err
+	}
+	st, err := stack.Load(ed.Dir())
+	if err != nil {
+		return ai.ScriptContext{}, err
+	}
+	op := target
+	op.Op, op.Script = "setScript", &text
+	if _, err := edit.Apply(st, op); err != nil {
+		return ai.ScriptContext{}, err
+	}
+	return ai.ScriptContext{Path: path, Source: text, Diagnostics: edit.Diagnose(st), Stack: st}, nil
+}
+
 func (s *Server) editorState(c *conn) *editorState {
 	if s.opts.Editor == nil {
 		return &editorState{}
 	}
-	return &editorState{Available: true, By: s.opts.Editor.Holder(), Editing: s.opts.Editor.HeldBy(c.id)}
+	return &editorState{Available: true, AI: s.opts.AI != nil, By: s.opts.Editor.Holder(), Editing: s.opts.Editor.HeldBy(c.id)}
 }
 
 // broadcastEditor tells every tab who is editing.
@@ -317,9 +463,12 @@ type conn struct {
 	events  chan inMsg
 	refresh chan struct{}
 
-	mu      sync.Mutex
-	nextID  int
-	answers map[int]chan inMsg // dialogs waiting for an answer
+	mu       sync.Mutex
+	nextID   int
+	answers  map[int]chan inMsg // dialogs waiting for an answer
+	aiCancel func()             // stops the running AI request, if any
+
+	proposal *ai.Proposal // the AI's latest proposal; used only by the processing goroutine
 }
 
 // read receives messages until the connection closes, routing dialog
@@ -333,6 +482,14 @@ func (c *conn) read(ctx context.Context) {
 		var m inMsg
 		if err := json.Unmarshal(data, &m); err != nil {
 			c.send(ctx, outMsg{Type: "error", Message: "malformed message"})
+			continue
+		}
+		if m.Type == "aiCancel" {
+			c.mu.Lock()
+			if c.aiCancel != nil {
+				c.aiCancel()
+			}
+			c.mu.Unlock()
 			continue
 		}
 		if m.Type == "answer" {
