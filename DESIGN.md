@@ -112,7 +112,7 @@ Revisit with declarative client-side rules only if measured latency demands it.
 ```
 cmd/elmsley/          CLI: serve, new, check, fmt, lsp
 internal/patter/
-  lexer/ parser/ ast/ check/ interp/ stdlib/
+  token/ lexer/ parser/ ast/ check/ interp/ stdlib/
 internal/stack/       stack model, load/save, validation
 internal/runtime/     sessions, message dispatch, card state
 internal/data/
