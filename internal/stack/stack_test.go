@@ -49,6 +49,10 @@ func TestLoadExample(t *testing.T) {
 		t.Error("summary should be unbound")
 	}
 
+	if len(rr.Seed) != 4 || rr.Seed[1]["amount"] != 640 {
+		t.Errorf("seed = %v", rr.Seed)
+	}
+
 	d := s.Card("dashboard")
 	if d == nil || d.Background != "summary" || d.Values["title"] != "Refunds awaiting review" || d.Script == nil {
 		t.Errorf("dashboard = %+v", d)
@@ -89,7 +93,7 @@ func TestRoundTrip(t *testing.T) {
 	if err := Save(s2, dir2); err != nil {
 		t.Fatal(err)
 	}
-	for _, rel := range []string{"stack.yaml", "backgrounds/refund-request/background.yaml", "cards/dashboard/card.yaml"} {
+	for _, rel := range []string{"stack.yaml", "backgrounds/refund-request/background.yaml", "cards/dashboard/card.yaml", "seed/refund-request.yaml"} {
 		a, _ := os.ReadFile(filepath.Join(dir, rel))
 		b, _ := os.ReadFile(filepath.Join(dir2, rel))
 		if string(a) != string(b) {
@@ -178,6 +182,38 @@ func TestValidation(t *testing.T) {
 			m["backgrounds/b/parts/nope.pat"] = "on click\nend click\n"
 			return m
 		}(), `parts/nope.pat: script for unknown part "nope"`},
+
+		{"seed unknown background", map[string]string{"stack.yaml": "name: S\n", "seed/x.yaml": "- a: 1\n"}, `seed/x.yaml: seed data for unknown background "x"`},
+		{"seed on unbound background", func() map[string]string {
+			m := bg(plainBG)
+			m["seed/b.yaml"] = "- title: x\n"
+			return m
+		}(), "seed/b.yaml: seed data is only for backgrounds bound to a data source"},
+		{"seed unknown field", func() map[string]string {
+			m := bg("name: B\nsource: db\ntable: t\nkey: id\nfields:\n  - name: id\n    type: number\n")
+			m["seed/b.yaml"] = "- id: 1\n  nope: 2\n"
+			return m
+		}(), `record 1: b has no field "nope"`},
+		{"seed wrong type", func() map[string]string {
+			m := bg("name: B\nsource: db\ntable: t\nkey: id\nfields:\n  - name: id\n    type: number\n")
+			m["seed/b.yaml"] = "- id: one\n"
+			return m
+		}(), "record 1: id must be number"},
+		{"seed missing key", func() map[string]string {
+			m := bg("name: B\nsource: db\ntable: t\nkey: id\nfields:\n  - name: id\n    type: number\n  - name: n\n    type: text\n")
+			m["seed/b.yaml"] = "- n: x\n"
+			return m
+		}(), "record 1: key id is missing"},
+		{"seed duplicate key", func() map[string]string {
+			m := bg("name: B\nsource: db\ntable: t\nkey: id\nfields:\n  - name: id\n    type: number\n")
+			m["seed/b.yaml"] = "- id: 1\n- id: 1\n"
+			return m
+		}(), "record 2: key id 1 is used twice"},
+		{"seed not a list", func() map[string]string {
+			m := bg("name: B\nsource: db\ntable: t\nkey: id\nfields:\n  - name: id\n    type: number\n")
+			m["seed/b.yaml"] = "id: 1\n"
+			return m
+		}(), "cannot unmarshal !!map into []map[string]interface {}"},
 
 		{"card name required", withCard(plainBG, "background: b\n"), "card.yaml: name is required"},
 		{"card unknown background", withCard(plainBG, "name: C\nbackground: zz\n"), `background "zz" does not exist`},

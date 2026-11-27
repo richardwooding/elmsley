@@ -116,7 +116,16 @@ A minimal set until the standard library exists: `length(x)`, `text(x)`,
 `number(text)`, `round(n[, places])`, `keys(record)`, `append(list, value)`.
 Library modules such as `email` are supplied by the host environment.
 
-## 11. Static checks
+## 11. Query conditions
+
+In a `query … where` condition, an empty column value behaves like SQL `NULL`,
+so the in-memory store and a real database agree: arithmetic or negation
+involving it is `empty`, and `<`, `>`, `<=` and `>=` with it are false. Use
+`is empty` to find such records. Only `and`, `or`, `not`, comparisons,
+`contains`, `is in`, `+ - * /`, `&` and unary `-` may involve columns;
+parts of the condition that do not mention a column are ordinary Patter.
+
+## 12. Static checks
 
 `elmsley check` (package `internal/patter/check`) reports problems before a
 script runs. Inside a stack each script is checked in its own context: the

@@ -50,6 +50,10 @@ type Background struct {
 	Parts  []*Part  `yaml:"parts,omitempty"`
 
 	Script *Script `yaml:"-"` // background.pat; nil if absent
+
+	// Seed is sample data from seed/<id>.yaml, used by the in-memory store
+	// when no real data source is connected. Bound backgrounds only.
+	Seed []map[string]any `yaml:"-"`
 }
 
 // IsBound reports whether the background's cards are records of a data source.

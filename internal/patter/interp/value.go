@@ -50,6 +50,10 @@ type List struct {
 type Record struct {
 	keys   []string
 	fields map[string]Value
+
+	// Origin is set by hosts to remember where a record came from, e.g. the
+	// background it belongs to. The interpreter ignores it.
+	Origin any
 }
 
 func (Empty) TypeName() string   { return "empty" }
@@ -87,6 +91,16 @@ func (r *Record) Set(key string, v Value) *Record {
 	}
 	r.fields[key] = v
 	return r
+}
+
+// Clone returns a copy of the record with the same fields and Origin. Field
+// values are shared, not copied.
+func (r *Record) Clone() *Record {
+	c := &Record{keys: append([]string(nil), r.keys...), fields: make(map[string]Value, len(r.fields)), Origin: r.Origin}
+	for k, v := range r.fields {
+		c.fields[k] = v
+	}
+	return c
 }
 
 // Keys returns the field names in insertion order.
@@ -159,6 +173,11 @@ func formatNumber(f float64) string {
 	return strconv.FormatFloat(f, 'g', -1, 64)
 }
 
+// JSONValue converts a value to plain Go data that encoding/json encodes as
+// the corresponding JSON: empty as null, records as objects in field order,
+// dates as text.
+func JSONValue(v Value) any { return toJSON(v) }
+
 // toJSON converts a value to plain Go data for encoding/json.
 func toJSON(v Value) any {
 	switch v := v.(type) {
@@ -230,6 +249,35 @@ func isEmpty(v Value) bool {
 		return len(v.keys) == 0
 	}
 	return false
+}
+
+// Equal reports whether two values are equal under `is` (objects aside).
+func Equal(a, b Value) bool { return equal(a, b) }
+
+// Compare orders two numbers, two texts or two dates, returning -1, 0 or 1.
+// ok is false for any other pair.
+func Compare(a, b Value) (c int, ok bool) {
+	switch a := a.(type) {
+	case Number:
+		if b, isNum := b.(Number); isNum {
+			switch {
+			case a < b:
+				return -1, true
+			case a > b:
+				return 1, true
+			}
+			return 0, true
+		}
+	case Text:
+		if b, isText := b.(Text); isText {
+			return strings.Compare(string(a), string(b)), true
+		}
+	case Date:
+		if b, isDate := b.(Date); isDate {
+			return a.T.Compare(b.T), true
+		}
+	}
+	return 0, false
 }
 
 // equal implements `is` on dereferenced values. There is no coercion

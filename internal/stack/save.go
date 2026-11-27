@@ -23,6 +23,11 @@ func Save(s *Stack, dir string) error {
 		w.script(filepath.Join(base, "background.pat"), b.Script)
 		w.partScripts(base, b.Parts)
 	}
+	for _, b := range s.Backgrounds {
+		if len(b.Seed) > 0 {
+			w.yaml(filepath.Join("seed", b.ID+".yaml"), b.Seed)
+		}
+	}
 	for _, c := range s.Cards {
 		base := filepath.Join("cards", c.ID)
 		w.yaml(filepath.Join(base, "card.yaml"), c)

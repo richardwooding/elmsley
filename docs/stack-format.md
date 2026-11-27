@@ -24,6 +24,8 @@ refunds/
       card.pat                      card script (optional)
       parts/
         refresh.pat
+  seed/
+    refund-request.yaml             sample records (optional)
 ```
 
 The directory names under `backgrounds/` and `cards/` are the IDs of those
@@ -101,7 +103,22 @@ values:                             # this card's values for background fields
   title: Daily summary
 ```
 
-## 5. Scripts and references
+## 5. Seed data
+
+`seed/<background-id>.yaml` holds sample records for a bound background: a
+list of maps from field names to values. Until a stack is connected to its
+real data sources (M3), `elmsley serve` runs it against an in-memory store
+filled from these files, so a stack can be tried with no database. Each record
+must include the key, keys must be unique, and values must match field types.
+
+```yaml
+- id: 1
+  amount: 120
+  status: pending
+  createdAt: 2026-11-20
+```
+
+## 6. Scripts and references
 
 A script reaches parts by `kind "label"` or `kind "id"` (grammar §5.5),
 resolved against the parts of the current card and its background. Within one
@@ -114,7 +131,7 @@ card plus its background:
 The message path for a part's script is part → card → background → stack;
 for a record on a bound background it is part → background → stack.
 
-## 6. Validation
+## 7. Validation
 
 Loading a stack checks everything above and reports all problems at once,
 each with its file (and line, for YAML syntax and unknown keys):
@@ -132,5 +149,7 @@ each with its file (and line, for YAML syntax and unknown keys):
   background
 - card `values` for unknown fields, or of the wrong type
 - part scripts with no matching part
+- seed files for unknown or unbound backgrounds; seed records with unknown
+  fields, wrong types, or missing or repeated keys
 
 Scripts are not parsed by the loader; `elmsley check` does that.

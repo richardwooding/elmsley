@@ -1,0 +1,34 @@
+- id: 1
+  customerId: 101
+  customerEmail: ada@example.com
+  orderId: 5001
+  amount: 120
+  status: pending
+  reason: Arrived damaged.
+  createdAt: 2026-11-20
+- id: 2
+  customerId: 102
+  customerEmail: grace@example.com
+  orderId: 5002
+  amount: 640
+  status: pending
+  reason: Wrong size, returned unopened.
+  createdAt: 2026-11-22
+- id: 3
+  customerId: 103
+  customerEmail: edsger@example.com
+  orderId: 5003
+  amount: 45.5
+  status: approved
+  reason: Late delivery.
+  paymentRef: pay_8812
+  approvedBy: ops@example.com
+  createdAt: 2026-11-18
+- id: 4
+  customerId: 101
+  customerEmail: ada@example.com
+  orderId: 5004
+  amount: 89
+  status: pending
+  reason: Duplicate charge.
+  createdAt: 2026-11-25

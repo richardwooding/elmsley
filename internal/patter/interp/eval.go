@@ -402,27 +402,8 @@ func (fr *frame) contains(x *ast.BinaryExpr, a, b Value) (Bool, error) {
 }
 
 func (fr *frame) compare(x *ast.BinaryExpr, a, b Value) (Value, error) {
-	var c int
-	switch a := a.(type) {
-	case Number:
-		if b, ok := b.(Number); ok {
-			c = cmp3(a < b, a > b)
-			break
-		}
-		return nil, fr.cmpErr(x, a, b)
-	case Text:
-		if b, ok := b.(Text); ok {
-			c = strings.Compare(string(a), string(b))
-			break
-		}
-		return nil, fr.cmpErr(x, a, b)
-	case Date:
-		if b, ok := b.(Date); ok {
-			c = a.T.Compare(b.T)
-			break
-		}
-		return nil, fr.cmpErr(x, a, b)
-	default:
+	c, ok := Compare(a, b)
+	if !ok {
 		return nil, fr.cmpErr(x, a, b)
 	}
 	switch x.Op {
@@ -435,16 +416,6 @@ func (fr *frame) compare(x *ast.BinaryExpr, a, b Value) (Value, error) {
 	default:
 		return Bool(c >= 0), nil
 	}
-}
-
-func cmp3(lt, gt bool) int {
-	switch {
-	case lt:
-		return -1
-	case gt:
-		return 1
-	}
-	return 0
 }
 
 func (fr *frame) cmpErr(x *ast.BinaryExpr, a, b Value) error {

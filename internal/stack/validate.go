@@ -118,6 +118,42 @@ func (v *validator) background(b *Background) {
 	}
 	v.parts(file, b.Parts, b.Layout.ColumnCount(), b)
 	v.unique(file, b.Parts)
+	v.seed(b)
+}
+
+// seed checks a background's sample records against its schema.
+func (v *validator) seed(b *Background) {
+	if len(b.Seed) == 0 {
+		return
+	}
+	file := filepath.Join("seed", b.ID+".yaml")
+	if !b.IsBound() {
+		v.errorf(file, "seed data is only for backgrounds bound to a data source")
+		return
+	}
+	keys := map[string]bool{}
+	for i, rec := range b.Seed {
+		where := fmt.Sprintf("record %d", i+1)
+		for _, name := range sortedKeys(rec) {
+			f := b.Field(name)
+			switch {
+			case f == nil:
+				v.errorf(file, "%s: %s has no field %q", where, b.ID, name)
+			case !valueMatches(rec[name], f.Type):
+				v.errorf(file, "%s: %s must be %s", where, name, f.Type)
+			}
+		}
+		key, ok := rec[b.Key]
+		if !ok {
+			v.errorf(file, "%s: key %s is missing", where, b.Key)
+			continue
+		}
+		k := fmt.Sprint(key)
+		if keys[k] {
+			v.errorf(file, "%s: key %s %v is used twice", where, b.Key, key)
+		}
+		keys[k] = true
+	}
 }
 
 func (v *validator) card(c *Card) {

@@ -90,6 +90,7 @@ func (l *loader) load() *Stack {
 			s.Backgrounds = append(s.Backgrounds, b)
 		}
 	}
+	l.seeds(s)
 	for _, id := range l.subdirs("cards") {
 		c := &Card{ID: id}
 		base := filepath.Join("cards", id)
@@ -130,6 +131,31 @@ func (l *loader) decode(rel string, v any) bool {
 		return false
 	}
 	return true
+}
+
+// seeds reads seed/<background-id>.yaml files.
+func (l *loader) seeds(s *Stack) {
+	entries, err := os.ReadDir(filepath.Join(l.dir, "seed"))
+	if err != nil {
+		if !errors.Is(err, fs.ErrNotExist) {
+			l.errorf("seed", "%v", err)
+		}
+		return
+	}
+	for _, e := range entries {
+		name := e.Name()
+		if e.IsDir() || filepath.Ext(name) != ".yaml" {
+			continue
+		}
+		rel := filepath.Join("seed", name)
+		id := strings.TrimSuffix(name, ".yaml")
+		b := s.Background(id)
+		if b == nil {
+			l.errorf(rel, "seed data for unknown background %q", id)
+			continue
+		}
+		l.decode(rel, &b.Seed)
+	}
 }
 
 // script reads an optional .pat file.
