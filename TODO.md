@@ -44,3 +44,13 @@ M1 — Stacks on disk:
 - [x] Message chains from the stack (`stack.Chain`: part → card → background → stack)
 - [x] `elmsley check path ...`
 - [ ] `stack.Save`: delete files for removed objects (needed by the editor, M4)
+
+M2 — Web UI, browse mode:
+
+- [x] Runtime: sessions, navigation, parts as script objects, staged record editing (`internal/runtime`)
+- [x] In-memory store from `seed/` data, SQL-like query conditions
+- [x] WebSocket server and protocol (`internal/server`), `elmsley serve`
+- [x] TypeScript client built with esbuild's Go API (`web/`), light and dark themes, deep links
+- [ ] Chart and embed parts (placeholders for now)
+- [ ] Browser-level end-to-end test (e.g. chromedp) — protocol is covered by Go WebSocket tests
+- [ ] Accessibility review of the client (keyboard paths, screen reader labels)

@@ -1,0 +1,311 @@
+// Draws a View. Parts are kept by ID between views and updated in place, so
+// a field being typed in keeps its focus and text when a new view arrives.
+
+import type { ClientMsg, Direction, NavItem, PartView, View } from "./protocol";
+import { el } from "./ui";
+
+type Send = (m: ClientMsg) => void;
+
+interface Mounted {
+  kind: string;
+  fieldKey: string; // field type and options: a change rebuilds the control
+  wrap: HTMLElement;
+  update(p: PartView): void;
+}
+
+export class Renderer {
+  private readonly stackName = el("span", { class: "stack-name" });
+  private readonly nav = el("nav", { class: "nav", "aria-label": "Cards" });
+  private readonly title = el("h1", { class: "title" });
+  private readonly position = el("span", { class: "position" });
+  private readonly dirty = el("span", { class: "pill", hidden: "" }, "Unsaved changes");
+  private readonly actions = el("div", { class: "actions" });
+  private readonly grid = el("section", { class: "grid" });
+  private readonly empty = el("div", { class: "empty", hidden: "" });
+  private readonly status = el("div", { class: "status", hidden: "" });
+
+  private scope = "";
+  private parts = new Map<string, Mounted>();
+  view: View | null = null;
+
+  constructor(root: HTMLElement, private readonly send: Send) {
+    root.append(
+      el("header", { class: "topbar" }, el("div", { class: "brand" }, el("span", { class: "logo", "aria-hidden": "true" }), this.stackName), this.nav),
+      el(
+        "main",
+        { class: "main" },
+        el("section", { class: "card-head" }, el("div", { class: "heading" }, this.title, this.position, this.dirty), this.actions),
+        this.grid,
+        this.empty,
+      ),
+      this.status,
+    );
+  }
+
+  setStatus(text: string): void {
+    this.status.textContent = text;
+    this.status.hidden = text === "";
+  }
+
+  render(v: View): void {
+    this.view = v;
+    document.title = `${v.title} · ${v.stack}`;
+    this.stackName.textContent = v.stack;
+    this.renderNav(v.nav ?? []);
+    this.title.textContent = v.title;
+    this.position.textContent = this.positionText(v);
+    this.dirty.hidden = !v.dirty;
+    this.renderActions(v);
+
+    this.empty.hidden = !v.none;
+    this.empty.textContent = v.none ? `No ${v.title} records yet.` : "";
+
+    // Parts belong to one card or background; moving elsewhere starts afresh.
+    const scope = `${v.kind}:${v.background ?? ""}:${v.kind === "card" ? v.title : ""}`;
+    if (scope !== this.scope) {
+      this.scope = scope;
+      this.parts.clear();
+      this.grid.replaceChildren();
+    }
+    this.grid.style.setProperty("--columns", String(v.columns));
+
+    const seen = new Set<string>();
+    for (const p of v.parts ?? []) {
+      seen.add(p.id);
+      const key = p.kind + JSON.stringify(p.field ?? null);
+      let m = this.parts.get(p.id);
+      if (!m || m.kind !== p.kind || m.fieldKey !== key) {
+        const fresh = this.mount(p, key);
+        if (m) m.wrap.replaceWith(fresh.wrap);
+        else this.grid.append(fresh.wrap);
+        this.parts.set(p.id, fresh);
+        m = fresh;
+      }
+      m.wrap.style.gridColumn = `${p.col} / span ${p.span}`;
+      m.wrap.style.gridRow = `${p.row} / span ${p.height}`;
+      m.wrap.hidden = !p.visible;
+      m.update(p);
+    }
+    for (const [id, m] of this.parts) {
+      if (!seen.has(id)) {
+        m.wrap.remove();
+        this.parts.delete(id);
+      }
+    }
+  }
+
+  private positionText(v: View): string {
+    if (v.none) return "";
+    if (v.new) return "New record";
+    return `${v.position} of ${v.count}`;
+  }
+
+  private renderNav(items: NavItem[]): void {
+    this.nav.replaceChildren(
+      ...items.map((item) => {
+        const b = el("button", { type: "button", class: "nav-item" }, item.name);
+        if (item.current) b.setAttribute("aria-current", "page");
+        b.addEventListener("click", () => this.send({ type: "go", card: item.id }));
+        return b;
+      }),
+    );
+  }
+
+  private renderActions(v: View): void {
+    const go = (dir: Direction, label: string, glyph: string) => {
+      const b = el("button", { type: "button", class: "btn btn-icon", title: label, "aria-label": label }, glyph);
+      b.disabled = v.count < 2 && !v.new;
+      b.addEventListener("click", () => this.send({ type: "go", dir }));
+      return b;
+    };
+    const action = (type: "save" | "revert" | "new" | "delete", label: string, cls = "btn") => {
+      const b = el("button", { type: "button", class: cls }, label);
+      b.addEventListener("click", () => {
+        if (type === "delete" && !window.confirm("Delete this record?")) return;
+        this.send({ type });
+      });
+      return b;
+    };
+
+    const buttons: HTMLElement[] = [
+      el("div", { class: "btn-group" }, go("first", "First", "⇤"), go("previous", "Previous", "←"), go("next", "Next", "→"), go("last", "Last", "⇥")),
+    ];
+    if (v.kind === "record") {
+      const del = action("delete", "Delete", "btn btn-danger");
+      del.toggleAttribute("disabled", !!v.none || !!v.new);
+      const revert = action("revert", "Revert");
+      revert.toggleAttribute("disabled", !v.dirty);
+      const save = action("save", "Save", "btn btn-primary");
+      save.toggleAttribute("disabled", !v.dirty && !v.new);
+      buttons.push(action("new", "New"), del, revert, save);
+    }
+    this.actions.replaceChildren(...buttons);
+  }
+
+  private mount(p: PartView, fieldKey: string): Mounted {
+    const wrap = el("div", { class: `part part-${p.kind}`, "data-part": p.id });
+    switch (p.kind) {
+      case "field":
+        return this.mountField(p, wrap, fieldKey);
+      case "button":
+        return this.mountButton(p, wrap, fieldKey);
+      case "table":
+        return this.mountTable(p, wrap, fieldKey);
+      case "text":
+        return this.mountText(p, wrap, fieldKey);
+      case "image":
+        return this.mountImage(p, wrap, fieldKey);
+    }
+    wrap.append(el("div", { class: "placeholder" }, `${p.kind} parts are not available yet`));
+    return { kind: p.kind, fieldKey, wrap, update: () => {} };
+  }
+
+  private mountField(p: PartView, wrap: HTMLElement, fieldKey: string): Mounted {
+    const id = `part-${p.id}`;
+    const label = el("label", { class: "field-label", for: id });
+    const f = p.field;
+    let control: HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement;
+    if (f?.type === "boolean") {
+      control = el("input", { type: "checkbox", id, class: "checkbox" });
+    } else if (f?.enum) {
+      control = el("select", { id, class: "input" }, el("option", { value: "" }, "—"), ...f.enum.map((o) => el("option", { value: o }, o)));
+    } else if (f?.multiline) {
+      control = el("textarea", { id, class: "input textarea" });
+    } else {
+      control = el("input", { type: f?.type === "date" ? "date" : "text", id, class: "input" });
+      if (f?.type === "number") control.setAttribute("inputmode", "decimal");
+    }
+    control.addEventListener("change", () => {
+      const value = control instanceof HTMLInputElement && control.type === "checkbox" ? control.checked : control.value;
+      this.send({ type: "change", part: p.id, value });
+    });
+    if (f?.type === "boolean") {
+      wrap.classList.add("part-check");
+      label.append(control, el("span", {}));
+      wrap.append(label);
+    } else {
+      wrap.append(label, control);
+    }
+    const text = f?.type === "boolean" ? (label.lastChild as HTMLElement) : label;
+
+    return {
+      kind: p.kind,
+      fieldKey,
+      wrap,
+      update: (p) => {
+        text.textContent = p.label || p.id;
+        control.disabled = !p.enabled;
+        control.required = !!p.field?.required;
+        // Never overwrite what the user is typing.
+        if (document.activeElement === control) return;
+        if (control instanceof HTMLInputElement && control.type === "checkbox") {
+          control.checked = p.value === true;
+        } else {
+          control.value = display(p.value);
+        }
+      },
+    };
+  }
+
+  private mountButton(p: PartView, wrap: HTMLElement, fieldKey: string): Mounted {
+    const b = el("button", { type: "button", class: "btn part-btn" });
+    b.addEventListener("click", () => this.send({ type: "click", part: p.id }));
+    wrap.append(b);
+    return {
+      kind: p.kind,
+      fieldKey,
+      wrap,
+      update: (p) => {
+        b.textContent = p.label || p.id;
+        b.disabled = !p.enabled;
+      },
+    };
+  }
+
+  private mountTable(p: PartView, wrap: HTMLElement, fieldKey: string): Mounted {
+    const caption = el("div", { class: "table-caption" });
+    const scroller = el("div", { class: "table-scroll" });
+    wrap.append(caption, scroller);
+    return {
+      kind: p.kind,
+      fieldKey,
+      wrap,
+      update: (p) => {
+        caption.textContent = p.label;
+        caption.hidden = !p.label;
+        const rows = Array.isArray(p.value) ? (p.value as unknown[]) : [];
+        const cols = p.columns ?? [];
+        if (rows.length === 0) {
+          scroller.replaceChildren(el("div", { class: "table-empty" }, "No rows"));
+          return;
+        }
+        // Right-align numeric columns, judged by the first row with a value.
+        const numeric = new Set(
+          cols.filter((c) => {
+            const first = rows.map((r) => (r && typeof r === "object" ? (r as Record<string, unknown>)[c] : null)).find((v) => v != null);
+            return typeof first === "number";
+          }),
+        );
+        scroller.replaceChildren(
+          el(
+            "table",
+            { class: "table" },
+            el("thead", {}, el("tr", {}, ...cols.map((c) => el("th", { scope: "col", class: numeric.has(c) ? "num" : "" }, humanize(c))))),
+            el(
+              "tbody",
+              {},
+              ...rows.map((r) => {
+                const rec = r && typeof r === "object" && !Array.isArray(r) ? (r as Record<string, unknown>) : {};
+                return el("tr", {}, ...cols.map((c) => el("td", { class: numeric.has(c) ? "num" : "" }, display(rec[c]))));
+              }),
+            ),
+          ),
+        );
+      },
+    };
+  }
+
+  private mountText(p: PartView, wrap: HTMLElement, fieldKey: string): Mounted {
+    const t = el("p", { class: "text" });
+    wrap.append(t);
+    return {
+      kind: p.kind,
+      fieldKey,
+      wrap,
+      update: (p) => {
+        t.textContent = p.value == null || p.value === "" ? p.label : display(p.value);
+      },
+    };
+  }
+
+  private mountImage(p: PartView, wrap: HTMLElement, fieldKey: string): Mounted {
+    const img = el("img", { class: "image", alt: "" });
+    wrap.append(img);
+    return {
+      kind: p.kind,
+      fieldKey,
+      wrap,
+      update: (p) => {
+        img.alt = p.label;
+        const src = typeof p.value === "string" ? p.value : "";
+        // Only web and inline images; never script URLs.
+        if (/^(https?:|data:image\/)/i.test(src)) img.src = src;
+        else img.removeAttribute("src");
+      },
+    };
+  }
+}
+
+/** display turns a value into text for a cell or input. */
+export function display(v: unknown): string {
+  if (v == null) return "";
+  if (typeof v === "string") return v;
+  if (typeof v === "number" || typeof v === "boolean") return String(v);
+  return JSON.stringify(v);
+}
+
+/** humanize turns a field name like customerEmail into "Customer email". */
+export function humanize(name: string): string {
+  const words = name.replace(/_/g, " ").replace(/([a-z0-9])([A-Z])/g, "$1 $2").toLowerCase();
+  return words.charAt(0).toUpperCase() + words.slice(1);
+}

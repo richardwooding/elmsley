@@ -1,0 +1,10 @@
+{
+  "private": true,
+  "description": "Development-only tooling for the Elmsley web client. Building needs only Go (go generate ./web); this adds type checking.",
+  "scripts": {
+    "check": "tsc --noEmit -p ."
+  },
+  "devDependencies": {
+    "typescript": "7.0.2"
+  }
+}

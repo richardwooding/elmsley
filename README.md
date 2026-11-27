@@ -32,6 +32,22 @@ stack directories or single `.pat` files.
 go run ./cmd/elmsley check examples/refunds
 ```
 
+## Run a stack in the browser
+
+```sh
+go run ./cmd/elmsley serve examples/refunds
+# Serving Refunds at http://localhost:8080 (in-memory data from seed/)
+```
+
+Scripts run on the server; the browser draws cards and sends clicks and edits
+over a WebSocket. Until data sources are connected (M3), bound backgrounds use
+the records in the stack's `seed/` folder, held in memory. `--role manager`
+sets `the user.role`, which the example's approval rule checks.
+
+The client lives in [web/](web): TypeScript built with esbuild's Go API and
+embedded in the binary. After changing `web/src`, run `go generate ./web`;
+`cd web && npm install && npm run check` type-checks it (optional, needs Node).
+
 ## Stacks
 
 A stack is a directory of YAML and Patter files; see

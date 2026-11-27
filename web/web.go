@@ -1,6 +1,10 @@
 // Package web holds the browser client, built from src/ into dist/ and
-// embedded into the elmsley binary.
+// embedded into the elmsley binary. dist/ is committed so that `go build`
+// needs nothing else; after changing src/, run `go generate ./web`.
+// TestDistUpToDate fails if dist/ is stale.
 package web
+
+//go:generate go run ./build/cmd
 
 import (
 	"embed"
