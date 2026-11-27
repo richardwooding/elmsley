@@ -33,4 +33,4 @@ M0 — Patter core:
 - [ ] Formatter (`elmsley fmt`), using lexer comments
 - [x] Interpreter for expressions, statements and handlers (`internal/patter/interp`)
 - [ ] Review runtime decisions in docs/patter-semantics.md
-- [ ] `elmsley run file.pat` for quick testing
+- [x] `elmsley run file.pat` for quick testing (`internal/cli`, `internal/console`)

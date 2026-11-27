@@ -2,11 +2,16 @@
 package main
 
 import (
-	"fmt"
+	"context"
 	"os"
+	"os/signal"
+
+	"github.com/richardwooding/elmsley/internal/cli"
 )
 
 func main() {
-	fmt.Fprintln(os.Stderr, "elmsley: not implemented yet — see DESIGN.md")
-	os.Exit(1)
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
+	code := cli.Main(ctx, os.Args[1:], os.Stdin, os.Stdout, os.Stderr)
+	stop()
+	os.Exit(code)
 }

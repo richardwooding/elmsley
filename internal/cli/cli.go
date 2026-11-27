@@ -1,0 +1,142 @@
+// Package cli implements the elmsley command line.
+package cli
+
+import (
+	"context"
+	"errors"
+	"flag"
+	"fmt"
+	"io"
+	"os"
+	"strconv"
+
+	"github.com/richardwooding/elmsley/internal/console"
+	"github.com/richardwooding/elmsley/internal/patter/interp"
+	"github.com/richardwooding/elmsley/internal/patter/parser"
+)
+
+// Exit codes.
+const (
+	exitOK    = 0
+	exitError = 1 // syntax or runtime error
+	exitUsage = 2
+)
+
+const usage = `Elmsley — a HyperCard-inspired builder for internal tools.
+
+Usage:
+  elmsley run [flags] file.pat [name [args...]]
+  elmsley help
+
+Commands:
+  run    Run a Patter script in the terminal. Sends the message <name>
+         (default "run") to the script; if the script has no handler by that
+         name but has a function, calls it and prints the result.
+         Arguments that look like numbers are passed as numbers, others as text.
+`
+
+// Main runs the command line and returns the process exit code.
+func Main(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.Writer) int {
+	if len(args) == 0 {
+		fmt.Fprint(stderr, usage)
+		return exitUsage
+	}
+	switch args[0] {
+	case "run":
+		return run(ctx, args[1:], stdin, stdout, stderr)
+	case "help", "-h", "-help", "--help":
+		fmt.Fprint(stdout, usage)
+		return exitOK
+	}
+	fmt.Fprintf(stderr, "elmsley: unknown command %q\n\n%s", args[0], usage)
+	return exitUsage
+}
+
+func run(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.Writer) int {
+	fs := flag.NewFlagSet("run", flag.ContinueOnError)
+	fs.SetOutput(stderr)
+	maxSteps := fs.Int("max-steps", 0, "stop after this many statements and loop iterations (default 1,000,000)")
+	fs.Usage = func() {
+		fmt.Fprintln(stderr, "Usage: elmsley run [flags] file.pat [name [args...]]")
+		fs.PrintDefaults()
+	}
+	if err := fs.Parse(args); err != nil {
+		if errors.Is(err, flag.ErrHelp) {
+			return exitOK
+		}
+		return exitUsage
+	}
+	if fs.NArg() == 0 {
+		fs.Usage()
+		return exitUsage
+	}
+
+	path := fs.Arg(0)
+	name := "run"
+	if fs.NArg() > 1 {
+		name = fs.Arg(1)
+	}
+	var callArgs []interp.Value
+	for _, a := range fs.Args()[min(2, fs.NArg()):] {
+		callArgs = append(callArgs, parseArg(a))
+	}
+
+	src, err := os.ReadFile(path)
+	if err != nil {
+		fmt.Fprintf(stderr, "elmsley: %v\n", err)
+		return exitError
+	}
+	file, errs := parser.ParseFile(src)
+	if len(errs) > 0 {
+		for _, e := range errs {
+			fmt.Fprintf(stderr, "%s:%s\n", path, e)
+		}
+		return exitError
+	}
+
+	script := interp.NewScript(path, file)
+	ip := interp.New(interp.Options{
+		Host:     console.New(stdin, stdout, script),
+		MaxSteps: *maxSteps,
+	})
+	chain := []*interp.Script{script}
+
+	switch {
+	case script.HasHandler(name):
+		_, err = ip.Dispatch(ctx, chain, nil, name, callArgs...)
+	case script.HasFunction(name):
+		var v interp.Value
+		v, err = ip.Call(ctx, chain, name, callArgs...)
+		if err == nil {
+			if _, isEmpty := v.(interp.Empty); !isEmpty {
+				fmt.Fprintln(stdout, interp.FormatText(v))
+			}
+		}
+	default:
+		fmt.Fprintf(stderr, "elmsley: %s has no handler or function named %q\n", path, name)
+		return exitError
+	}
+
+	if err != nil {
+		var pe *interp.Error
+		switch {
+		case errors.Is(err, context.Canceled):
+			fmt.Fprintln(stderr, "elmsley: interrupted")
+		case errors.As(err, &pe):
+			fmt.Fprintln(stderr, err) // already "path:line:col: message"
+		default:
+			fmt.Fprintf(stderr, "elmsley: %s: %v\n", path, err)
+		}
+		return exitError
+	}
+	return exitOK
+}
+
+// parseArg turns a command-line argument into a number if it looks like one,
+// otherwise text.
+func parseArg(s string) interp.Value {
+	if f, err := strconv.ParseFloat(s, 64); err == nil {
+		return interp.Number(f)
+	}
+	return interp.Text(s)
+}

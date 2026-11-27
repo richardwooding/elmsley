@@ -41,6 +41,12 @@ func NewScript(name string, f *ast.File) *Script {
 	return s
 }
 
+// HasHandler reports whether the script handles message name.
+func (s *Script) HasHandler(name string) bool { return s.handlers[name] != nil }
+
+// HasFunction reports whether the script defines function name.
+func (s *Script) HasFunction(name string) bool { return s.funcs[name] != nil }
+
 // Options configures an Interp. Zero values select the defaults.
 type Options struct {
 	Host     Host             // defaults to BaseHost
