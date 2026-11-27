@@ -151,3 +151,55 @@ func (s *Stack) Card(id string) *Card {
 	}
 	return nil
 }
+
+// Chain returns the scripts on the message path of an object, innermost
+// first: part → card → background → stack. Give the IDs that apply: a part
+// script on a card needs cardID and partID; a background part needs bgID and
+// partID; a card needs cardID (its background is found from the card). Objects
+// without scripts are skipped.
+func (s *Stack) Chain(bgID, cardID, partID string) []*Script {
+	var chain []*Script
+	add := func(sc *Script) {
+		if sc != nil {
+			chain = append(chain, sc)
+		}
+	}
+	card := s.Card(cardID)
+	if card != nil && bgID == "" {
+		bgID = card.Background
+	}
+	bg := s.Background(bgID)
+	if partID != "" {
+		if p := findPart(card, partID); p != nil {
+			add(p.Script)
+		} else if bg != nil {
+			if p := findPartIn(bg.Parts, partID); p != nil {
+				add(p.Script)
+			}
+		}
+	}
+	if card != nil {
+		add(card.Script)
+	}
+	if bg != nil {
+		add(bg.Script)
+	}
+	add(s.Script)
+	return chain
+}
+
+func findPart(c *Card, id string) *Part {
+	if c == nil {
+		return nil
+	}
+	return findPartIn(c.Parts, id)
+}
+
+func findPartIn(parts []*Part, id string) *Part {
+	for _, p := range parts {
+		if p.ID == id {
+			return p
+		}
+	}
+	return nil
+}

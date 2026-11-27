@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"math"
+	"sort"
 	"strconv"
 	"strings"
 )
@@ -18,6 +19,17 @@ var coreBuiltins = map[string]*Builtin{
 	"round":  {Name: "round", Fn: builtinRound},
 	"keys":   {Name: "keys", Fn: builtinKeys},
 	"append": {Name: "append", Fn: builtinAppend},
+}
+
+// CoreBuiltins returns the names of the functions every script can call by
+// bare name, sorted.
+func CoreBuiltins() []string {
+	names := make([]string, 0, len(coreBuiltins))
+	for name := range coreBuiltins {
+		names = append(names, name)
+	}
+	sort.Strings(names)
+	return names
 }
 
 // args checks a builtin's argument count; builtins take positional arguments only.

@@ -23,3 +23,17 @@ that need a stack (parts, records, data sources, AI) report "not supported here"
 
 `elmsley fmt [-l] [-w] [path ...]` formats Patter source in its one canonical
 style, like `gofmt`.
+
+`elmsley check path ...` finds mistakes without running anything: unknown
+variables, functions, parts, backgrounds and record fields, and more. Paths are
+stack directories or single `.pat` files.
+
+```sh
+go run ./cmd/elmsley check examples/refunds
+```
+
+## Stacks
+
+A stack is a directory of YAML and Patter files; see
+[docs/stack-format.md](docs/stack-format.md) and the example in
+[examples/refunds](examples/refunds).

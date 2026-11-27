@@ -115,3 +115,45 @@ card's. Inside the handler, `the target` is the object the message was sent to.
 A minimal set until the standard library exists: `length(x)`, `text(x)`,
 `number(text)`, `round(n[, places])`, `keys(record)`, `append(list, value)`.
 Library modules such as `email` are supplied by the host environment.
+
+## 11. Static checks
+
+`elmsley check` (package `internal/patter/check`) reports problems before a
+script runs. Inside a stack each script is checked in its own context: the
+parts on its card and background, its message path, and the schema of its
+current record.
+
+**Errors**
+
+- a variable read before any assignment to it earlier in the handler (source
+  order; an assignment in either branch of an `if` counts)
+- an unknown function; too many arguments, or unknown or repeated named
+  arguments, for a user-defined function
+- an unknown module function, e.g. `email.post`
+- a part, card or background reference that matches nothing; the part kind
+  matters, so `button "Amount"` does not find `field "Amount"`
+- `query` or `new record in` naming an unknown or unbound background
+- an `order by` column the background does not have
+- a `where` identifier that is both a column and a variable (§5.6 of the
+  grammar)
+- `sql` with a non-postgres source, `request` with a non-rest source, or an
+  unknown source
+- `the current record` in a script that has none (a card, or an unbound
+  background)
+- a field the record does not have, wherever the record's background is known
+  (see below)
+- a text, number or boolean literal assigned to a field of another type
+
+**Warnings**
+
+- a bound record whose fields are set but which is never saved in the same
+  handler. Passing the record to a function, `send`, `return` or another
+  variable counts as handing it on and silences the warning.
+
+**Record types.** The checker knows a value's background when it comes from
+`the current record`, `new record in "…"`, `query "…"`, an index into a query
+result, a loop over one, or a variable assigned only from such values. A
+variable assigned values of different kinds is not checked.
+
+**Mistakes come with suggestions** where a close match exists:
+`refund-request has no field "stauts"; did you mean status?`

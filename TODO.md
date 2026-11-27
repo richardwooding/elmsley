@@ -32,15 +32,15 @@ M0 — Patter core:
 - [x] Parser: cap syntax tree depth (256) so pathological input cannot recurse without bound
 - [x] Formatter (`elmsley fmt`, `internal/patter/format`)
 - [x] Interpreter for expressions, statements and handlers (`internal/patter/interp`)
-- [ ] Review runtime decisions in docs/patter-semantics.md
+- [ ] Review runtime decisions and static checks in docs/patter-semantics.md
 - [x] `elmsley run file.pat` for quick testing (`internal/cli`, `internal/console`)
 
 M1 — Stacks on disk:
 
 - [x] Stack format spec (docs/stack-format.md) and `internal/stack`: load, validate, save
 - [x] Example stack (`examples/refunds`)
-- [ ] Checker (`internal/patter/check`): unknown variables, functions, parts,
-      backgrounds and record fields; argument counts
-- [ ] Message chains from the stack (part → card → background → stack)
-- [ ] `elmsley check [stack-dir]`
+- [x] Checker (`internal/patter/check`, `internal/stackcheck`): unknown variables,
+      functions, parts, backgrounds and record fields; argument counts
+- [x] Message chains from the stack (`stack.Chain`: part → card → background → stack)
+- [x] `elmsley check path ...`
 - [ ] `stack.Save`: delete files for removed objects (needed by the editor, M4)

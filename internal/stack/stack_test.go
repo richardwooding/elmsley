@@ -235,3 +235,45 @@ func TestLoadNotADirectory(t *testing.T) {
 		t.Errorf("file: got %v", err)
 	}
 }
+
+func TestChain(t *testing.T) {
+	dir := writeStack(t, map[string]string{
+		"stack.yaml":                    "name: S\n",
+		"stack.pat":                     "-- stack\n",
+		"backgrounds/b/background.yaml": "name: B\nparts:\n  - id: bp\n    kind: button\n    row: 1\n",
+		"backgrounds/b/background.pat":  "-- bg\n",
+		"backgrounds/b/parts/bp.pat":    "-- bg part\n",
+		"cards/c/card.yaml":             "name: C\nbackground: b\nparts:\n  - id: cp\n    kind: button\n    row: 2\n",
+		"cards/c/card.pat":              "-- card\n",
+		"cards/c/parts/cp.pat":          "-- card part\n",
+		"cards/plain/card.yaml":         "name: Plain\n",
+	})
+	s, err := Load(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	names := func(chain []*Script) string {
+		var out []string
+		for _, sc := range chain {
+			out = append(out, strings.TrimSpace(strings.TrimPrefix(string(sc.Source), "--")))
+		}
+		return strings.Join(out, " > ")
+	}
+	tests := []struct {
+		bg, card, part, want string
+	}{
+		{"", "c", "cp", "card part > card > bg > stack"},
+		{"", "c", "bp", "bg part > card > bg > stack"}, // background part seen on card c
+		{"", "c", "", "card > bg > stack"},
+		{"b", "", "bp", "bg part > bg > stack"},
+		{"b", "", "", "bg > stack"},
+		{"", "plain", "", "stack"},
+		{"", "", "", "stack"},
+		{"", "c", "missing", "card > bg > stack"},
+	}
+	for _, tt := range tests {
+		if got := names(s.Chain(tt.bg, tt.card, tt.part)); got != tt.want {
+			t.Errorf("Chain(%q, %q, %q) = %s, want %s", tt.bg, tt.card, tt.part, got, tt.want)
+		}
+	}
+}
