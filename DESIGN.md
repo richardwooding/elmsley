@@ -5,7 +5,7 @@ agent working alongside them) assemble **stacks** of **cards**, bind them to dat
 and script behaviour in **Patter**, Elmsley's own English-like language.
 
 Status: pre-code design draft. Decisions below were settled in discussion and are
-the baseline; open questions are listed at the end.
+the baseline; §9 records the resolved design questions.
 
 ## 1. Goals and non-goals
 
@@ -102,9 +102,10 @@ sources, and pushes updated card state back. Rationale:
 - One interpreter, one implementation, one place to audit.
 - Trivial to expose the same stack over MCP/API.
 
-Cost: a round-trip per event. Acceptable for internal tools; purely visual
-behaviour (hover, show/hide on toggle) can be declared as part properties and
-handled client-side.
+Cost: a round-trip per event. Acceptable for internal tools. For the MVP **all**
+behaviour, including purely visual changes (show/hide, enable/disable), goes through
+the server; the client only renders state patches. Hover/focus styling is CSS.
+Revisit with declarative client-side rules only if measured latency demands it.
 
 ### 3.2 Proposed package layout
 
@@ -148,7 +149,7 @@ on click
   set customer to the current record
   if customer.status is "overdue" then
     send email to customer.email using template "reminder"
-    put now into customer.lastReminded
+    set customer.lastReminded to the time
     save customer
     notify "Reminder sent to " & customer.name
   end if
@@ -156,7 +157,7 @@ end click
 
 on openCard
   set orders to query "orders" where customerId = the current record.id
-  put orders into table "Recent Orders"
+  set table "Recent Orders" to orders
 end openCard
 ```
 
@@ -178,14 +179,13 @@ end <name>
 
 | Statement | Meaning |
 |---|---|
-| `set x to <expr>` | Assign a local variable. |
-| `put <expr> into <target>` | Write into a part, field, or record property. |
+| `set <target> to <expr>` | The only assignment. Target is a variable, a part (`field "Total"`), a part property (`button "Refund".visible`), or a record field (`customer.status`). |
 | `if … then … else … end if` | Conditional. |
 | `repeat for each x in <list> … end repeat` | Iteration. `repeat while`, `repeat <n> times` also. |
 | `send <message> [to <object>]` | Dispatch a message. |
 | `pass` | Forward the current message up the hierarchy. |
 | `go to card <ref>` / `go next` | Navigation. |
-| `save <record>` / `delete <record>` / `create record in "<bg>"` | Persistence. |
+| `save <record>` / `delete <record>` / `create record in "<bg>"` | Persistence. Field changes are staged in memory; only `save` writes (one statement, after `beforeSave`, one audit entry). Unsaved changes are discarded when the handler ends, with a checker warning if a modified record is never saved. |
 | `notify "<text>"` / `ask "<question>"` / `confirm "<question>"` | UI feedback/dialogs. |
 | `try … catch err … end try` | Error handling. |
 
@@ -195,8 +195,9 @@ end <name>
   records `{name: "Ada"}`.
 - Property access with `.`: `customer.email`. Parts by name:
   `field "Email"`, `button "Approve"`, `table "Orders"`.
-- `the` built-ins: `the current record`, `the current card`, `the user`,
-  `the date`, `now`.
+- Built-ins always take `the`: `the current record`, `the current card`,
+  `the user`, `the date`, `the time`. `the` is required and only valid before a
+  built-in, so built-ins can never collide with user variables.
 - Operators: `+ - * /`, `&` (concatenate), `is`, `is not`, `<`, `>`, `<=`, `>=`,
   `and`, `or`, `not`, `contains`, `is in`.
 - Comments: `-- to end of line`.
@@ -331,6 +332,12 @@ with redaction) so it designs against the real schema.
   same stack runs against different databases.
 - **Sandboxing:** Patter has no filesystem or arbitrary network access; outbound
   HTTP only via declared REST sources.
+- **Workspace storage:** SQLite by default (zero-config single binary), behind a
+  storage interface so Postgres can be added later for HA deployments.
+- **Editing:** single-editor lock per stack for the MVP (the AI agent edits under
+  the lock of the user driving it); others get read-only. Git covers longer-lived
+  collaboration. Real-time co-editing (CRDT) is post-MVP.
+- **License:** Apache-2.0.
 
 ## 8. MVP plan
 
@@ -352,15 +359,16 @@ Milestones, each demoable:
 Post-MVP: OIDC + roles, audit log, MCP exposure, LSP for external editors,
 environments, more data sources, WASM extensions, real-time collaboration.
 
-## 9. Open questions
+## 9. Decisions log
 
-- Exact Patter grammar: `put x into y` vs `set y to x` — keep both (assign vs
-  write-into-part) or unify?
-- Is `the` required (`the current record`) or optional? Principle 2 says pick one.
-- Record mutation semantics: does `put` into a bound record write immediately or only
-  on `save`? (Leaning: only on `save`, with `beforeSave` validation.)
-- Client-side behaviours: how much is declarative part properties vs. server
-  round-trip?
-- Multi-user editing: single-editor lock for MVP, CRDT later?
-- Workspace storage: SQLite only, or allow Postgres for HA deployments?
-- Licensing and whether there's a hosted offering.
+| Question | Decision | Why |
+|---|---|---|
+| `set` vs `put … into` | `set <target> to <expr>` only; no `put` | One way to say it; the checker knows the target type. |
+| Is `the` required? | Required, and only valid before built-ins | Built-ins can't collide with variables; reads naturally. |
+| When do record changes persist? | Only on `save` | One write, `beforeSave` validation, one audit entry, no half-applied changes. |
+| Client-side behaviour | Server round-trip for everything in MVP | One engine; revisit only if latency is measured to be a problem. |
+| Concurrent editing | Single-editor lock per stack | CRDTs are expensive; git covers async collaboration. |
+| Workspace storage | SQLite, with a storage interface for Postgres later | Zero-config single binary now, HA path later. |
+| License | Apache-2.0 | Permissive with patent grant; friendly to company adoption. |
+
+Still open (not blocking M0): whether there will be a hosted offering.
