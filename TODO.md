@@ -68,3 +68,15 @@ M3 — Data:
 - [ ] Environments (dev/staging/prod source mappings)
 - [ ] REST: pagination for large collections; server-side filtering where the API supports it
 - [ ] `email` and other standard-library modules
+
+M4 — Edit mode:
+
+- [x] Structured edit operations (`internal/edit`), validated, saved to disk, live reload
+- [x] Single-editor lock; every tab refreshes after an edit
+- [x] Grid editing: drag to move and resize, keyboard nudging, column guides
+- [x] Inspector: part settings, add parts, cards, scripts; problems list
+- [x] Script editor with the checker's findings, jump to line
+- [ ] Browser-level tests of drag, resize and keyboard editing (chromedp) — logic is covered by Go tests, UI only by screenshots
+- [ ] Edit background schemas (fields) and data sources
+- [ ] Undo (edits are git-friendly; an undo stack in the editor would help)
+- [ ] Syntax highlighting and inline error markers in the script editor

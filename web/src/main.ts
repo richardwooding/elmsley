@@ -2,6 +2,7 @@
 // clicks, edits and keys into messages. All script logic runs on the server.
 
 import type { ClientMsg, ServerMsg } from "./protocol";
+import { Editor } from "./editor";
 import { Renderer } from "./render";
 import { dialog, toast } from "./ui";
 
@@ -14,6 +15,7 @@ function send(m: ClientMsg): void {
 }
 
 const renderer = new Renderer(document.getElementById("app")!, send);
+const editor = new Editor(renderer, send);
 
 function connect(): void {
   const url = new URL("ws", location.href);
@@ -26,6 +28,8 @@ function connect(): void {
     // A link like /#refund-request opens that card (or those records).
     const target = decodeURIComponent(location.hash.slice(1));
     if (target) send({ type: "go", card: target });
+    // ?edit opens straight into edit mode.
+    if (new URLSearchParams(location.search).has("edit")) send({ type: "editStart" });
   });
   ws.addEventListener("message", (e) => receive(JSON.parse(String(e.data)) as ServerMsg));
   ws.addEventListener("close", () => {
@@ -54,6 +58,15 @@ function receive(m: ServerMsg): void {
     case "dialog":
       void dialog(m.kind, m.prompt).then((r) => send({ type: "answer", id: m.id, ok: r.ok, value: r.value }));
       break;
+    case "editor":
+      editor.setState(m.editor);
+      break;
+    case "edited":
+      editor.onEdited(m.outcome);
+      break;
+    case "script":
+      editor.onScript(m.script);
+      break;
   }
 }
 
@@ -69,7 +82,7 @@ document.addEventListener("keydown", (e) => {
     return;
   }
   const target = e.target as HTMLElement;
-  if (target.closest("input, textarea, select, button") || e.metaKey || e.ctrlKey || e.altKey) return;
+  if (editor.editing || target.closest("input, textarea, select, button") || e.metaKey || e.ctrlKey || e.altKey) return;
   if (e.key === "ArrowRight") send({ type: "go", dir: "next" });
   if (e.key === "ArrowLeft") send({ type: "go", dir: "previous" });
 });

@@ -1,0 +1,505 @@
+// Edit mode: move and resize parts on the grid, change them in the
+// inspector, add parts and cards, and edit scripts. Every change is an edit
+// operation sent to the server, which validates it, saves it to the stack's
+// files and sends everyone a fresh view.
+
+import type { ClientMsg, Diagnostic, EditOp, EditorState, Outcome, PartChanges, PartView, View } from "./protocol";
+import type { Renderer } from "./render";
+import { dialog, el, toast } from "./ui";
+
+type Send = (m: ClientMsg) => void;
+
+const PART_KINDS = ["field", "button", "table", "text", "image", "chart", "embed"];
+
+export class Editor {
+  private state: EditorState = { available: false, editing: false };
+  private selected: string | null = null;
+  private diagnostics: Diagnostic[] = [];
+  private pendingScript: ((s: { path: string; text: string }) => void) | null = null;
+  private openScript: ScriptEditor | null = null;
+  private inspectorKey = ""; // what the inspector last showed, to skip needless rebuilds
+  private inspectorFor = ""; // which part or card it is about
+
+  constructor(
+    private readonly r: Renderer,
+    private readonly send: Send,
+  ) {
+    r.onRendered = (v) => this.afterRender(v);
+    document.addEventListener("keydown", (e) => this.onKey(e));
+  }
+
+  get editing(): boolean {
+    return this.state.editing;
+  }
+
+  setState(st: EditorState): void {
+    const wasEditing = this.state.editing;
+    this.state = st;
+    document.body.classList.toggle("edit-mode", st.editing);
+    this.r.editMode = st.editing;
+    this.r.side.hidden = !st.editing;
+    if (!st.editing) {
+      this.selected = null;
+      this.diagnostics = [];
+    }
+    this.renderToolbar();
+    if (wasEditing !== st.editing && this.r.view) this.r.render(this.r.view);
+  }
+
+  onEdited(o: Outcome): void {
+    this.diagnostics = o.diagnostics ?? [];
+    if (o.result.part) this.selected = o.result.part;
+    if (o.reloadError) toast(`Saved, but not running until fixed: ${o.reloadError}`, "error");
+    this.inspectorKey = ""; // rebuild
+    this.openScript?.showDiagnostics(this.diagnostics);
+    if (this.r.view) this.renderInspector(this.r.view);
+  }
+
+  onScript(s: { path: string; text: string }): void {
+    this.pendingScript?.(s);
+    this.pendingScript = null;
+  }
+
+  private edit(op: EditOp): void {
+    this.send({ type: "edit", op });
+  }
+
+  // -------------------------------------------------------------------------
+  // Toolbar
+
+  private renderToolbar(): void {
+    const st = this.state;
+    if (!st.available) {
+      this.r.toolbar.replaceChildren();
+      return;
+    }
+    let button: HTMLButtonElement;
+    if (st.editing) {
+      button = el("button", { type: "button", class: "btn btn-primary" }, "Done");
+      button.addEventListener("click", () => this.send({ type: "editStop" }));
+    } else if (st.by) {
+      button = el("button", { type: "button", class: "btn", disabled: "" }, `${st.by} is editing`);
+    } else {
+      button = el("button", { type: "button", class: "btn" }, "Edit");
+      button.addEventListener("click", () => this.send({ type: "editStart" }));
+    }
+    this.r.toolbar.replaceChildren(button);
+  }
+
+  // -------------------------------------------------------------------------
+  // Grid
+
+  private afterRender(v: View): void {
+    this.renderToolbar();
+    const grid = this.r.grid;
+    grid.querySelectorAll(".guide").forEach((g) => g.remove());
+    if (!this.state.editing) {
+      for (const p of v.parts ?? []) this.r.element(p.id)?.querySelector(".edit-overlay")?.remove();
+      return;
+    }
+    // Column guides, a few rows past the last part to leave room to drop.
+    let rows = 1;
+    for (const p of v.parts ?? []) rows = Math.max(rows, p.row + p.height - 1);
+    for (let c = 1; c <= v.columns; c++) {
+      const g = el("div", { class: "guide", "aria-hidden": "true" });
+      g.style.gridColumn = `${c}`;
+      g.style.gridRow = `1 / span ${rows + 3}`;
+      grid.prepend(g);
+    }
+    for (const p of v.parts ?? []) {
+      const wrap = this.r.element(p.id);
+      if (!wrap) continue;
+      if (!wrap.querySelector(".edit-overlay")) wrap.append(this.overlay(p.id));
+      wrap.classList.toggle("selected", p.id === this.selected);
+    }
+    if (this.selected && !(v.parts ?? []).some((p) => p.id === this.selected)) this.selected = null;
+    this.renderInspector(v);
+  }
+
+  private part(id: string): PartView | undefined {
+    return this.r.view?.parts?.find((p) => p.id === id);
+  }
+
+  /** owner returns the card or background a part belongs to, for an op. */
+  private owner(p: PartView): EditOp {
+    const v = this.r.view!;
+    return p.owner === "card" ? { card: v.card } : { background: v.background };
+  }
+
+  private select(id: string | null): void {
+    this.selected = id;
+    for (const p of this.r.view?.parts ?? []) this.r.element(p.id)?.classList.toggle("selected", p.id === id);
+    if (this.r.view) this.renderInspector(this.r.view);
+  }
+
+  private update(p: PartView, set: PartChanges): void {
+    this.edit({ op: "updatePart", ...this.owner(p), part: p.id, set });
+  }
+
+  /** overlay covers a part in edit mode: drag to move, drag the corner to resize. */
+  private overlay(id: string): HTMLElement {
+    const handle = el("div", { class: "resize-handle", title: "Drag to resize" });
+    const overlay = el("div", { class: "edit-overlay", tabindex: "-1" }, handle);
+    const drag = (e: PointerEvent, resize: boolean) => {
+      const p = this.part(id);
+      const v = this.r.view;
+      const wrap = this.r.element(id);
+      if (!p || !v || !wrap || e.button !== 0) return;
+      e.preventDefault();
+      e.stopPropagation();
+      this.select(id);
+      const { stepX, stepY } = this.metrics(v.columns);
+      const start = { x: e.clientX, y: e.clientY };
+      let next = { row: p.row, col: p.col, span: p.span, height: p.height };
+      const target = e.currentTarget as HTMLElement;
+      target.setPointerCapture(e.pointerId);
+      const move = (ev: PointerEvent) => {
+        const dc = Math.round((ev.clientX - start.x) / stepX);
+        const dr = Math.round((ev.clientY - start.y) / stepY);
+        next = resize
+          ? { ...next, span: clamp(p.span + dc, 1, v.columns - p.col + 1), height: Math.max(1, p.height + dr) }
+          : { ...next, col: clamp(p.col + dc, 1, v.columns - p.span + 1), row: Math.max(1, p.row + dr) };
+        wrap.style.gridColumn = `${next.col} / span ${next.span}`;
+        wrap.style.gridRow = `${next.row} / span ${next.height}`;
+      };
+      const up = () => {
+        target.removeEventListener("pointermove", move);
+        target.removeEventListener("pointerup", up);
+        target.removeEventListener("pointercancel", up);
+        const set: PartChanges = {};
+        if (next.row !== p.row) set.row = next.row;
+        if (next.col !== p.col) set.col = next.col;
+        if (next.span !== p.span) set.span = next.span;
+        if (next.height !== p.height) set.height = next.height;
+        if (Object.keys(set).length > 0) this.update(p, set);
+      };
+      target.addEventListener("pointermove", move);
+      target.addEventListener("pointerup", up);
+      target.addEventListener("pointercancel", up);
+    };
+    overlay.addEventListener("pointerdown", (e) => drag(e, false));
+    handle.addEventListener("pointerdown", (e) => drag(e, true));
+    overlay.addEventListener("dblclick", () => {
+      const p = this.part(id);
+      if (p) this.editScript({ ...this.owner(p), part: p.id }, `${p.label || p.id} script`);
+    });
+    return overlay;
+  }
+
+  /** metrics returns the distance between grid columns and rows, in pixels. */
+  private metrics(columns: number): { stepX: number; stepY: number } {
+    const cs = getComputedStyle(this.r.grid);
+    const colGap = parseFloat(cs.columnGap) || 0;
+    const rowGap = parseFloat(cs.rowGap) || 0;
+    const width = this.r.grid.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight);
+    const colWidth = (width - colGap * (columns - 1)) / columns;
+    const rowHeight = parseFloat(cs.gridAutoRows) || 64;
+    return { stepX: colWidth + colGap, stepY: rowHeight + rowGap };
+  }
+
+  private onKey(e: KeyboardEvent): void {
+    if (!this.state.editing || !this.selected || document.querySelector("dialog[open]")) return;
+    const target = e.target as HTMLElement;
+    if (target.closest("input, textarea, select")) return;
+    const p = this.part(this.selected);
+    const v = this.r.view;
+    if (!p || !v) return;
+    const moves: Record<string, [number, number]> = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] };
+    const d = moves[e.key];
+    if (d) {
+      e.preventDefault();
+      e.stopImmediatePropagation(); // not card navigation
+      if (e.shiftKey) {
+        const span = clamp(p.span + d[0], 1, v.columns - p.col + 1);
+        const height = Math.max(1, p.height + d[1]);
+        if (span !== p.span || height !== p.height) this.update(p, { span, height });
+      } else {
+        const col = clamp(p.col + d[0], 1, v.columns - p.span + 1);
+        const row = Math.max(1, p.row + d[1]);
+        if (col !== p.col || row !== p.row) this.update(p, { col, row });
+      }
+    } else if (e.key === "Delete" || e.key === "Backspace") {
+      e.preventDefault();
+      this.deletePart(p);
+    } else if (e.key === "Escape") {
+      this.select(null);
+    }
+  }
+
+  private deletePart(p: PartView): void {
+    if (window.confirm(`Delete ${p.kind} "${p.label || p.id}"${p.hasScript ? " and its script" : ""}?`)) {
+      this.edit({ op: "deletePart", ...this.owner(p), part: p.id });
+      this.selected = null;
+    }
+  }
+
+  // -------------------------------------------------------------------------
+  // Inspector
+
+  private renderInspector(v: View): void {
+    const side = this.r.side;
+    const p = this.selected ? this.part(this.selected) : undefined;
+    const about = p ? `part:${p.id}` : `card:${v.card ?? v.background}`;
+    const key = JSON.stringify([p ?? null, v.card, v.background, v.title, this.diagnostics]);
+    if (key === this.inspectorKey) return;
+    // Rebuilding would take focus from a control in use; once focus leaves,
+    // the next view rebuilds it.
+    if (about === this.inspectorFor && side.contains(document.activeElement)) return;
+    this.inspectorKey = key;
+    this.inspectorFor = about;
+    side.replaceChildren(...(p ? this.partPanel(p, v) : this.cardPanel(v)), ...this.diagnosticsPanel());
+  }
+
+  private partPanel(p: PartView, v: View): HTMLElement[] {
+    const row = (label: string, control: HTMLElement) => el("label", { class: "insp-row" }, el("span", {}, label), control);
+    const text = (value: string, onChange: (s: string) => void) => {
+      const i = el("input", { class: "input", type: "text" });
+      i.value = value;
+      i.addEventListener("change", () => onChange(i.value));
+      return i;
+    };
+    const number = (value: number, min: number, onChange: (n: number) => void) => {
+      const i = el("input", { class: "input", type: "number", min: String(min) });
+      i.value = String(value);
+      i.addEventListener("change", () => {
+        const n = Math.round(Number(i.value));
+        if (Number.isFinite(n) && n >= min) onChange(n);
+      });
+      return i;
+    };
+    const check = (value: boolean, onChange: (b: boolean) => void) => {
+      const i = el("input", { type: "checkbox", class: "checkbox" });
+      i.checked = value;
+      i.addEventListener("change", () => onChange(i.checked));
+      return i;
+    };
+    const select = (value: string, options: string[], onChange: (s: string) => void) => {
+      const s = el("select", { class: "input" }, ...options.map((o) => el("option", { value: o }, o || "—")));
+      s.value = value;
+      s.addEventListener("change", () => onChange(s.value));
+      return s;
+    };
+
+    const kind = select(p.kind, PART_KINDS, (k) => this.update(p, k === "field" ? { kind: k } : { kind: k, bind: "" }));
+    const rows: HTMLElement[] = [
+      row("Label", text(p.label, (s) => this.update(p, { label: s }))),
+      row("Kind", kind),
+    ];
+    if (p.kind === "field") {
+      const fields = ["", ...(v.fields ?? []).map((f) => f.name)];
+      rows.push(row("Shows field", select(p.bind ?? "", fields, (b) => this.update(p, { bind: b }))));
+    }
+    rows.push(
+      el(
+        "div",
+        { class: "insp-grid" },
+        row("Row", number(p.row, 1, (n) => this.update(p, { row: n }))),
+        row("Column", number(p.col, 1, (n) => this.update(p, { col: n }))),
+        row("Width", number(p.span, 1, (n) => this.update(p, { span: n }))),
+        row("Height", number(p.height, 1, (n) => this.update(p, { height: n }))),
+      ),
+      el(
+        "div",
+        { class: "insp-checks" },
+        el("label", { class: "insp-check" }, check(p.visible, (b) => this.update(p, { visible: b })), "Visible"),
+        el("label", { class: "insp-check" }, check(p.enabled, (b) => this.update(p, { enabled: b })), "Enabled"),
+      ),
+    );
+
+    const script = el("button", { type: "button", class: "btn" }, p.hasScript ? "Edit script" : "Add script");
+    script.addEventListener("click", () => this.editScript({ ...this.owner(p), part: p.id }, `${p.label || p.id} script`));
+    const del = el("button", { type: "button", class: "btn btn-danger" }, "Delete");
+    del.addEventListener("click", () => this.deletePart(p));
+    const back = el("button", { type: "button", class: "btn btn-link" }, "← Card");
+    back.addEventListener("click", () => this.select(null));
+
+    return [
+      el("div", { class: "insp-head" }, back),
+      el(
+        "h2",
+        { class: "insp-title" },
+        el("span", { class: "badge" }, p.kind),
+        ` ${p.id}`,
+      ),
+      el("p", { class: "insp-note" }, p.owner === "card" ? "On this card" : "On the background, shared by its cards"),
+      ...rows,
+      el("div", { class: "insp-actions" }, script, del),
+    ];
+  }
+
+  private cardPanel(v: View): HTMLElement[] {
+    const out: HTMLElement[] = [el("h2", { class: "insp-title" }, v.title)];
+    if (v.kind === "card") {
+      const name = el("input", { class: "input", type: "text" });
+      name.value = v.title;
+      name.addEventListener("change", () => this.edit({ op: "renameCard", card: v.card, name: name.value }));
+      out.push(el("label", { class: "insp-row" }, el("span", {}, "Card name"), name));
+    } else {
+      out.push(el("p", { class: "insp-note" }, "Every record of this background is a card. Its parts are shared by all of them."));
+    }
+
+    const palette = el(
+      "div",
+      { class: "palette" },
+      ...PART_KINDS.map((k) => {
+        const b = el("button", { type: "button", class: "btn" }, k);
+        b.addEventListener("click", () =>
+          this.edit({ op: "addPart", ...(v.kind === "card" ? { card: v.card } : { background: v.background }), set: { kind: k, label: capitalize(k) } }),
+        );
+        return b;
+      }),
+    );
+    out.push(el("h3", { class: "insp-sub" }, "Add a part"), palette);
+
+    const scripts: HTMLElement[] = [];
+    const scriptButton = (label: string, op: EditOp, title: string) => {
+      const b = el("button", { type: "button", class: "btn" }, label);
+      b.addEventListener("click", () => this.editScript(op, title));
+      scripts.push(b);
+    };
+    if (v.kind === "card") scriptButton("Card script", { card: v.card }, `${v.title} script`);
+    if (v.background) scriptButton("Background script", { background: v.background }, "Background script");
+    scriptButton("Stack script", {}, `${v.stack} stack script`);
+    out.push(el("h3", { class: "insp-sub" }, "Scripts"), el("div", { class: "palette" }, ...scripts));
+
+    const newCard = el("button", { type: "button", class: "btn" }, "New card");
+    newCard.addEventListener("click", async () => {
+      const r = await dialog("ask", "Name of the new card");
+      if (r.ok && r.value?.trim()) this.edit({ op: "addCard", name: r.value.trim() });
+    });
+    const actions = el("div", { class: "insp-actions" }, newCard);
+    if (v.kind === "card") {
+      const del = el("button", { type: "button", class: "btn btn-danger" }, "Delete card");
+      del.addEventListener("click", () => {
+        if (window.confirm(`Delete the card "${v.title}" and its scripts?`)) this.edit({ op: "deleteCard", card: v.card });
+      });
+      actions.append(del);
+    }
+    out.push(actions);
+    return out;
+  }
+
+  private diagnosticsPanel(): HTMLElement[] {
+    if (this.diagnostics.length === 0) return [el("p", { class: "insp-ok" }, "No problems found")];
+    return [
+      el("h3", { class: "insp-sub" }, `Problems (${this.diagnostics.length})`),
+      el("ul", { class: "diagnostics" }, ...this.diagnostics.map((d) => this.diagnosticItem(d))),
+    ];
+  }
+
+  private diagnosticItem(d: Diagnostic): HTMLElement {
+    const li = el("li", { class: `diag diag-${d.severity}` }, el("span", { class: "diag-where" }, `${d.file}:${d.line}`), el("span", {}, d.message));
+    const op = opForPath(d.file);
+    if (op) {
+      li.classList.add("clickable");
+      li.addEventListener("click", () => this.editScript(op, d.file, d.line));
+    }
+    return li;
+  }
+
+  // -------------------------------------------------------------------------
+  // Scripts
+
+  private async editScript(target: EditOp, title: string, line?: number): Promise<void> {
+    const script = await new Promise<{ path: string; text: string }>((resolve) => {
+      this.pendingScript = resolve;
+      this.send({ type: "script", op: target });
+    });
+    this.openScript?.close();
+    this.openScript = new ScriptEditor(title, script.path, script.text, (text) => this.edit({ op: "setScript", ...target, script: text }), () => {
+      this.openScript = null;
+    });
+    this.openScript.showDiagnostics(this.diagnostics);
+    if (line) this.openScript.goToLine(line);
+  }
+}
+
+/** ScriptEditor is a dialog for editing one script. */
+class ScriptEditor {
+  private readonly d: HTMLDialogElement;
+  private readonly text: HTMLTextAreaElement;
+  private readonly list = el("ul", { class: "diagnostics" });
+
+  constructor(
+    title: string,
+    private readonly path: string,
+    source: string,
+    save: (text: string) => void,
+    onClose: () => void,
+  ) {
+    this.text = el("textarea", { class: "code", spellcheck: "false", "aria-label": title });
+    this.text.value = source;
+    this.text.addEventListener("keydown", (e) => {
+      if (e.key === "Tab" && !e.shiftKey) {
+        e.preventDefault();
+        this.text.setRangeText("  ", this.text.selectionStart, this.text.selectionEnd, "end");
+      } else if ((e.metaKey || e.ctrlKey) && e.key === "s") {
+        e.preventDefault();
+        save(this.text.value);
+      }
+    });
+    const saveBtn = el("button", { type: "button", class: "btn btn-primary" }, "Save");
+    saveBtn.addEventListener("click", () => save(this.text.value));
+    const closeBtn = el("button", { type: "button", class: "btn" }, "Close");
+    closeBtn.addEventListener("click", () => this.close());
+    this.d = el(
+      "dialog",
+      { class: "dialog script-dialog" },
+      el("div", { class: "script-head" }, el("strong", {}, title), el("span", { class: "script-path" }, path)),
+      this.text,
+      this.list,
+      el("div", { class: "dialog-actions" }, el("span", { class: "script-hint" }, "⌘S to save · Tab indents"), closeBtn, saveBtn),
+    );
+    this.d.addEventListener("close", () => {
+      this.d.remove();
+      onClose();
+    });
+    document.body.append(this.d);
+    this.d.showModal();
+    this.text.focus();
+  }
+
+  close(): void {
+    if (this.d.open) this.d.close();
+  }
+
+  showDiagnostics(all: Diagnostic[]): void {
+    const mine = all.filter((d) => d.file === this.path);
+    this.list.replaceChildren(
+      ...mine.map((d) => {
+        const li = el("li", { class: `diag diag-${d.severity} clickable` }, el("span", { class: "diag-where" }, `line ${d.line}`), el("span", {}, d.message));
+        li.addEventListener("click", () => this.goToLine(d.line, d.col));
+        return li;
+      }),
+    );
+    this.list.hidden = mine.length === 0;
+  }
+
+  goToLine(line: number, col = 1): void {
+    const lines = this.text.value.split("\n");
+    let offset = 0;
+    for (let i = 0; i < line - 1 && i < lines.length; i++) offset += lines[i].length + 1;
+    offset += col - 1;
+    this.text.focus();
+    this.text.setSelectionRange(offset, offset);
+    const lineHeight = parseFloat(getComputedStyle(this.text).lineHeight) || 20;
+    this.text.scrollTop = Math.max(0, (line - 3) * lineHeight);
+  }
+}
+
+/** opForPath maps a script's file path back to the edit target that owns it. */
+export function opForPath(path: string): EditOp | null {
+  if (path === "stack.pat") return {};
+  const m = /^(cards|backgrounds)\/([^/]+)\/(?:(card|background)\.pat|parts\/([^/]+)\.pat)$/.exec(path);
+  if (!m) return null;
+  const owner: EditOp = m[1] === "cards" ? { card: m[2] } : { background: m[2] };
+  return m[4] ? { ...owner, part: m[4] } : owner;
+}
+
+function clamp(n: number, lo: number, hi: number): number {
+  return Math.max(lo, Math.min(hi, n));
+}
+
+function capitalize(s: string): string {
+  return s.charAt(0).toUpperCase() + s.slice(1);
+}

@@ -20,23 +20,34 @@ export class Renderer {
   private readonly position = el("span", { class: "position" });
   private readonly dirty = el("span", { class: "pill", hidden: "" }, "Unsaved changes");
   private readonly actions = el("div", { class: "actions" });
-  private readonly grid = el("section", { class: "grid" });
+  readonly grid = el("section", { class: "grid" });
+  readonly toolbar = el("div", { class: "topbar-actions" });
+  readonly side = el("aside", { class: "inspector", hidden: "", "aria-label": "Inspector" });
   private readonly empty = el("div", { class: "empty", hidden: "" });
   private readonly status = el("div", { class: "status", hidden: "" });
 
   private scope = "";
   private parts = new Map<string, Mounted>();
   view: View | null = null;
+  /** In edit mode hidden parts are shown, faded, so they can be edited. */
+  editMode = false;
+  /** Called after every render, for the editor to decorate parts. */
+  onRendered: ((v: View) => void) | null = null;
 
   constructor(root: HTMLElement, private readonly send: Send) {
     root.append(
-      el("header", { class: "topbar" }, el("div", { class: "brand" }, el("span", { class: "logo", "aria-hidden": "true" }), this.stackName), this.nav),
+      el("header", { class: "topbar" }, el("div", { class: "brand" }, el("span", { class: "logo", "aria-hidden": "true" }), this.stackName), this.nav, this.toolbar),
       el(
-        "main",
-        { class: "main" },
-        el("section", { class: "card-head" }, el("div", { class: "heading" }, this.title, this.position, this.dirty), this.actions),
-        this.grid,
-        this.empty,
+        "div",
+        { class: "layout" },
+        el(
+          "main",
+          { class: "main" },
+          el("section", { class: "card-head" }, el("div", { class: "heading" }, this.title, this.position, this.dirty), this.actions),
+          this.grid,
+          this.empty,
+        ),
+        this.side,
       ),
       this.status,
     );
@@ -83,7 +94,8 @@ export class Renderer {
       }
       m.wrap.style.gridColumn = `${p.col} / span ${p.span}`;
       m.wrap.style.gridRow = `${p.row} / span ${p.height}`;
-      m.wrap.hidden = !p.visible;
+      m.wrap.hidden = !p.visible && !this.editMode;
+      m.wrap.classList.toggle("part-hidden", !p.visible);
       m.update(p);
     }
     for (const [id, m] of this.parts) {
@@ -92,6 +104,12 @@ export class Renderer {
         this.parts.delete(id);
       }
     }
+    this.onRendered?.(v);
+  }
+
+  /** The element drawing a part, by ID. */
+  element(id: string): HTMLElement | undefined {
+    return this.parts.get(id)?.wrap;
   }
 
   private positionText(v: View): string {

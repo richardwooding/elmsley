@@ -206,7 +206,12 @@ func (s *Server) handleEdit(ctx context.Context, c *conn, m inMsg) error {
 			return err
 		}
 		s.broadcastEditor(ctx)
-		return nil
+		// Start with the stack's current diagnostics.
+		diags, err := ed.Check()
+		if err != nil {
+			return err
+		}
+		return c.send(ctx, outMsg{Type: "edited", Outcome: &edit.Outcome{Diagnostics: diags}})
 	case "editStop":
 		ed.Unlock(c.id)
 		s.broadcastEditor(ctx)

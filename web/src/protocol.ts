@@ -23,6 +23,9 @@ export interface PartView {
   value: unknown;
   field?: FieldView;
   columns?: string[];
+  owner: "card" | "background";
+  bind?: string;
+  hasScript: boolean;
 }
 
 export interface NavItem {
@@ -43,15 +46,63 @@ export interface View {
   dirty: boolean;
   new?: boolean;
   none?: boolean;
+  card?: string;
   parts: PartView[] | null;
   nav: NavItem[] | null;
+  fields: { name: string; type: FieldType }[] | null;
+}
+
+export interface EditorState {
+  available: boolean;
+  editing: boolean;
+  by?: string;
+}
+
+export interface Diagnostic {
+  file: string;
+  line: number;
+  col: number;
+  severity: "error" | "warning";
+  message: string;
+}
+
+export interface Outcome {
+  result: { part?: string; card?: string };
+  diagnostics: Diagnostic[] | null;
+  reloadError?: string;
+}
+
+export interface PartChanges {
+  kind?: string;
+  label?: string;
+  bind?: string;
+  row?: number;
+  col?: number;
+  span?: number;
+  height?: number;
+  visible?: boolean;
+  enabled?: boolean;
+}
+
+/** An edit operation; see internal/edit/edit.go. */
+export interface EditOp {
+  op?: string;
+  card?: string;
+  background?: string;
+  part?: string;
+  set?: PartChanges;
+  script?: string;
+  name?: string;
 }
 
 export type ServerMsg =
   | { type: "view"; view: View }
   | { type: "notify"; message: string }
   | { type: "dialog"; id: number; kind: "ask" | "confirm"; prompt: string }
-  | { type: "error"; message: string };
+  | { type: "error"; message: string }
+  | { type: "editor"; editor: EditorState }
+  | { type: "edited"; outcome: Outcome }
+  | { type: "script"; script: { path: string; text: string } };
 
 export type Direction = "next" | "previous" | "first" | "last";
 
@@ -61,4 +112,6 @@ export type ClientMsg =
   | { type: "go"; dir: Direction }
   | { type: "go"; card: string }
   | { type: "save" | "revert" | "new" | "delete" }
-  | { type: "answer"; id: number; ok: boolean; value?: string };
+  | { type: "answer"; id: number; ok: boolean; value?: string }
+  | { type: "editStart" | "editStop" }
+  | { type: "edit" | "script"; op: EditOp };

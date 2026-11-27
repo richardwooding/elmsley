@@ -94,6 +94,9 @@ func TestEditing(t *testing.T) {
 	if e := ada.untilEditor(); !e.Editing || e.By != "Ada" {
 		t.Errorf("ada's state = %+v", e)
 	}
+	if m := ada.read(); m.Type != "edited" || m.Outcome.Diagnostics == nil || len(m.Outcome.Diagnostics) != 0 {
+		t.Errorf("starting to edit should send the (empty) diagnostics: %+v", m)
+	}
 	ada.view()
 	if e := grace.untilEditor(); e.Editing || e.By != "Ada" {
 		t.Errorf("grace's state = %+v", e)
@@ -158,6 +161,9 @@ func TestEditing(t *testing.T) {
 	grace.send(map[string]any{"type": "editStart"})
 	if e := grace.untilEditor(); !e.Editing {
 		t.Errorf("grace could not take the lock: %+v", e)
+	}
+	if m := grace.read(); m.Type != "edited" || len(m.Outcome.Diagnostics) != 1 {
+		t.Errorf("grace should see the script error ada left: %+v", m.Outcome)
 	}
 	if e := ada.untilEditor(); e.By != "Grace" || e.Editing {
 		t.Errorf("ada sees %+v", e)

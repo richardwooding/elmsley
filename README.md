@@ -48,6 +48,16 @@ The client lives in [web/](web): TypeScript built with esbuild's Go API and
 embedded in the binary. After changing `web/src`, run `go generate ./web`;
 `cd web && npm install && npm run check` type-checks it (optional, needs Node).
 
+## Edit a stack
+
+Click **Edit** in the top bar (or open `http://localhost:8080/?edit`). Drag
+parts to move them, drag the corner to resize, or use the arrow keys (Shift to
+resize, Delete to remove). The inspector changes a part's label, kind, field and
+visibility, adds parts and cards, and opens scripts; the checker's findings
+appear as you go. Every change is saved straight to the stack's files, so it
+shows up in `git diff`, and everyone viewing the stack sees it at once. One
+person edits at a time. Use `--edit=false` to serve a stack read-only.
+
 ## Live data
 
 Stacks name their data sources; an `elmsley.yaml` workspace says how to reach
