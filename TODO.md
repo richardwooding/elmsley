@@ -31,5 +31,6 @@ M0 — Patter core:
 - [x] AST and parser (`internal/patter/ast`, `internal/patter/parser`)
 - [ ] Parser: cap expression nesting depth so pathological input can't recurse without bound
 - [ ] Formatter (`elmsley fmt`), using lexer comments
-- [ ] Interpreter for expressions, statements and handlers
+- [x] Interpreter for expressions, statements and handlers (`internal/patter/interp`)
+- [ ] Review runtime decisions in docs/patter-semantics.md
 - [ ] `elmsley run file.pat` for quick testing

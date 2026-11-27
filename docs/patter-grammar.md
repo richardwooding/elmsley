@@ -1,8 +1,8 @@
 # Patter — Formal Grammar
 
 Version 0.1 (draft). This document is normative for the lexer and parser.
-Semantics (typing, evaluation, message dispatch) are described in DESIGN.md §4 and
-will move to a separate spec; only the semantic rules the parser and checker
+Runtime semantics (evaluation, message dispatch) are in
+[patter-semantics.md](patter-semantics.md); only the semantic rules the parser and checker
 depend on are stated here.
 
 ## 1. Notation

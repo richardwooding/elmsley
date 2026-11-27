@@ -163,7 +163,8 @@ end openCard
 
 ### 4.3 Language overview
 
-The normative grammar is [docs/patter-grammar.md](docs/patter-grammar.md); this
+The normative grammar is [docs/patter-grammar.md](docs/patter-grammar.md) and the
+runtime semantics are in [docs/patter-semantics.md](docs/patter-semantics.md); this
 section is an overview.
 
 **Handlers and functions**

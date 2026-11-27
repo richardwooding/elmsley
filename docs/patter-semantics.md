@@ -1,0 +1,117 @@
+# Patter — Runtime Semantics
+
+Version 0.1 (draft). Companion to [patter-grammar.md](patter-grammar.md). Describes
+what the interpreter (`internal/patter/interp`) does. Items marked **(decision)**
+were chosen while building the interpreter and are open to review.
+
+## 1. Values
+
+| Type | Notes |
+|---|---|
+| `empty` | The single "no value". |
+| `number` | 64-bit float. Integral values print without `.0`. |
+| `text` | Unicode string. `length` counts characters, not bytes. |
+| `boolean` | `true` / `false`. |
+| `date` | A point in time. `the date` is today at midnight (prints `2026-11-27`); `the time` is now (prints RFC 3339). |
+| `list` | Ordered, mutable. |
+| `record` | Named fields, mutable, keeps insertion order. |
+
+**Lists and records are shared by reference (decision).** `set b to a` makes `b` and
+`a` the same record, so `set customer to the current record` followed by
+`set customer.status to …` changes the current record, which is what `save`
+expects.
+
+## 2. Objects (cards, backgrounds, stacks, parts)
+
+Objects come from part references (`field "Total"`), `the current card`, and
+`the target`. **An object stands for its value wherever a value is needed
+(decision):** in arithmetic, `&`, conditions, arguments, list/record literals, and
+when assigned to a variable. So `set total to field "Total"` stores the field's
+current value, not the field.
+
+Objects stay objects in these positions:
+
+- `.property` access: `button "Refund".visible`
+- the target of `set`: `set field "Total" to 0`
+- `send … to`, `go to`
+- `is` / `is not` when **both** sides are objects, which compares identity:
+  `the target is button "Approve"`
+
+## 3. Equality and comparison
+
+- `is` never converts between types (decision): `"1" is 1` is false, and
+  `"a" is "A"` is false (comparisons are case-sensitive).
+- `empty` equals `""`, `[]` and `{}`, so `rows is empty` works for an empty query
+  result.
+- Lists compare element by element; records compare by fields regardless of
+  order.
+- `<`, `>`, `<=`, `>=` work on two numbers, two texts (by code point) or two
+  dates; anything else is an error.
+- `contains`: text in text (substring), value in list (by `is`), field name in
+  record. `empty contains x` is false. `x is in y` is `y contains x`.
+
+## 4. Operators
+
+- `+ - * /` need two numbers. Division by zero is an error, as is a result too
+  large to represent.
+- `mod` is floored (decision): the result has the sign of the divisor, so
+  `-7 mod 3` is `2`.
+- `&` converts both sides to text: numbers as above, `empty` as `""`, lists and
+  records as JSON.
+- `and`, `or` and `not` need booleans. `and`/`or` short-circuit.
+- Conditions (`if`, `repeat while`) must be booleans (decision): there is no
+  "truthiness", so `if count then` is an error. Write `if count > 0 then`.
+
+## 5. Access
+
+- `r.field` on a missing field is `empty`, and so is any field of `empty`
+  (decision), so `r.address.city` is `empty` when there is no address. The checker
+  (M1) will catch misspelled field names statically.
+- `xs[i]` is 0-based; the index must be a whole number in range, or it is an
+  error. `r["key"]` reads a field by computed name.
+- `.length` works on lists and text.
+
+## 6. Variables, handlers and functions
+
+- Variables are local to one handler or function call. There are no globals.
+  `set` creates a variable on first use; reading one that was never set is an
+  error.
+- Arguments bind positionally, then by name (`f(1, rate: 2)`). Missing
+  parameters are `empty`; extra or unknown arguments are errors. Annotated
+  parameters (`n: number`) are checked on entry.
+- A function call looks for the function in the calling script, then in each
+  script further out along the message path, then among the built-ins. A card
+  script cannot see functions in a button script.
+- A function without `return` returns `empty`.
+
+## 7. Messages
+
+A message travels the chain of scripts innermost first (part → card →
+background → stack). The first handler for it runs. `pass` stops that handler
+and continues the search with the next script, using the same arguments. A
+message nobody handles is silently ignored.
+
+`send m to obj` dispatches along `obj`'s chain; without `to`, along the current
+card's. Inside the handler, `the target` is the object the message was sent to.
+
+## 8. Loops
+
+- `repeat for each x in xs` iterates over a snapshot, so the body may change
+  `xs`. Iterating `empty` runs zero times; anything other than a list is an error.
+- `repeat n times` needs a whole number ≥ 0.
+
+## 9. Errors
+
+- Runtime errors and `throw` can be caught with `try … catch err`. `err` is a
+  record: `{message, line}`, plus `value` when the thrown value was not text.
+- Errors from the host (a failed save, an HTTP error, an unsupported operation)
+  are ordinary catchable errors.
+- **Limits cannot be caught (decision):** exceeding the step limit (statements
+  plus loop iterations per event; default 1,000,000) or the call depth limit
+  (default 100) stops the script even inside `try`, as does cancellation.
+
+## 10. Built-in functions (provisional)
+
+A minimal set until the standard library exists: `length(x)`, `text(x)`,
+`number(text)`, `round(n[, places])`, `keys(record)`, `append(list, value)`.
+Library modules such as `email` are supplied by the host environment.
