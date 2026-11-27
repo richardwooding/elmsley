@@ -105,6 +105,10 @@ func TestDashboard(t *testing.T) {
 	if v.Kind != "card" || v.Title != "Dashboard" || v.Stack != "Refunds" || v.Position != 1 || v.Count != 1 {
 		t.Errorf("view = %+v", v)
 	}
+	if len(v.Nav) != 2 || v.Nav[0] != (NavItem{ID: "dashboard", Name: "Dashboard", Kind: "card", Current: true}) ||
+		v.Nav[1] != (NavItem{ID: "refund-request", Name: "Refund Request", Kind: "records"}) {
+		t.Errorf("nav = %+v", v.Nav)
+	}
 	if got := partView(t, v, "title").Value; got != "Refunds awaiting review" {
 		t.Errorf("title = %v", got)
 	}

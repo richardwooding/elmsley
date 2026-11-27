@@ -28,6 +28,7 @@ Usage:
   elmsley run [flags] file.pat [name [args...]]
   elmsley fmt [-l] [-w] [path ...]
   elmsley check path ...
+  elmsley serve [flags] stack-dir
   elmsley help
 
 Commands:
@@ -41,6 +42,8 @@ Commands:
   check  Check stacks and scripts for errors without running them: unknown
          variables, functions, parts, backgrounds and record fields, and more.
          Each path is a stack directory or a single .pat file.
+  serve  Serve a stack to browsers at http://localhost:8080. Data comes from
+         the stack's seed/ files, held in memory.
 `
 
 // Main runs the command line and returns the process exit code.
@@ -56,6 +59,8 @@ func Main(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io
 		return fmtCmd(args[1:], stdin, stdout, stderr)
 	case "check":
 		return checkCmd(args[1:], stdout, stderr)
+	case "serve":
+		return serveCmd(ctx, args[1:], stdout, stderr)
 	case "help", "-h", "-help", "--help":
 		fmt.Fprint(stdout, usage)
 		return exitOK

@@ -21,6 +21,15 @@ type View struct {
 	New        bool       `json:"new,omitempty"`  // the record has never been saved
 	None       bool       `json:"none,omitempty"` // a bound background with no records
 	Parts      []PartView `json:"parts"`
+	Nav        []NavItem  `json:"nav"` // places the user can go to directly
+}
+
+// NavItem is a card, or a bound background (whose records are cards).
+type NavItem struct {
+	ID      string `json:"id"`
+	Name    string `json:"name"`
+	Kind    string `json:"kind"` // "card" or "records"
+	Current bool   `json:"current,omitempty"`
 }
 
 // PartView is one part, ready to draw.
@@ -73,6 +82,15 @@ func (s *Session) View(ctx context.Context) (*View, error) {
 		v.None = s.record == nil
 		v.New = s.record != nil && v.Position == 0
 		v.Dirty = s.record != nil && !interp.Equal(s.record, s.saved)
+	}
+
+	for _, c := range s.rt.cards {
+		v.Nav = append(v.Nav, NavItem{ID: c.ID, Name: c.Name, Kind: "card", Current: c == s.card})
+	}
+	for _, b := range s.rt.Stack.Backgrounds {
+		if b.IsBound() {
+			v.Nav = append(v.Nav, NavItem{ID: b.ID, Name: b.Name, Kind: "records", Current: s.card == nil && s.bg == b})
+		}
 	}
 
 	for _, p := range s.scopeParts() {
