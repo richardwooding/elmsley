@@ -204,7 +204,7 @@ func TestEditing(t *testing.T) {
 	if view(t, s).Dirty {
 		t.Error("dirty after save")
 	}
-	stored, _ := rt.Store.Get(ctx, rt.Stack.Background("refund-request"), interp.Number(1))
+	stored, _ := rt.Store.Get(ctx, rt.Stack().Background("refund-request"), interp.Number(1))
 	if stored.Get("reason") != interp.Text("Updated reason") {
 		t.Errorf("stored reason = %v", stored.Get("reason"))
 	}
@@ -231,7 +231,7 @@ func TestRejectFlow(t *testing.T) {
 	if strings.Join(c.asked, "|") != "Why is this refund rejected?" || strings.Join(c.notes, "|") != "Refund rejected" {
 		t.Errorf("asked %v, notes %v", c.asked, c.notes)
 	}
-	stored, _ := rt.Store.Get(ctx, rt.Stack.Background("refund-request"), interp.Number(2))
+	stored, _ := rt.Store.Get(ctx, rt.Stack().Background("refund-request"), interp.Number(2))
 	if stored.Get("status") != interp.Text("rejected") || stored.Get("reason") != interp.Text("Customer withdrew request") {
 		t.Errorf("stored = %s", interp.FormatText(stored))
 	}

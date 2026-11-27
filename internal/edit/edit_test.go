@@ -1,0 +1,318 @@
+package edit
+
+import (
+	"context"
+	"errors"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/richardwooding/elmsley/internal/patter/interp"
+	"github.com/richardwooding/elmsley/internal/runtime"
+	"github.com/richardwooding/elmsley/internal/stack"
+)
+
+var ctx = context.Background()
+
+// copyExample copies the refunds example to a temp directory.
+func copyExample(t *testing.T) string {
+	t.Helper()
+	src := "../../examples/refunds"
+	dir := t.TempDir()
+	err := filepath.WalkDir(src, func(path string, d fs.DirEntry, err error) error {
+		if err != nil || d.IsDir() {
+			return err
+		}
+		rel, _ := filepath.Rel(src, path)
+		data, err := os.ReadFile(path)
+		if err != nil {
+			return err
+		}
+		dst := filepath.Join(dir, rel)
+		os.MkdirAll(filepath.Dir(dst), 0o755)
+		return os.WriteFile(dst, data, 0o644)
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return dir
+}
+
+func str(s string) *string { return &s }
+func num(n int) *int       { return &n }
+func flag(b bool) *bool    { return &b }
+
+func load(t *testing.T, dir string) *stack.Stack {
+	t.Helper()
+	s, err := stack.Load(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return s
+}
+
+func exists(dir, rel string) bool {
+	_, err := os.Stat(filepath.Join(dir, rel))
+	return err == nil
+}
+
+func TestApply(t *testing.T) {
+	s := load(t, copyExample(t))
+
+	res, err := Apply(s, Op{Op: "addPart", Card: "dashboard", Set: &PartChanges{Kind: str("button"), Label: str("Export")}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.Part != "button" {
+		t.Errorf("new part ID = %q", res.Part)
+	}
+	p := s.Card("dashboard").Parts[2]
+	if p.ID != "button" || p.Row != 11 || p.Label != "Export" {
+		t.Errorf("new part = %+v (row should be below the others)", p)
+	}
+	res, _ = Apply(s, Op{Op: "addPart", Card: "dashboard", Set: &PartChanges{Kind: str("button")}})
+	if res.Part != "button-2" {
+		t.Errorf("second ID = %q", res.Part)
+	}
+
+	if _, err := Apply(s, Op{Op: "updatePart", Card: "dashboard", Part: "button", Set: &PartChanges{
+		Row: num(1), Col: num(9), Span: num(4), Visible: flag(false), Enabled: flag(true), Props: map[string]any{"style": "primary"},
+	}}); err != nil {
+		t.Fatal(err)
+	}
+	if p.Row != 1 || p.Col != 9 || p.Span != 4 || p.Visible == nil || *p.Visible || p.Enabled != nil || p.Props["style"] != "primary" {
+		t.Errorf("updated part = %+v", p)
+	}
+	Apply(s, Op{Op: "updatePart", Card: "dashboard", Part: "button", Set: &PartChanges{Visible: flag(true), Props: map[string]any{}}})
+	if p.Visible != nil || p.Props != nil {
+		t.Errorf("defaults should be left out: %+v", p)
+	}
+
+	if _, err := Apply(s, Op{Op: "setScript", Card: "dashboard", Part: "button", Script: str("on click\n  notify 1\nend click")}); err != nil {
+		t.Fatal(err)
+	}
+	if p.Script == nil || p.Script.Path != "cards/dashboard/parts/button.pat" || !strings.HasSuffix(string(p.Script.Source), "end click\n") {
+		t.Errorf("script = %+v", p.Script)
+	}
+	Apply(s, Op{Op: "setScript", Script: str("on openStack\nend openStack\n")})
+	if s.Script == nil || s.Script.Path != "stack.pat" {
+		t.Errorf("stack script = %+v", s.Script)
+	}
+	Apply(s, Op{Op: "setScript", Background: "summary", Script: str("-- hi\n")})
+	if s.Background("summary").Script.Path != "backgrounds/summary/background.pat" {
+		t.Error("background script path")
+	}
+	Apply(s, Op{Op: "setScript", Card: "dashboard", Part: "button", Script: str("  \n")})
+	if p.Script != nil {
+		t.Error("blank script should remove it")
+	}
+
+	if _, err := Apply(s, Op{Op: "deletePart", Card: "dashboard", Part: "button-2"}); err != nil || len(s.Card("dashboard").Parts) != 3 {
+		t.Errorf("delete: %v, %d parts", err, len(s.Card("dashboard").Parts))
+	}
+
+	res, err = Apply(s, Op{Op: "addCard", Name: "Weekly Report!", Background: "summary"})
+	if err != nil || res.Card != "weekly-report" || s.Cards[1].ID != "weekly-report" {
+		t.Errorf("addCard: %+v %v", res, err)
+	}
+	res, _ = Apply(s, Op{Op: "addCard", Name: "Weekly report"})
+	if res.Card != "weekly-report-2" {
+		t.Errorf("second card ID = %q", res.Card)
+	}
+	if res, _ := Apply(s, Op{Op: "addCard", Name: "2026 plan"}); res.Card != "card-2026-plan" {
+		t.Errorf("numeric name ID = %q", res.Card)
+	}
+	Apply(s, Op{Op: "renameCard", Card: "weekly-report", Name: "Weekly"})
+	if s.Card("weekly-report").Name != "Weekly" {
+		t.Error("rename")
+	}
+	s.Start = "weekly-report-2"
+	Apply(s, Op{Op: "deleteCard", Card: "weekly-report-2"})
+	if s.Card("weekly-report-2") != nil || s.Start != "" {
+		t.Errorf("deleteCard: start %q", s.Start)
+	}
+}
+
+func TestApplyErrors(t *testing.T) {
+	tests := []struct {
+		op   Op
+		want string
+	}{
+		{Op{Op: "frob"}, `unknown edit "frob"`},
+		{Op{Op: "addPart", Card: "dashboard"}, "addPart needs set.kind"},
+		{Op{Op: "addPart", Set: &PartChanges{Kind: str("button")}}, "name the card or background"},
+		{Op{Op: "addPart", Card: "dashboard", Background: "summary", Set: &PartChanges{Kind: str("button")}}, "not both"},
+		{Op{Op: "addPart", Card: "nope", Set: &PartChanges{Kind: str("button")}}, `no card "nope"`},
+		{Op{Op: "addPart", Background: "nope", Set: &PartChanges{Kind: str("button")}}, `no background "nope"`},
+		{Op{Op: "addPart", Card: "dashboard", Part: "refresh", Set: &PartChanges{Kind: str("button")}}, `already a part "refresh"`},
+		{Op{Op: "addPart", Card: "dashboard", Set: &PartChanges{Kind: str("slider")}}, "kind must be one of"},
+		{Op{Op: "addPart", Card: "dashboard", Part: "Bad ID", Set: &PartChanges{Kind: str("button")}}, "must be lower-case kebab-case"},
+		{Op{Op: "updatePart", Card: "dashboard", Part: "nope", Set: &PartChanges{}}, `no part "nope"`},
+		{Op{Op: "updatePart", Card: "dashboard", Part: "refresh"}, "updatePart needs set"},
+		{Op{Op: "updatePart", Card: "dashboard", Part: "refresh", Set: &PartChanges{Col: num(12), Span: num(4)}}, "fall outside the 12-column grid"},
+		{Op{Op: "updatePart", Card: "dashboard", Part: "refresh", Set: &PartChanges{Label: str("Pending refunds"), Kind: str("table")}}, `two table parts are labelled "Pending refunds"`},
+		{Op{Op: "updatePart", Background: "refund-request", Part: "amount", Set: &PartChanges{Bind: str("nope")}}, `bind "nope" is not a field`},
+		{Op{Op: "deletePart", Card: "dashboard", Part: "nope"}, `no part "nope"`},
+		{Op{Op: "setScript", Card: "dashboard"}, "setScript needs script"},
+		{Op{Op: "setScript", Part: "x", Script: str("")}, "the stack has no parts"},
+		{Op{Op: "setScript", Card: "dashboard", Part: "nope", Script: str("")}, `no part "nope"`},
+		{Op{Op: "addCard"}, "addCard needs a name"},
+		{Op{Op: "addCard", Name: "X", Card: "dashboard"}, `already a card "dashboard"`},
+		{Op{Op: "addCard", Name: "X", Background: "refund-request"}, "is bound to a data source"},
+		{Op{Op: "renameCard", Card: "nope", Name: "X"}, `no card "nope"`},
+		{Op{Op: "renameCard", Card: "dashboard", Name: " "}, "a card needs a name"},
+		{Op{Op: "deleteCard", Card: "nope"}, `no card "nope"`},
+	}
+	for _, tt := range tests {
+		s := load(t, copyExample(t))
+		if _, err := Apply(s, tt.op); err == nil || !strings.Contains(err.Error(), tt.want) {
+			t.Errorf("%+v: got %v, want %q", tt.op, err, tt.want)
+		}
+	}
+}
+
+type quietClient struct{}
+
+func (quietClient) Notify(context.Context, string) error              { return nil }
+func (quietClient) Ask(context.Context, string) (string, bool, error) { return "", false, nil }
+func (quietClient) Confirm(context.Context, string) (bool, error)     { return false, nil }
+
+func TestEditor(t *testing.T) {
+	dir := copyExample(t)
+	s := load(t, dir)
+	rt, err := runtime.New(s, runtime.NewMemStore(s))
+	if err != nil {
+		t.Fatal(err)
+	}
+	ed := NewEditor(dir, rt)
+
+	// A session already open before the edit.
+	sess, err := rt.NewSession(ctx, quietClient{}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := ed.Apply("a", Op{Op: "addCard", Name: "X"}); !errors.Is(err, ErrNotEditing) {
+		t.Errorf("edit without lock: %v", err)
+	}
+	if err := ed.Lock("a", "Ada"); err != nil {
+		t.Fatal(err)
+	}
+	if err := ed.Lock("a", "Ada"); err != nil {
+		t.Errorf("relocking: %v", err)
+	}
+	var locked *LockedError
+	if err := ed.Lock("b", "Grace"); !errors.As(err, &locked) || locked.By != "Ada" || err.Error() != "Ada is editing this stack" {
+		t.Errorf("second editor: %v", err)
+	}
+	if ed.Holder() != "Ada" {
+		t.Errorf("holder = %q", ed.Holder())
+	}
+
+	out, err := ed.Apply("a", Op{Op: "addPart", Card: "dashboard", Set: &PartChanges{Kind: str("text"), Label: str("Hello")}})
+	if err != nil || out.Result.Part != "text" || out.ReloadError != "" || len(out.Diagnostics) != 0 {
+		t.Fatalf("addPart: %+v %v", out, err)
+	}
+	// Saved to disk...
+	if c := load(t, dir).Card("dashboard"); len(c.Parts) != 3 || c.Parts[2].Label != "Hello" {
+		t.Errorf("on disk: %+v", c.Parts)
+	}
+	// ...and the open session sees it at its next event.
+	v, err := sess.View(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if last := v.Parts[len(v.Parts)-1]; last.ID != "text" || last.Label != "Hello" {
+		t.Errorf("session view: %+v", last)
+	}
+
+	// A script with a mistake is saved and reported; one with a syntax
+	// error is saved, but the last good version keeps running.
+	out, err = ed.Apply("a", Op{Op: "setScript", Card: "dashboard", Part: "text", Script: str("on click\n  notify nope\nend click\n")})
+	if err != nil || len(out.Diagnostics) != 1 || out.Diagnostics[0] != (Diagnostic{File: "cards/dashboard/parts/text.pat", Line: 2, Col: 10, Severity: "error", Message: "nope is not set"}) {
+		t.Errorf("checker diagnostics: %+v %v", out, err)
+	}
+	out, err = ed.Apply("a", Op{Op: "setScript", Card: "dashboard", Part: "text", Script: str("on click\n  set x = 1\nend click\n")})
+	if err != nil || !strings.Contains(out.ReloadError, "cards/dashboard/parts/text.pat:2:9") || len(out.Diagnostics) == 0 {
+		t.Errorf("syntax error: %+v %v", out, err)
+	}
+	if text, path, err := ed.Script(Op{Card: "dashboard", Part: "text"}); err != nil || path != "cards/dashboard/parts/text.pat" || !strings.Contains(text, "set x = 1") {
+		t.Errorf("Script = %q %q %v", text, path, err)
+	}
+	if text, path, _ := ed.Script(Op{Background: "summary"}); text != "" || path != "backgrounds/summary/background.pat" {
+		t.Errorf("missing script = %q %q", text, path)
+	}
+	if diags, err := ed.Check(); err != nil || len(diags) == 0 {
+		t.Errorf("Check = %v %v", diags, err)
+	}
+
+	// A refused edit leaves the files as they were.
+	before, _ := os.ReadFile(filepath.Join(dir, "cards/dashboard/card.yaml"))
+	if _, err := ed.Apply("a", Op{Op: "updatePart", Card: "dashboard", Part: "text", Set: &PartChanges{Span: num(40)}}); err == nil {
+		t.Error("invalid edit should be refused")
+	}
+	after, _ := os.ReadFile(filepath.Join(dir, "cards/dashboard/card.yaml"))
+	if string(before) != string(after) {
+		t.Error("refused edit changed the file")
+	}
+
+	// Deleting removes files, but not ones the stack format does not own.
+	os.WriteFile(filepath.Join(dir, "cards/dashboard/NOTES.md"), []byte("keep me"), 0o644)
+	ed.Apply("a", Op{Op: "deletePart", Card: "dashboard", Part: "text"})
+	if exists(dir, "cards/dashboard/parts/text.pat") {
+		t.Error("deleted part's script is still on disk")
+	}
+	if _, err := ed.Apply("a", Op{Op: "deleteCard", Card: "dashboard"}); err != nil {
+		t.Fatal(err)
+	}
+	if exists(dir, "cards/dashboard/card.yaml") || exists(dir, "cards/dashboard/card.pat") || exists(dir, "cards/dashboard/parts") || !exists(dir, "cards/dashboard/NOTES.md") {
+		t.Error("deleteCard should remove the card's files and keep NOTES.md")
+	}
+	// The session's card is gone, so it goes back to the start.
+	if v, err := sess.View(ctx); err != nil || v.Kind != "record" {
+		t.Errorf("after deleting the session's card: %+v %v", v, err)
+	}
+
+	ed.Unlock("b") // not the holder: no effect
+	if ed.Holder() != "Ada" {
+		t.Error("unlock by non-holder released the lock")
+	}
+	ed.Unlock("a")
+	if ed.Holder() != "" || ed.Lock("b", "Grace") != nil {
+		t.Error("lock not released")
+	}
+}
+
+func TestEditorRecordsSurviveReload(t *testing.T) {
+	dir := copyExample(t)
+	s := load(t, dir)
+	rt, _ := runtime.New(s, runtime.NewMemStore(s))
+	ed := NewEditor(dir, rt)
+	ed.Lock("a", "Ada")
+
+	sess, _ := rt.NewSession(ctx, quietClient{}, nil)
+	sess.GoToCard(ctx, "refund-request")
+	sess.Change(ctx, "reason", "edited before reload")
+
+	// An edit to the background reloads; the open record and its unsaved
+	// change carry over, and saving still works.
+	if _, err := ed.Apply("a", Op{Op: "updatePart", Background: "refund-request", Part: "reason", Set: &PartChanges{Label: str("Why")}}); err != nil {
+		t.Fatal(err)
+	}
+	v, err := sess.View(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !v.Dirty {
+		t.Error("unsaved change lost on reload")
+	}
+	if err := sess.SaveRecord(ctx); err != nil {
+		t.Fatal(err)
+	}
+	stored, _ := rt.Store.Get(ctx, rt.Stack().Background("refund-request"), interp.Number(1))
+	if stored.Get("reason") != interp.Text("edited before reload") {
+		t.Errorf("stored = %s", interp.FormatText(stored))
+	}
+}

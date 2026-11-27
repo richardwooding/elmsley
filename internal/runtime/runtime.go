@@ -11,6 +11,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"sync/atomic"
 
 	"github.com/richardwooding/elmsley/internal/patter/ast"
 	"github.com/richardwooding/elmsley/internal/patter/interp"
@@ -20,12 +21,19 @@ import (
 
 // Runtime is a loaded stack ready to run.
 type Runtime struct {
-	Stack *stack.Stack
 	Store Store
 	// Sources runs `sql` and `request`. Nil means they are unavailable, as
 	// when running on seed data.
 	Sources Sources
 
+	cur atomic.Pointer[version]
+}
+
+// version is one immutable snapshot of a stack and its parsed scripts.
+// Reload publishes a new one; each session moves to it at its next event,
+// while a script already running finishes on the version it started with.
+type version struct {
+	stack   *stack.Stack
 	scripts map[*stack.Script]*interp.Script
 	cards   []*stack.Card // navigation order
 }
@@ -33,7 +41,21 @@ type Runtime struct {
 // New parses every script in s. It fails if any script has a syntax error;
 // run `elmsley check` for details.
 func New(s *stack.Stack, store Store) (*Runtime, error) {
-	rt := &Runtime{Stack: s, Store: store, scripts: map[*stack.Script]*interp.Script{}, cards: s.Cards}
+	rt := &Runtime{Store: store}
+	if err := rt.Reload(s); err != nil {
+		return nil, err
+	}
+	return rt, nil
+}
+
+// Stack returns the stack as of the latest Reload.
+func (rt *Runtime) Stack() *stack.Stack { return rt.cur.Load().stack }
+
+// Reload switches to a new version of the stack, as after an edit. If any
+// script has a syntax error it returns the error and keeps running the
+// previous version.
+func (rt *Runtime) Reload(s *stack.Stack) error {
+	v := &version{stack: s, scripts: map[*stack.Script]*interp.Script{}, cards: s.Cards}
 	var all []*stack.Script
 	add := func(sc *stack.Script) {
 		if sc != nil {
@@ -56,18 +78,19 @@ func New(s *stack.Stack, store Store) (*Runtime, error) {
 	for _, sc := range all {
 		f, errs := parser.ParseFile(sc.Source)
 		if len(errs) > 0 {
-			return nil, fmt.Errorf("%s:%s", sc.Path, errs[0])
+			return fmt.Errorf("%s:%s", sc.Path, errs[0])
 		}
-		rt.scripts[sc] = interp.NewScript(sc.Path, f)
+		v.scripts[sc] = interp.NewScript(sc.Path, f)
 	}
-	return rt, nil
+	rt.cur.Store(v)
+	return nil
 }
 
 // chain converts a stack message path to interpreter scripts.
-func (rt *Runtime) chain(bgID, cardID, partID string) []*interp.Script {
+func (v *version) chain(bgID, cardID, partID string) []*interp.Script {
 	var out []*interp.Script
-	for _, sc := range rt.Stack.Chain(bgID, cardID, partID) {
-		out = append(out, rt.scripts[sc])
+	for _, sc := range v.stack.Chain(bgID, cardID, partID) {
+		out = append(out, v.scripts[sc])
 	}
 	return out
 }
@@ -90,6 +113,7 @@ type Session struct {
 	interp.BaseHost // ask ai is not available yet
 
 	rt     *Runtime
+	v      *version // the version of the stack this session is on
 	client Client
 	ip     *interp.Interp
 	user   *interp.Record
@@ -109,6 +133,7 @@ type Session struct {
 func (rt *Runtime) NewSession(ctx context.Context, client Client, user *interp.Record) (*Session, error) {
 	s := &Session{
 		rt:     rt,
+		v:      rt.cur.Load(),
 		client: client,
 		user:   user,
 		values: map[string]map[string]interp.Value{},
@@ -118,17 +143,58 @@ func (rt *Runtime) NewSession(ctx context.Context, client Client, user *interp.R
 	if err := s.goStart(ctx); err != nil {
 		return nil, err
 	}
-	if err := s.send(ctx, rt.chain("", "", ""), nil, "openStack"); err != nil {
+	if err := s.send(ctx, s.v.chain("", "", ""), nil, "openStack"); err != nil {
 		return s, err
 	}
 	return s, s.send(ctx, s.locationChain(""), nil, "openCard")
+}
+
+// sync moves the session to the latest version of the stack, if there is
+// one, finding its card or record again by ID. If that card or background
+// is gone, it goes back to the start.
+func (s *Session) sync(ctx context.Context) error {
+	v := s.rt.cur.Load()
+	if v == s.v {
+		return nil
+	}
+	s.v = v
+	switch {
+	case s.card != nil:
+		if c := v.stack.Card(s.card.ID); c != nil {
+			s.card, s.bg = c, v.stack.Background(c.Background)
+			return nil
+		}
+	case s.bg != nil:
+		if b := v.stack.Background(s.bg.ID); b != nil && b.IsBound() {
+			s.bg = b
+			if s.record != nil {
+				s.record.Origin, s.saved.Origin = b, b
+			}
+			return nil
+		}
+	}
+	return s.goStart(ctx)
+}
+
+// originBackground finds the current version of the background a record
+// came from.
+func (s *Session) originBackground(r *interp.Record) (*stack.Background, error) {
+	old, ok := r.Origin.(*stack.Background)
+	if !ok {
+		return nil, errors.New("only records of a bound background can be saved, deleted or visited")
+	}
+	bg := s.v.stack.Background(old.ID)
+	if bg == nil || !bg.IsBound() {
+		return nil, fmt.Errorf("background %q no longer exists", old.ID)
+	}
+	return bg, nil
 }
 
 // ErrNothingToShow is returned for a stack with no cards and no bound backgrounds.
 var ErrNothingToShow = errors.New("this stack has no cards or bound backgrounds to show")
 
 func (s *Session) goStart(ctx context.Context) error {
-	st := s.rt.Stack
+	st := s.v.stack
 	if c := st.Card(st.Start); c != nil {
 		s.showCard(c)
 		return nil
@@ -136,8 +202,8 @@ func (s *Session) goStart(ctx context.Context) error {
 	if b := st.Background(st.Start); b != nil && b.IsBound() {
 		return s.showFirstRecord(ctx, b)
 	}
-	if len(s.rt.cards) > 0 {
-		s.showCard(s.rt.cards[0])
+	if len(s.v.cards) > 0 {
+		s.showCard(s.v.cards[0])
 		return nil
 	}
 	for _, b := range st.Backgrounds {
@@ -149,7 +215,7 @@ func (s *Session) goStart(ctx context.Context) error {
 }
 
 func (s *Session) showCard(c *stack.Card) {
-	s.card, s.bg, s.record, s.saved = c, s.rt.Stack.Background(c.Background), nil, nil
+	s.card, s.bg, s.record, s.saved = c, s.v.stack.Background(c.Background), nil, nil
 }
 
 func (s *Session) showRecord(bg *stack.Background, r *interp.Record) {
@@ -187,9 +253,9 @@ func (s *Session) scope() string {
 // one of its parts.
 func (s *Session) locationChain(partID string) []*interp.Script {
 	if s.card != nil {
-		return s.rt.chain("", s.card.ID, partID)
+		return s.v.chain("", s.card.ID, partID)
 	}
-	return s.rt.chain(s.bg.ID, "", partID)
+	return s.v.chain(s.bg.ID, "", partID)
 }
 
 // send dispatches a message, ignoring whether anyone handled it.
@@ -203,6 +269,9 @@ func (s *Session) send(ctx context.Context, chain []*interp.Script, target inter
 
 // Event sends a message such as "click" to a part on the current card.
 func (s *Session) Event(ctx context.Context, partID, msg string) error {
+	if err := s.sync(ctx); err != nil {
+		return err
+	}
 	p := s.part(partID)
 	if p == nil {
 		return fmt.Errorf("no part %q here", partID)
@@ -212,6 +281,9 @@ func (s *Session) Event(ctx context.Context, partID, msg string) error {
 
 // Change sets a part's value from user input and sends it "change".
 func (s *Session) Change(ctx context.Context, partID string, raw any) error {
+	if err := s.sync(ctx); err != nil {
+		return err
+	}
 	p := s.part(partID)
 	if p == nil {
 		return fmt.Errorf("no part %q here", partID)
@@ -229,16 +301,22 @@ func (s *Session) Change(ctx context.Context, partID string, raw any) error {
 
 // Navigate moves to the next, previous, first or last card or record.
 func (s *Session) Navigate(ctx context.Context, dir ast.GoDir) error {
+	if err := s.sync(ctx); err != nil {
+		return err
+	}
 	return s.Go(ctx, dir, interp.Empty{})
 }
 
 // GoToCard moves to the card with the given ID, or to the first record of
 // the bound background with that ID.
 func (s *Session) GoToCard(ctx context.Context, id string) error {
-	if c := s.rt.Stack.Card(id); c != nil {
+	if err := s.sync(ctx); err != nil {
+		return err
+	}
+	if c := s.v.stack.Card(id); c != nil {
 		return s.Go(ctx, ast.GoTo, s.cardObject(c))
 	}
-	if b := s.rt.Stack.Background(id); b != nil && b.IsBound() {
+	if b := s.v.stack.Background(id); b != nil && b.IsBound() {
 		return s.Go(ctx, ast.GoTo, s.backgroundObject(b))
 	}
 	return fmt.Errorf("no card %q", id)
@@ -246,6 +324,9 @@ func (s *Session) GoToCard(ctx context.Context, id string) error {
 
 // SaveRecord saves the record being edited.
 func (s *Session) SaveRecord(ctx context.Context) error {
+	if err := s.sync(ctx); err != nil {
+		return err
+	}
 	if s.record == nil {
 		return errors.New("there is no record to save")
 	}
@@ -253,7 +334,10 @@ func (s *Session) SaveRecord(ctx context.Context) error {
 }
 
 // RevertRecord discards unsaved changes to the record being edited.
-func (s *Session) RevertRecord(context.Context) error {
+func (s *Session) RevertRecord(ctx context.Context) error {
+	if err := s.sync(ctx); err != nil {
+		return err
+	}
 	if s.record != nil {
 		s.record = s.saved.Clone()
 	}
@@ -262,6 +346,9 @@ func (s *Session) RevertRecord(context.Context) error {
 
 // NewRecordHere starts a new, unsaved record on the current bound background.
 func (s *Session) NewRecordHere(ctx context.Context) error {
+	if err := s.sync(ctx); err != nil {
+		return err
+	}
 	if s.bg == nil || !s.bg.IsBound() {
 		return errors.New("new records can only be made on a background bound to a data source")
 	}
@@ -275,6 +362,9 @@ func (s *Session) NewRecordHere(ctx context.Context) error {
 
 // DeleteRecordHere deletes the record being edited and moves to the next one.
 func (s *Session) DeleteRecordHere(ctx context.Context) error {
+	if err := s.sync(ctx); err != nil {
+		return err
+	}
 	if s.record == nil {
 		return errors.New("there is no record to delete")
 	}

@@ -58,15 +58,18 @@ type FieldView struct {
 
 // View describes the current card for drawing.
 func (s *Session) View(ctx context.Context) (*View, error) {
-	v := &View{Stack: s.rt.Stack.Name, Columns: stack.DefaultColumns}
+	if err := s.sync(ctx); err != nil {
+		return nil, err
+	}
+	v := &View{Stack: s.v.stack.Name, Columns: stack.DefaultColumns}
 	if s.bg != nil {
 		v.Background = s.bg.ID
 		v.Columns = s.bg.Layout.ColumnCount()
 	}
 	if s.card != nil {
 		v.Kind, v.Title = "card", s.card.Name
-		v.Count = len(s.rt.cards)
-		for i, c := range s.rt.cards {
+		v.Count = len(s.v.cards)
+		for i, c := range s.v.cards {
 			if c == s.card {
 				v.Position = i + 1
 			}
@@ -84,10 +87,10 @@ func (s *Session) View(ctx context.Context) (*View, error) {
 		v.Dirty = s.record != nil && !interp.Equal(s.record, s.saved)
 	}
 
-	for _, c := range s.rt.cards {
+	for _, c := range s.v.cards {
 		v.Nav = append(v.Nav, NavItem{ID: c.ID, Name: c.Name, Kind: "card", Current: c == s.card})
 	}
-	for _, b := range s.rt.Stack.Backgrounds {
+	for _, b := range s.v.stack.Backgrounds {
 		if b.IsBound() {
 			v.Nav = append(v.Nav, NavItem{ID: b.ID, Name: b.Name, Kind: "records", Current: s.card == nil && s.bg == b})
 		}

@@ -116,7 +116,7 @@ func (s *Session) backgroundObject(b *stack.Background) *object {
 }
 
 func (s *Session) stackObject() *object {
-	return &object{s: s, kind: "stack", id: "stack", name: s.rt.Stack.Name}
+	return &object{s: s, kind: "stack", id: "stack", name: s.v.stack.Name}
 }
 
 func (o *object) TypeName() string { return o.kind }

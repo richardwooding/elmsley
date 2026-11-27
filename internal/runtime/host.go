@@ -52,7 +52,7 @@ func (s *Session) BuiltIn(_ context.Context, name ast.BuiltInName) (interp.Value
 }
 
 func (s *Session) Part(_ context.Context, kind, name string) (interp.Object, error) {
-	st := s.rt.Stack
+	st := s.v.stack
 	switch kind {
 	case "card":
 		for _, c := range st.Cards {
@@ -89,13 +89,13 @@ func (s *Session) Chain(_ context.Context, target interp.Object) ([]*interp.Scri
 		switch t.kind {
 		case "card":
 			if t.card != nil {
-				return s.rt.chain("", t.card.ID, ""), nil
+				return s.v.chain("", t.card.ID, ""), nil
 			}
 			return s.locationChain(""), nil // the current record's card
 		case "background":
-			return s.rt.chain(t.bg.ID, "", ""), nil
+			return s.v.chain(t.bg.ID, "", ""), nil
 		case "stack":
-			return s.rt.chain("", "", ""), nil
+			return s.v.chain("", "", ""), nil
 		}
 	}
 	return nil, fmt.Errorf("cannot send to %s", target.TypeName())
@@ -130,9 +130,9 @@ func (s *Session) goTo(ctx context.Context, dest interp.Value) error {
 			return s.showFirstRecord(ctx, d.bg)
 		}
 	case *interp.Record:
-		bg, ok := d.Origin.(*stack.Background)
-		if !ok {
-			return errors.New("can only go to a record of a bound background")
+		bg, err := s.originBackground(d)
+		if err != nil {
+			return err
 		}
 		fresh, err := s.rt.Store.Get(ctx, bg, d.Get(bg.Key))
 		if err != nil {
@@ -175,7 +175,7 @@ func (s *Session) goRelative(ctx context.Context, dir ast.GoDir) error {
 		s.showRecord(s.bg, rows.Elems[step(i, n)].(*interp.Record))
 		return nil
 	}
-	cards := s.rt.cards
+	cards := s.v.cards
 	i := 0
 	for j, c := range cards {
 		if c == s.card {
@@ -202,7 +202,7 @@ func (s *Session) recordIndex(rows *interp.List) int {
 }
 
 func (s *Session) NewRecord(_ context.Context, background string) (*interp.Record, error) {
-	bg := s.rt.Stack.Background(background)
+	bg := s.v.stack.Background(background)
 	if bg == nil || !bg.IsBound() {
 		return nil, fmt.Errorf("no background %q bound to a data source", background)
 	}
@@ -212,11 +212,11 @@ func (s *Session) NewRecord(_ context.Context, background string) (*interp.Recor
 // Save sends beforeSave to the record's background (a handler can throw to
 // stop the save), stores the record, then sends afterSave.
 func (s *Session) Save(ctx context.Context, r *interp.Record) error {
-	bg, ok := r.Origin.(*stack.Background)
-	if !ok {
-		return errors.New("only records of a bound background can be saved")
+	bg, err := s.originBackground(r)
+	if err != nil {
+		return err
 	}
-	chain := s.rt.chain(bg.ID, "", "")
+	chain := s.v.chain(bg.ID, "", "")
 	if err := s.send(ctx, chain, nil, "beforeSave"); err != nil {
 		return err
 	}
@@ -234,9 +234,9 @@ func (s *Session) Save(ctx context.Context, r *interp.Record) error {
 // Delete removes a record. If it is the one being edited, the session moves
 // to the next record.
 func (s *Session) Delete(ctx context.Context, r *interp.Record) error {
-	bg, ok := r.Origin.(*stack.Background)
-	if !ok {
-		return errors.New("only records of a bound background can be deleted")
+	bg, err := s.originBackground(r)
+	if err != nil {
+		return err
 	}
 	if r != s.record {
 		return s.rt.Store.Delete(ctx, bg, r.Get(bg.Key))
@@ -270,7 +270,7 @@ func (s *Session) SQL(ctx context.Context, query string, args []interp.Value, so
 	}
 	if source == "" {
 		var pg []string
-		for name, src := range s.rt.Stack.Sources {
+		for name, src := range s.v.stack.Sources {
 			if src.Kind == stack.Postgres {
 				pg = append(pg, name)
 			}
@@ -292,7 +292,7 @@ func (s *Session) Request(ctx context.Context, method, path, source string, data
 }
 
 func (s *Session) Query(ctx context.Context, q *interp.Query) (*interp.List, error) {
-	bg := s.rt.Stack.Background(q.Background)
+	bg := s.v.stack.Background(q.Background)
 	if bg == nil || !bg.IsBound() {
 		return nil, fmt.Errorf("no background %q bound to a data source", q.Background)
 	}

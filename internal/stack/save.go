@@ -2,8 +2,11 @@ package stack
 
 import (
 	"bytes"
+	"errors"
+	"io/fs"
 	"os"
 	"path/filepath"
+	"strings"
 
 	"go.yaml.in/yaml/v3"
 )
@@ -11,10 +14,13 @@ import (
 // Save writes s to dir in the stack format. Output is deterministic, so
 // saving an unchanged stack produces no diff.
 //
-// Save only writes; it does not delete files for backgrounds, cards or parts
-// that are no longer in s. (Deletion arrives with the editor, M4.)
+// Files for things no longer in s are removed: the YAML, scripts and seed
+// files of deleted backgrounds, cards and parts, and scripts set to nil.
+// Only files the stack format owns are removed, so notes or other files kept
+// alongside are left alone, as is a directory that still holds them.
 func Save(s *Stack, dir string) error {
 	w := &writer{dir: dir}
+	w.prune(s)
 	w.yaml("stack.yaml", s)
 	w.script("stack.pat", s.Script)
 	for _, b := range s.Backgrounds {
@@ -77,5 +83,95 @@ func (w *writer) script(rel string, s *Script) {
 func (w *writer) partScripts(base string, parts []*Part) {
 	for _, p := range parts {
 		w.script(filepath.Join(base, "parts", p.ID+".pat"), p.Script)
+	}
+}
+
+// prune removes files that s no longer accounts for.
+func (w *writer) prune(s *Stack) {
+	if s.Script == nil {
+		w.remove("stack.pat")
+	}
+	for _, kind := range []string{"backgrounds", "cards"} {
+		entries, err := os.ReadDir(filepath.Join(w.dir, kind))
+		if err != nil {
+			continue
+		}
+		for _, e := range entries {
+			if !e.IsDir() {
+				continue
+			}
+			id := e.Name()
+			base := filepath.Join(kind, id)
+			yamlName, patName := "background.yaml", "background.pat"
+			var script *Script
+			var parts []*Part
+			exists := false
+			if kind == "cards" {
+				yamlName, patName = "card.yaml", "card.pat"
+				if c := s.Card(id); c != nil {
+					exists, script, parts = true, c.Script, c.Parts
+				}
+			} else if b := s.Background(id); b != nil {
+				exists, script, parts = true, b.Script, b.Parts
+			}
+			if !exists {
+				w.remove(filepath.Join(base, yamlName))
+				w.remove(filepath.Join(base, patName))
+				w.pruneParts(base, nil)
+				w.removeDirIfEmpty(filepath.Join(base, "parts"))
+				w.removeDirIfEmpty(base)
+				continue
+			}
+			if script == nil {
+				w.remove(filepath.Join(base, patName))
+			}
+			w.pruneParts(base, parts)
+		}
+	}
+	seeds, _ := os.ReadDir(filepath.Join(w.dir, "seed"))
+	for _, e := range seeds {
+		id := strings.TrimSuffix(e.Name(), ".yaml")
+		if b := s.Background(id); e.IsDir() || filepath.Ext(e.Name()) != ".yaml" || b != nil && len(b.Seed) > 0 {
+			continue
+		}
+		w.remove(filepath.Join("seed", e.Name()))
+	}
+}
+
+// pruneParts removes parts/<id>.pat files for parts that are gone or have
+// no script.
+func (w *writer) pruneParts(base string, parts []*Part) {
+	entries, err := os.ReadDir(filepath.Join(w.dir, base, "parts"))
+	if err != nil {
+		return
+	}
+	keep := map[string]bool{}
+	for _, p := range parts {
+		if p.Script != nil {
+			keep[p.ID+".pat"] = true
+		}
+	}
+	for _, e := range entries {
+		if !e.IsDir() && filepath.Ext(e.Name()) == ".pat" && !keep[e.Name()] {
+			w.remove(filepath.Join(base, "parts", e.Name()))
+		}
+	}
+	w.removeDirIfEmpty(filepath.Join(base, "parts"))
+}
+
+func (w *writer) remove(rel string) {
+	if w.err != nil {
+		return
+	}
+	if err := os.Remove(filepath.Join(w.dir, rel)); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		w.err = err
+	}
+}
+
+// removeDirIfEmpty removes a directory only if nothing is left in it.
+func (w *writer) removeDirIfEmpty(rel string) {
+	entries, err := os.ReadDir(filepath.Join(w.dir, rel))
+	if err == nil && len(entries) == 0 {
+		w.remove(rel)
 	}
 }

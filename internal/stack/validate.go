@@ -19,6 +19,10 @@ type validator struct {
 	errs Errors
 }
 
+// Validate checks a stack held in memory, as Load does after reading it.
+// Error paths are relative to s.Dir.
+func Validate(s *Stack) Errors { return validate(s) }
+
 func validate(s *Stack) Errors {
 	v := &validator{s: s}
 	v.stack()
