@@ -1,0 +1,91 @@
+# CLAUDE.md
+
+This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
+
+Elmsley is a HyperCard-inspired builder for internal tools, written in Go, with its own scripting language, **Patter**. `DESIGN.md` is the design; `TODO.md` tracks milestones (M0–M5 done) and follow-ups.
+
+## Commands
+
+```sh
+go build ./... && go vet ./... && gofmt -l .     # gofmt -l must print nothing
+go test ./...                                    # unit tests; no external services needed
+go test ./internal/patter/parser -run 'TestExpr/1_\+_2'   # one table case (subtest names are the inputs)
+go test -race ./internal/server ./internal/edit ./internal/runtime   # packages with concurrency
+```
+
+- **Fuzz tests** exist for the lexer, parser, formatter and checker: `go test ./internal/patter/format -run '^$' -fuzz FuzzSource -fuzztime 60s` (also `FuzzLexer`, `FuzzParseFile`, `FuzzFile`).
+- **Postgres integration tests** skip unless `ELMSLEY_TEST_POSTGRES` is set. A Podman container `elmsley-test-pg` serves them:
+  `ELMSLEY_TEST_POSTGRES=postgres://postgres:elmsley@127.0.0.1:5437/elmsley go test ./internal/data/...`
+  (start it with `podman run -d --name elmsley-test-pg -e POSTGRES_PASSWORD=elmsley -e POSTGRES_DB=elmsley -p 127.0.0.1:5437:5432 postgres:17`).
+- **Live Claude API test** is opt-in and costs money: `ELMSLEY_TEST_LIVE_AI=1 ANTHROPIC_API_KEY=… go test ./internal/ai -run TestLive -v`.
+- **`-race` builds of packages importing the Anthropic SDK** (`internal/ai`, `internal/server`) take several minutes to compile; give them a long timeout.
+- **Web client:** after changing `web/src`, run `go generate ./web` (esbuild via its Go API, no Node needed). `web/dist` is committed and embedded, and `TestDistUpToDate` fails if it is stale. Type-check with `cd web && npm install && npm run check` (TypeScript, strict).
+
+Running things:
+
+```sh
+go run ./cmd/elmsley run examples/hello.pat [name [args...]]   # Patter in the terminal
+go run ./cmd/elmsley fmt -l -w <paths>                         # gofmt-style formatter
+go run ./cmd/elmsley check examples/refunds                    # static checks for a stack or .pat files
+go run ./cmd/elmsley serve --role manager examples/refunds     # http://localhost:8080, ?edit opens edit mode
+```
+
+`serve` uses live sources if `elmsley.yaml` exists (otherwise in-memory `seed/` data), saves edits straight into the stack directory, and enables AI unless `--ai=false`. Flags: `--data seed|live|auto`, `--workspace`, `--edit`.
+
+## Architecture
+
+**Patter pipeline** (`internal/patter/`): `token` → `lexer` → `parser` → `ast` → `check` / `interp` / `format`.
+- `docs/patter-grammar.md` is normative for the lexer and parser, whose functions mirror its productions. `docs/patter-semantics.md` records runtime and checker behaviour. Change the docs with the code. The AI's compact language reference, `internal/ai/prompt/patter.md`, must be kept in step too.
+- **Line breaks** are statement terminators, except after trailing or before leading continuation tokens (lexer). Query clauses on new lines are rejoined by the parser.
+- **Parser error recovery:** at most one error per line, then skip to the end of the statement. Syntax-tree depth is capped at 256 (`maxDepth`).
+- **`ast.SExpr`** renders trees compactly; tests compare against it.
+- **`interp`** is a tree-walker. Everything with side effects goes through `interp.Host` (`BaseHost` returns `ErrUnsupported`). Step and depth limits raise `LimitError`, which scripts cannot catch.
+- **`check`** works from an `Env`; any nil field means "unknown, don't check", so the same checker serves lone files and stack scripts. `internal/stackcheck` builds each script's `Env`: its parts, current-record schema, and functions along its message path.
+- **`format`** re-parses its output and refuses it if the `SExpr` differs.
+
+**Stacks** (`internal/stack`, spec in `docs/stack-format.md`): directories of YAML and `.pat` files.
+- Loading is strict: unknown YAML keys are errors. Validation runs only once every file decodes.
+- `Save` is deterministic and removes only files the format owns.
+- `Stack.Chain` gives the message path: part → card → background → stack.
+
+**Runtime** (`internal/runtime`):
+- `Runtime.Reload` publishes immutable versions (stack plus parsed scripts) through an `atomic.Pointer`. Each `Session` moves to the latest version at the start of its next event, re-finding its card or record by ID, while running scripts finish on their own version.
+- `Session` is the `interp.Host`.
+- Records carry `Origin` (the `*stack.Background`). Always resolve it by ID through `originBackground`, since pointers go stale after a reload.
+- Record edits are staged on a copy until `save`.
+- Records come from a `Store`: `MemStore` (seed data), `internal/data/postgres`, or `internal/data/rest`, routed by `internal/data.Connections`. `sql`/`request` go through `Sources`, and `ask ai` through `AI`.
+
+**Query semantics must match across stores.** `runtime.FilterRecords` (in memory) and the Postgres `where` compiler (`internal/data/postgres/where.go`) must agree: empty values behave like SQL NULL in arithmetic, and comparisons are two-valued (hence `COALESCE(…, false)`). `TestMatchesMemStore` enforces this against a real database.
+
+**Editing** (`internal/edit`):
+- Every change is an `edit.Op`, applied to a fresh `stack.Load` copy, validated, saved, then `rt.Reload`. A refused op writes nothing.
+- `Editor` holds the single-editor lock. `ApplyAll` is atomic.
+- The browser editor and the AI agent both use these ops.
+
+**Server** (`internal/server`): one WebSocket and one `Session` per tab. The JSON protocol is documented in the package doc comment.
+- A reader goroutine routes dialog answers and `aiCancel` directly. A processing goroutine handles events one at a time and sends a fresh view after each, so a script can block on `ask`/`confirm` while its answer is read.
+- Edits trigger `refreshOthers`.
+- Cross-origin WebSocket connections are refused.
+
+**Web client** (`web/src`): plain TypeScript.
+- `render.ts` updates parts in place by ID, so typing never loses focus.
+- `editor.ts` is edit mode: grid drag and resize, the inspector, the script editor, and the AI panel.
+
+**AI** (`internal/ai`): `anthropic-sdk-go/v2` (pinned v2.9.0), beta Messages API with server-side refusal fallbacks, default model `claude-opus-5-5`.
+- **Authoring agent:** a manual tool-use loop over a `workingCopy`. A refused op is rolled back by reloading from disk and replaying the accepted ops. It returns a `Proposal`; nothing is saved until `Editor.ApplyAll`.
+- **`ask ai … as T`:** structured outputs. Types allowing records of unknown shape are requested as JSON text.
+- **Request size:** non-streaming requests must keep `MaxTokens` ≤ 16000, or the SDK refuses them.
+- **Tests:** a fake HTTP Messages API. Its handler must read the whole request body, or the server never notices the client cancelling.
+
+**CLI:** `cmd/elmsley` is a thin wrapper around `internal/cli.Main` (testable). `internal/console` is the terminal `Host` for `elmsley run`.
+
+## Conventions
+
+- **Tests** are table-driven and compare exact strings: output, `file:line:col` positions, error messages.
+- **Shared fixtures:**
+  - `examples/refunds`, the full example stack with seed data, `schema.sql` and a workspace template
+  - `internal/patter/testdata/refund.pat`, the grammar §7 example
+- **Formatting is enforced:** example `.pat` files must stay canonical (`TestRepoFilesAreFormatted`).
+- **User-facing errors** are plain English, positioned as `path:line:col: message`, with "did you mean" suggestions where the checker has candidates.
+- **New dependencies** are pinned to a release at least two weeks old.
+- **Secrets** live only in `elmsley.yaml` as `${ENV}` references, never in stacks.
