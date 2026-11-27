@@ -53,7 +53,28 @@ type parser struct {
 	// unclosed is set when closeBlock finds no matching `end`, so endStmt
 	// leaves the current token for an enclosing construct instead of skipping it.
 	unclosed bool
+
+	depth int // current syntax tree depth; see enter
 }
+
+// maxDepth bounds the depth of the syntax tree: nested expressions, types and
+// blocks, plus each operator in a flat chain such as `a + b + c`, since each
+// one deepens the tree. It keeps pathological input from exhausting the
+// stack here or in the tools that walk the tree.
+const maxDepth = 256
+
+// enter reserves one level of depth. If the limit is reached it reports an
+// error and returns false, and the caller must not call leave.
+func (p *parser) enter() bool {
+	if p.depth >= maxDepth {
+		p.errorAt(p.tok.Pos, "too deeply nested (more than %d levels)", maxDepth)
+		return false
+	}
+	p.depth++
+	return true
+}
+
+func (p *parser) leave() { p.depth-- }
 
 func newParser(src []byte) *parser {
 	p := &parser{lx: lexer.New(src)}
@@ -367,12 +388,21 @@ func (p *parser) parseStmt() ast.Stmt {
 		s.Span = p.span(start)
 		return s
 
-	case token.IF:
-		return p.parseIf()
-	case token.REPEAT:
-		return p.parseRepeat()
-	case token.TRY:
-		return p.parseTry()
+	case token.IF, token.REPEAT, token.TRY:
+		if !p.enter() {
+			// Skip the header line so the block loop makes progress.
+			p.skipLine()
+			return &ast.BadStmt{Span: p.span(start)}
+		}
+		defer p.leave()
+		switch p.tok.Kind {
+		case token.IF:
+			return p.parseIf()
+		case token.REPEAT:
+			return p.parseRepeat()
+		default:
+			return p.parseTry()
+		}
 
 	case token.EXIT, token.NEXT:
 		kind := p.tok.Kind
@@ -557,15 +587,28 @@ func (p *parser) parseTry() ast.Stmt {
 // ---------------------------------------------------------------------------
 // Expressions (grammar §5)
 
-func (p *parser) parseExpr() ast.Expr { return p.parseOr() }
+func (p *parser) parseExpr() ast.Expr {
+	if !p.enter() {
+		return &ast.BadExpr{Span: ast.Span{Start: p.tok.Pos, Stop: p.tok.Pos}}
+	}
+	defer p.leave()
+	return p.parseOr()
+}
 
 func (p *parser) binary(op ast.Op, x, y ast.Expr) ast.Expr {
 	return &ast.BinaryExpr{Op: op, X: x, Y: y, Span: ast.Span{Start: x.Pos(), Stop: y.End()}}
 }
 
+// Each operator in a chain takes one level of depth (see maxDepth), released
+// when the chain is complete.
+
 func (p *parser) parseOr() ast.Expr {
 	x := p.parseAnd()
-	for p.got(token.OR) {
+	n := 0
+	defer func() { p.depth -= n }()
+	for p.is(token.OR) && p.enter() {
+		n++
+		p.next()
 		x = p.binary(ast.OpOr, x, p.parseAnd())
 	}
 	return x
@@ -573,14 +616,19 @@ func (p *parser) parseOr() ast.Expr {
 
 func (p *parser) parseAnd() ast.Expr {
 	x := p.parseNot()
-	for p.got(token.AND) {
+	n := 0
+	defer func() { p.depth -= n }()
+	for p.is(token.AND) && p.enter() {
+		n++
+		p.next()
 		x = p.binary(ast.OpAnd, x, p.parseNot())
 	}
 	return x
 }
 
 func (p *parser) parseNot() ast.Expr {
-	if p.is(token.NOT) {
+	if p.is(token.NOT) && p.enter() {
+		defer p.leave()
 		start := p.tok.Pos
 		p.next()
 		x := p.parseNot()
@@ -644,7 +692,11 @@ func (p *parser) parseCmpTail(x ast.Expr) ast.Expr {
 
 func (p *parser) parseConcat() ast.Expr {
 	x := p.parseAdd()
-	for p.got(token.AMP) {
+	n := 0
+	defer func() { p.depth -= n }()
+	for p.is(token.AMP) && p.enter() {
+		n++
+		p.next()
 		x = p.binary(ast.OpConcat, x, p.parseAdd())
 	}
 	return x
@@ -652,36 +704,48 @@ func (p *parser) parseConcat() ast.Expr {
 
 func (p *parser) parseAdd() ast.Expr {
 	x := p.parseMul()
-	for {
-		switch {
-		case p.got(token.PLUS):
-			x = p.binary(ast.OpAdd, x, p.parseMul())
-		case p.got(token.MINUS):
-			x = p.binary(ast.OpSub, x, p.parseMul())
-		default:
-			return x
+	n := 0
+	defer func() { p.depth -= n }()
+	for (p.is(token.PLUS) || p.is(token.MINUS)) && p.enter() {
+		n++
+		op := ast.OpAdd
+		if p.is(token.MINUS) {
+			op = ast.OpSub
 		}
+		p.next()
+		x = p.binary(op, x, p.parseMul())
 	}
+	return x
 }
 
 func (p *parser) parseMul() ast.Expr {
 	x := p.parseUnary()
+	n := 0
+	defer func() { p.depth -= n }()
 	for {
-		switch {
-		case p.got(token.STAR):
-			x = p.binary(ast.OpMul, x, p.parseUnary())
-		case p.got(token.SLASH):
-			x = p.binary(ast.OpDiv, x, p.parseUnary())
-		case p.got(token.MOD):
-			x = p.binary(ast.OpMod, x, p.parseUnary())
+		var op ast.Op
+		switch p.tok.Kind {
+		case token.STAR:
+			op = ast.OpMul
+		case token.SLASH:
+			op = ast.OpDiv
+		case token.MOD:
+			op = ast.OpMod
 		default:
 			return x
 		}
+		if !p.enter() {
+			return x
+		}
+		n++
+		p.next()
+		x = p.binary(op, x, p.parseUnary())
 	}
 }
 
 func (p *parser) parseUnary() ast.Expr {
-	if p.is(token.MINUS) {
+	if p.is(token.MINUS) && p.enter() {
+		defer p.leave()
 		start := p.tok.Pos
 		p.next()
 		x := p.parseUnary()
@@ -692,7 +756,16 @@ func (p *parser) parseUnary() ast.Expr {
 
 func (p *parser) parsePostfix() ast.Expr {
 	x := p.parsePrimary()
+	n := 0
+	defer func() { p.depth -= n }()
 	for {
+		switch p.tok.Kind {
+		case token.DOT, token.LBRACK, token.LPAREN:
+			if !p.enter() {
+				return x
+			}
+			n++
+		}
 		switch p.tok.Kind {
 		case token.DOT:
 			p.next()
@@ -1039,6 +1112,10 @@ func canStartType(t token.Token) bool {
 
 func (p *parser) parseType() ast.Type {
 	start := p.tok.Pos
+	if !p.enter() {
+		return &ast.BadType{Span: ast.Span{Start: start, Stop: start}}
+	}
+	defer p.leave()
 	switch {
 	case p.is(token.IDENT) && namedTypes[p.tok.Lit]:
 		name := p.tok.Lit
