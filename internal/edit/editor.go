@@ -51,6 +51,13 @@ func (e *Editor) Unlock(id string) {
 	}
 }
 
+// HeldBy reports whether session id holds the lock.
+func (e *Editor) HeldBy(id string) bool {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	return e.holder != "" && e.holder == id
+}
+
 // Holder returns who is editing, or "".
 func (e *Editor) Holder() string {
 	e.mu.Lock()

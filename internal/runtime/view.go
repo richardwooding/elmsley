@@ -14,7 +14,8 @@ type View struct {
 	Title      string     `json:"title"`
 	Kind       string     `json:"kind"` // "card" or "record"
 	Background string     `json:"background,omitempty"`
-	Position   int        `json:"position"` // 1-based; 0 for a new, unsaved record
+	Card       string     `json:"card,omitempty"` // the card's ID; empty on a record
+	Position   int        `json:"position"`       // 1-based; 0 for a new, unsaved record
 	Count      int        `json:"count"`
 	Columns    int        `json:"columns"`
 	Dirty      bool       `json:"dirty"`          // the record has unsaved changes
@@ -22,6 +23,14 @@ type View struct {
 	None       bool       `json:"none,omitempty"` // a bound background with no records
 	Parts      []PartView `json:"parts"`
 	Nav        []NavItem  `json:"nav"` // places the user can go to directly
+	// Fields of the current background, which field parts can bind to.
+	Fields []FieldInfo `json:"fields"`
+}
+
+// FieldInfo names a background field.
+type FieldInfo struct {
+	Name string `json:"name"`
+	Type string `json:"type"`
 }
 
 // NavItem is a card, or a bound background (whose records are cards).
@@ -46,6 +55,11 @@ type PartView struct {
 	Value   any        `json:"value"`
 	Field   *FieldView `json:"field,omitempty"`   // field parts bound to a background field
 	Columns []string   `json:"columns,omitempty"` // table parts
+	// For editing: whether the part belongs to the card or the background,
+	// what it is bound to, and whether it has a script.
+	Owner     string `json:"owner"`
+	Bind      string `json:"bind,omitempty"`
+	HasScript bool   `json:"hasScript"`
 }
 
 // FieldView describes the field a field part shows.
@@ -66,8 +80,14 @@ func (s *Session) View(ctx context.Context) (*View, error) {
 		v.Background = s.bg.ID
 		v.Columns = s.bg.Layout.ColumnCount()
 	}
+	v.Fields = []FieldInfo{}
+	if s.bg != nil {
+		for _, f := range s.bg.Fields {
+			v.Fields = append(v.Fields, FieldInfo{Name: f.Name, Type: f.Type})
+		}
+	}
 	if s.card != nil {
-		v.Kind, v.Title = "card", s.card.Name
+		v.Kind, v.Title, v.Card = "card", s.card.Name, s.card.ID
 		v.Count = len(s.v.cards)
 		for i, c := range s.v.cards {
 			if c == s.card {
@@ -98,16 +118,19 @@ func (s *Session) View(ctx context.Context) (*View, error) {
 
 	for _, p := range s.scopeParts() {
 		pv := PartView{
-			ID:      p.ID,
-			Kind:    p.Kind,
-			Label:   s.label(p),
-			Row:     p.Row,
-			Col:     orOne(p.Col),
-			Span:    orOne(p.Span),
-			Height:  orOne(p.Height),
-			Visible: s.visible(p),
-			Enabled: s.enabled(p) && !(v.None && s.boundField(p) != nil),
-			Value:   interp.JSONValue(s.partValue(p)),
+			ID:        p.ID,
+			Kind:      p.Kind,
+			Label:     s.label(p),
+			Row:       p.Row,
+			Col:       orOne(p.Col),
+			Span:      orOne(p.Span),
+			Height:    orOne(p.Height),
+			Visible:   s.visible(p),
+			Enabled:   s.enabled(p) && !(v.None && s.boundField(p) != nil),
+			Value:     interp.JSONValue(s.partValue(p)),
+			Owner:     s.partOwner(p),
+			Bind:      p.Bind,
+			HasScript: p.Script != nil,
 		}
 		if f := s.boundField(p); f != nil {
 			pv.Field = &FieldView{Type: f.Type, Enum: f.Enum, Multiline: f.Multiline, Required: f.Required}
@@ -148,4 +171,16 @@ func orOne(n int) int {
 		return 1
 	}
 	return n
+}
+
+// partOwner says whether a part in view belongs to the card or the background.
+func (s *Session) partOwner(p *stack.Part) string {
+	if s.card != nil {
+		for _, cp := range s.card.Parts {
+			if cp == p {
+				return "card"
+			}
+		}
+	}
+	return "background"
 }

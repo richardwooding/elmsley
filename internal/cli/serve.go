@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/richardwooding/elmsley/internal/data"
+	"github.com/richardwooding/elmsley/internal/edit"
 	"github.com/richardwooding/elmsley/internal/patter/check"
 	"github.com/richardwooding/elmsley/internal/patter/interp"
 	"github.com/richardwooding/elmsley/internal/runtime"
@@ -33,6 +34,7 @@ func serveCmd(ctx context.Context, args []string, stdout, stderr io.Writer) int 
 	role := fset.String("role", "admin", "role of `the user` (until sign-in exists)")
 	dataMode := fset.String("data", "auto", "where records come from: seed (the stack's seed/ files, in memory), live (the workspace's sources), or auto (live if the workspace file exists)")
 	wsPath := fset.String("workspace", "elmsley.yaml", "workspace file with the data sources' connection details")
+	editable := fset.Bool("edit", true, "let browsers edit the stack (one at a time); edits are saved to stack-dir")
 	fset.Usage = func() {
 		fmt.Fprintln(stderr, "Usage: elmsley serve [flags] stack-dir")
 		fset.PrintDefaults()
@@ -114,8 +116,13 @@ func serveCmd(ctx context.Context, args []string, stdout, stderr io.Writer) int 
 	if u, err := user.Current(); err == nil {
 		name = u.Username
 	}
+	var editor *edit.Editor
+	if *editable {
+		editor = edit.NewEditor(dir, rt)
+	}
 	srv := server.New(rt, server.Options{
 		Assets: web.Assets(),
+		Editor: editor,
 		User: func(*http.Request) *interp.Record {
 			return interp.NewRecord().Set("name", interp.Text(name)).Set("role", interp.Text(*role))
 		},
