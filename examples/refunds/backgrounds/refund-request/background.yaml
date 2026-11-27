@@ -1,0 +1,74 @@
+name: Refund Request
+source: billing-db
+table: refund_requests
+key: id
+fields:
+  - name: id
+    type: number
+  - name: customerId
+    type: number
+  - name: customerEmail
+    type: text
+    label: Customer email
+  - name: orderId
+    type: number
+    label: Order
+  - name: amount
+    type: number
+    required: true
+  - name: status
+    type: text
+    enum: [pending, approved, rejected]
+  - name: reason
+    type: text
+    multiline: true
+  - name: paymentRef
+    type: text
+    label: Payment reference
+  - name: approvedBy
+    type: text
+    label: Approved by
+  - name: createdAt
+    type: date
+    label: Created
+parts:
+  - id: amount
+    kind: field
+    label: Amount
+    bind: amount
+    row: 1
+    span: 4
+  - id: status
+    kind: field
+    label: Status
+    bind: status
+    row: 1
+    col: 5
+    span: 4
+  - id: reason
+    kind: field
+    label: Reason
+    bind: reason
+    row: 2
+    span: 12
+    height: 3
+  - id: approve
+    kind: button
+    label: Approve
+    row: 5
+    col: 9
+    span: 2
+  - id: reject
+    kind: button
+    label: Reject
+    row: 5
+    col: 11
+    span: 2
+  - id: history
+    kind: table
+    label: History
+    row: 6
+    span: 12
+    height: 6
+    props:
+      columns: [createdAt, amount, status]

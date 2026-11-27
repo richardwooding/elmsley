@@ -1,0 +1,268 @@
+package stack
+
+import (
+	"fmt"
+	"path/filepath"
+	"regexp"
+	"slices"
+	"time"
+)
+
+var (
+	idPattern    = regexp.MustCompile(`^[a-z][a-z0-9]*(-[a-z0-9]+)*$`)
+	fieldPattern = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
+	fieldTypes   = []string{Text, Number, Boolean, Date}
+)
+
+type validator struct {
+	s    *Stack
+	errs Errors
+}
+
+func validate(s *Stack) Errors {
+	v := &validator{s: s}
+	v.stack()
+	for _, b := range s.Backgrounds {
+		v.background(b)
+	}
+	for _, c := range s.Cards {
+		v.card(c)
+	}
+	return v.errs
+}
+
+func (v *validator) errorf(rel, format string, args ...any) {
+	v.errs = append(v.errs, &Error{File: filepath.Join(v.s.Dir, rel), Msg: fmt.Sprintf(format, args...)})
+}
+
+func (v *validator) stack() {
+	const file = "stack.yaml"
+	if v.s.Name == "" {
+		v.errorf(file, "name is required")
+	}
+	for _, name := range sortedKeys(v.s.Sources) {
+		src := v.s.Sources[name]
+		if !idPattern.MatchString(name) {
+			v.errorf(file, "source %q: names must be lower-case kebab-case, like billing-db", name)
+		}
+		if src == nil || src.Kind != Postgres && src.Kind != REST {
+			v.errorf(file, "source %q: kind must be postgres or rest", name)
+		}
+	}
+	if v.s.Start != "" && v.s.Card(v.s.Start) == nil && v.s.Background(v.s.Start) == nil {
+		v.errorf(file, "start %q is not a card or background", v.s.Start)
+	}
+}
+
+func (v *validator) background(b *Background) {
+	file := filepath.Join("backgrounds", b.ID, "background.yaml")
+	v.id(file, "background", b.ID)
+	if b.Name == "" {
+		v.errorf(file, "name is required")
+	}
+
+	if b.IsBound() {
+		src := v.s.Sources[b.Source]
+		switch {
+		case src == nil:
+			v.errorf(file, "source %q is not defined in stack.yaml", b.Source)
+		case src.Kind == Postgres && b.Table == "":
+			v.errorf(file, "table is required for postgres source %q", b.Source)
+		case src.Kind == REST && b.Path == "":
+			v.errorf(file, "path is required for rest source %q", b.Source)
+		}
+		if src != nil && src.Kind == Postgres && b.Path != "" {
+			v.errorf(file, "path is only for rest sources; use table")
+		}
+		if src != nil && src.Kind == REST && b.Table != "" {
+			v.errorf(file, "table is only for postgres sources; use path")
+		}
+		if b.Key == "" {
+			v.errorf(file, "key is required for a bound background")
+		} else if b.Field(b.Key) == nil {
+			v.errorf(file, "key %q is not a field", b.Key)
+		}
+	} else {
+		for _, kv := range []struct {
+			name string
+			set  bool
+		}{{"table", b.Table != ""}, {"path", b.Path != ""}, {"key", b.Key != ""}} {
+			if kv.set {
+				v.errorf(file, "%s needs a source", kv.name)
+			}
+		}
+	}
+
+	seen := map[string]bool{}
+	for _, f := range b.Fields {
+		switch {
+		case !fieldPattern.MatchString(f.Name):
+			v.errorf(file, "field %q: names must be identifiers (letters, digits, _)", f.Name)
+		case seen[f.Name]:
+			v.errorf(file, "field %q is defined twice", f.Name)
+		}
+		seen[f.Name] = true
+		if !slices.Contains(fieldTypes, f.Type) {
+			v.errorf(file, "field %q: type must be text, number, boolean or date", f.Name)
+		}
+		if f.Type != Text && len(f.Enum) > 0 {
+			v.errorf(file, "field %q: enum is only for text fields", f.Name)
+		}
+		if f.Type != Text && f.Multiline {
+			v.errorf(file, "field %q: multiline is only for text fields", f.Name)
+		}
+	}
+
+	if b.Layout.Columns < 0 {
+		v.errorf(file, "layout columns must be positive")
+	}
+	v.parts(file, b.Parts, b.Layout.ColumnCount(), b)
+	v.unique(file, b.Parts)
+}
+
+func (v *validator) card(c *Card) {
+	file := filepath.Join("cards", c.ID, "card.yaml")
+	v.id(file, "card", c.ID)
+	if c.Name == "" {
+		v.errorf(file, "name is required")
+	}
+
+	var bg *Background
+	if c.Background != "" {
+		bg = v.s.Background(c.Background)
+		switch {
+		case bg == nil:
+			v.errorf(file, "background %q does not exist", c.Background)
+		case bg.IsBound():
+			v.errorf(file, "background %q is bound to a data source; its cards are records, not card files", c.Background)
+			bg = nil
+		}
+	}
+
+	columns := DefaultColumns
+	if bg != nil {
+		columns = bg.Layout.ColumnCount()
+	}
+	v.parts(file, c.Parts, columns, bg)
+	scope := c.Parts
+	if bg != nil {
+		scope = append(append([]*Part(nil), bg.Parts...), c.Parts...)
+	}
+	v.unique(file, scope)
+
+	for _, name := range sortedKeys(c.Values) {
+		if bg == nil {
+			v.errorf(file, "values need a background with fields")
+			break
+		}
+		f := bg.Field(name)
+		if f == nil {
+			v.errorf(file, "value for %q: background %q has no such field", name, bg.ID)
+			continue
+		}
+		if !valueMatches(c.Values[name], f.Type) {
+			v.errorf(file, "value for %q must be %s", name, f.Type)
+		}
+	}
+}
+
+// parts checks each part on its own. bg is the background whose fields
+// `bind` may name (nil if none).
+func (v *validator) parts(file string, parts []*Part, columns int, bg *Background) {
+	for _, p := range parts {
+		what := fmt.Sprintf("part %q", p.ID)
+		v.id(file, "part", p.ID)
+		if !slices.Contains(PartKinds, p.Kind) {
+			v.errorf(file, "%s: kind must be one of %v", what, PartKinds)
+		}
+		if p.Bind != "" {
+			switch {
+			case p.Kind != "field":
+				v.errorf(file, "%s: only field parts can bind", what)
+			case bg == nil || bg.Field(p.Bind) == nil:
+				v.errorf(file, "%s: bind %q is not a field of the background", what, p.Bind)
+			}
+		}
+		col, span := orDefault(p.Col, 1), orDefault(p.Span, 1)
+		switch {
+		case p.Row < 1:
+			v.errorf(file, "%s: row must be 1 or more", what)
+		case p.Col < 0 || p.Span < 0 || p.Height < 0:
+			v.errorf(file, "%s: col, span and height must be positive", what)
+		case col+span-1 > columns:
+			v.errorf(file, "%s: columns %d–%d fall outside the %d-column grid", what, col, col+span-1, columns)
+		}
+	}
+}
+
+// unique checks part IDs, and same-kind labels, are unique within one scope
+// (a card plus its background).
+func (v *validator) unique(file string, parts []*Part) {
+	ids := map[string]bool{}
+	labels := map[string]bool{}
+	for _, p := range parts {
+		if ids[p.ID] {
+			v.errorf(file, "part ID %q is used twice", p.ID)
+		}
+		ids[p.ID] = true
+		if p.Label == "" {
+			continue
+		}
+		key := p.Kind + " " + p.Label
+		if labels[key] {
+			v.errorf(file, "two %s parts are labelled %q; scripts could not tell them apart", p.Kind, p.Label)
+		}
+		labels[key] = true
+	}
+}
+
+func (v *validator) id(file, what, id string) {
+	if !idPattern.MatchString(id) {
+		v.errorf(file, "%s ID %q must be lower-case kebab-case, like refund-request", what, id)
+	}
+}
+
+func orDefault(n, def int) int {
+	if n == 0 {
+		return def
+	}
+	return n
+}
+
+// valueMatches reports whether a YAML value suits a field type.
+func valueMatches(val any, typ string) bool {
+	switch typ {
+	case Text:
+		_, ok := val.(string)
+		return ok
+	case Number:
+		switch val.(type) {
+		case int, int64, uint64, float64:
+			return true
+		}
+	case Boolean:
+		_, ok := val.(bool)
+		return ok
+	case Date:
+		switch d := val.(type) {
+		case time.Time:
+			return true
+		case string:
+			for _, layout := range []string{time.DateOnly, time.RFC3339} {
+				if _, err := time.Parse(layout, d); err == nil {
+					return true
+				}
+			}
+		}
+	}
+	return false
+}
+
+func sortedKeys[V any](m map[string]V) []string {
+	keys := make([]string, 0, len(m))
+	for k := range m {
+		keys = append(keys, k)
+	}
+	slices.Sort(keys)
+	return keys
+}

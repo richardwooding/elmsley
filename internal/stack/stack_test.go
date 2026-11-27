@@ -1,0 +1,237 @@
+package stack
+
+import (
+	"errors"
+	"os"
+	"path/filepath"
+	"reflect"
+	"strings"
+	"testing"
+)
+
+const example = "../../examples/refunds"
+
+func TestLoadExample(t *testing.T) {
+	s, err := Load(example)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if s.Name != "Refunds" || s.Start != "dashboard" || s.Sources["payments"].Kind != REST {
+		t.Errorf("stack = %+v", s)
+	}
+	if s.Script != nil {
+		t.Errorf("unexpected stack script")
+	}
+
+	if len(s.Backgrounds) != 2 || s.Backgrounds[0].ID != "refund-request" || s.Backgrounds[1].ID != "summary" {
+		t.Fatalf("backgrounds = %v", ids(s.Backgrounds))
+	}
+	rr := s.Background("refund-request")
+	if !rr.IsBound() || rr.Key != "id" || rr.Field("status").Enum[1] != "approved" {
+		t.Errorf("refund-request = %+v", rr)
+	}
+	if rr.Script == nil || !strings.Contains(string(rr.Script.Source), "on openCard") {
+		t.Errorf("background script not loaded")
+	}
+	if rr.Script.Path != filepath.Join("backgrounds", "refund-request", "background.pat") {
+		t.Errorf("script path = %q", rr.Script.Path)
+	}
+	var reject *Part
+	for _, p := range rr.Parts {
+		if p.ID == "reject" {
+			reject = p
+		}
+	}
+	if reject == nil || reject.Script == nil || !strings.Contains(string(reject.Script.Source), "rejected") {
+		t.Errorf("part script not attached")
+	}
+	if s.Background("summary").IsBound() {
+		t.Error("summary should be unbound")
+	}
+
+	d := s.Card("dashboard")
+	if d == nil || d.Background != "summary" || d.Values["title"] != "Refunds awaiting review" || d.Script == nil {
+		t.Errorf("dashboard = %+v", d)
+	}
+	if s.Card("nope") != nil || s.Background("nope") != nil {
+		t.Error("lookup of missing IDs should return nil")
+	}
+}
+
+func ids(bs []*Background) []string {
+	var out []string
+	for _, b := range bs {
+		out = append(out, b.ID)
+	}
+	return out
+}
+
+func TestRoundTrip(t *testing.T) {
+	s, err := Load(example)
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := t.TempDir()
+	if err := Save(s, dir); err != nil {
+		t.Fatal(err)
+	}
+	s2, err := Load(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.Dir, s2.Dir = "", ""
+	if !reflect.DeepEqual(s, s2) {
+		t.Errorf("stack changed after save and reload")
+	}
+
+	// Saving again produces identical files.
+	dir2 := t.TempDir()
+	if err := Save(s2, dir2); err != nil {
+		t.Fatal(err)
+	}
+	for _, rel := range []string{"stack.yaml", "backgrounds/refund-request/background.yaml", "cards/dashboard/card.yaml"} {
+		a, _ := os.ReadFile(filepath.Join(dir, rel))
+		b, _ := os.ReadFile(filepath.Join(dir2, rel))
+		if string(a) != string(b) {
+			t.Errorf("%s differs between saves", rel)
+		}
+	}
+	got, _ := os.ReadFile(filepath.Join(dir, "stack.yaml"))
+	want := "name: Refunds\ndescription: Approve and track customer refunds.\nstart: dashboard\nsources:\n  billing-db:\n    kind: postgres\n  payments:\n    kind: rest\n"
+	if string(got) != want {
+		t.Errorf("stack.yaml =\n%s\nwant\n%s", got, want)
+	}
+}
+
+// writeStack creates a stack directory from relative paths to contents.
+func writeStack(t *testing.T, files map[string]string) string {
+	t.Helper()
+	dir := t.TempDir()
+	for rel, content := range files {
+		path := filepath.Join(dir, rel)
+		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return dir
+}
+
+func TestValidation(t *testing.T) {
+	const stackYAML = "name: S\nsources:\n  db:\n    kind: postgres\n  api:\n    kind: rest\n"
+	bg := func(body string) map[string]string {
+		return map[string]string{"stack.yaml": stackYAML, "backgrounds/b/background.yaml": body}
+	}
+	withCard := func(bgBody, cardBody string) map[string]string {
+		m := bg(bgBody)
+		m["cards/c/card.yaml"] = cardBody
+		return m
+	}
+	const plainBG = "name: B\nfields:\n  - name: title\n    type: text\n  - name: n\n    type: number\nparts:\n  - id: save\n    kind: button\n    label: Save\n    row: 1\n"
+
+	tests := []struct {
+		name  string
+		files map[string]string
+		want  string // "file: message" suffix of one error
+	}{
+		{"missing stack.yaml", map[string]string{}, "stack.yaml: missing"},
+		{"name required", map[string]string{"stack.yaml": "description: x\n"}, "stack.yaml: name is required"},
+		{"unknown key", map[string]string{"stack.yaml": "name: S\ncolour: red\n"}, "stack.yaml: line 2: field colour not found"},
+		{"yaml syntax", map[string]string{"stack.yaml": "name: [\n"}, "stack.yaml: line 1: did not find expected node content"},
+		{"wrong yaml type", map[string]string{"stack.yaml": "name: [a]\n"}, "cannot unmarshal !!seq into string"},
+		{"bad source kind", map[string]string{"stack.yaml": "name: S\nsources:\n  db:\n    kind: mysql\n"}, `source "db": kind must be postgres or rest`},
+		{"bad source name", map[string]string{"stack.yaml": "name: S\nsources:\n  My_DB:\n    kind: rest\n"}, `source "My_DB": names must be lower-case kebab-case`},
+		{"bad start", map[string]string{"stack.yaml": "name: S\nstart: nowhere\n"}, `start "nowhere" is not a card or background`},
+
+		{"missing background.yaml", map[string]string{"stack.yaml": "name: S\n", "backgrounds/b/notes.txt": "x"}, "backgrounds/b/background.yaml: missing"},
+		{"bad background ID", map[string]string{"stack.yaml": "name: S\n", "backgrounds/Big_One/background.yaml": "name: B\n"}, `background ID "Big_One" must be lower-case kebab-case`},
+		{"background name required", bg("fields: []\n"), "background.yaml: name is required"},
+		{"unknown source", bg("name: B\nsource: nope\nkey: id\nfields:\n  - name: id\n    type: number\n"), `source "nope" is not defined in stack.yaml`},
+		{"postgres needs table", bg("name: B\nsource: db\nkey: id\nfields:\n  - name: id\n    type: number\n"), `table is required for postgres source "db"`},
+		{"rest needs path", bg("name: B\nsource: api\nkey: id\nfields:\n  - name: id\n    type: number\n"), `path is required for rest source "api"`},
+		{"path on postgres", bg("name: B\nsource: db\ntable: t\npath: /x\nkey: id\nfields:\n  - name: id\n    type: number\n"), "path is only for rest sources"},
+		{"table on rest", bg("name: B\nsource: api\npath: /x\ntable: t\nkey: id\nfields:\n  - name: id\n    type: number\n"), "table is only for postgres sources"},
+		{"key required", bg("name: B\nsource: db\ntable: t\n"), "key is required for a bound background"},
+		{"key must be field", bg("name: B\nsource: db\ntable: t\nkey: id\n"), `key "id" is not a field`},
+		{"unbound with table", bg("name: B\ntable: t\n"), "table needs a source"},
+		{"unbound with key", bg("name: B\nkey: id\n"), "key needs a source"},
+		{"bad field name", bg("name: B\nfields:\n  - name: two words\n    type: text\n"), `field "two words": names must be identifiers`},
+		{"duplicate field", bg("name: B\nfields:\n  - name: a\n    type: text\n  - name: a\n    type: text\n"), `field "a" is defined twice`},
+		{"bad field type", bg("name: B\nfields:\n  - name: a\n    type: string\n"), `field "a": type must be text, number, boolean or date`},
+		{"enum on number", bg("name: B\nfields:\n  - name: a\n    type: number\n    enum: [x]\n"), "enum is only for text fields"},
+		{"multiline on date", bg("name: B\nfields:\n  - name: a\n    type: date\n    multiline: true\n"), "multiline is only for text fields"},
+		{"negative columns", bg("name: B\nlayout:\n  columns: -1\n"), "layout columns must be positive"},
+
+		{"bad part kind", bg("name: B\nparts:\n  - id: x\n    kind: slider\n    row: 1\n"), `part "x": kind must be one of`},
+		{"bad part ID", bg("name: B\nparts:\n  - id: Save\n    kind: button\n    row: 1\n"), `part ID "Save" must be lower-case kebab-case`},
+		{"bind on button", bg("name: B\nfields:\n  - name: a\n    type: text\nparts:\n  - id: x\n    kind: button\n    bind: a\n    row: 1\n"), `part "x": only field parts can bind`},
+		{"bind to unknown field", bg("name: B\nparts:\n  - id: x\n    kind: field\n    bind: nope\n    row: 1\n"), `part "x": bind "nope" is not a field of the background`},
+		{"row required", bg("name: B\nparts:\n  - id: x\n    kind: button\n"), `part "x": row must be 1 or more`},
+		{"negative span", bg("name: B\nparts:\n  - id: x\n    kind: button\n    row: 1\n    span: -2\n"), "col, span and height must be positive"},
+		{"outside grid", bg("name: B\nlayout:\n  columns: 6\nparts:\n  - id: x\n    kind: button\n    row: 1\n    col: 5\n    span: 3\n"), "columns 5–7 fall outside the 6-column grid"},
+		{"duplicate part ID", bg("name: B\nparts:\n  - id: x\n    kind: button\n    row: 1\n  - id: x\n    kind: field\n    row: 2\n"), `part ID "x" is used twice`},
+		{"duplicate label same kind", bg("name: B\nparts:\n  - id: a\n    kind: button\n    label: Go\n    row: 1\n  - id: b\n    kind: button\n    label: Go\n    row: 2\n"), `two button parts are labelled "Go"`},
+		{"script for unknown part", func() map[string]string {
+			m := bg(plainBG)
+			m["backgrounds/b/parts/nope.pat"] = "on click\nend click\n"
+			return m
+		}(), `parts/nope.pat: script for unknown part "nope"`},
+
+		{"card name required", withCard(plainBG, "background: b\n"), "card.yaml: name is required"},
+		{"card unknown background", withCard(plainBG, "name: C\nbackground: zz\n"), `background "zz" does not exist`},
+		{"card on bound background", withCard("name: B\nsource: db\ntable: t\nkey: id\nfields:\n  - name: id\n    type: number\n", "name: C\nbackground: b\n"), "is bound to a data source"},
+		{"card part ID clashes with background", withCard(plainBG, "name: C\nbackground: b\nparts:\n  - id: save\n    kind: field\n    row: 2\n"), `part ID "save" is used twice`},
+		{"card label clashes with background", withCard(plainBG, "name: C\nbackground: b\nparts:\n  - id: other\n    kind: button\n    label: Save\n    row: 2\n"), `two button parts are labelled "Save"`},
+		{"card bind uses background fields", withCard(plainBG, "name: C\nbackground: b\nparts:\n  - id: t\n    kind: field\n    bind: nope\n    row: 2\n"), `bind "nope" is not a field`},
+		{"values without background", withCard(plainBG, "name: C\nvalues:\n  title: x\n"), "values need a background with fields"},
+		{"value for unknown field", withCard(plainBG, "name: C\nbackground: b\nvalues:\n  nope: x\n"), `value for "nope": background "b" has no such field`},
+		{"value wrong type", withCard(plainBG, "name: C\nbackground: b\nvalues:\n  n: ten\n"), `value for "n" must be number`},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			dir := writeStack(t, tt.files)
+			_, err := Load(dir)
+			var errs Errors
+			if !errors.As(err, &errs) {
+				t.Fatalf("got %v, want stack.Errors", err)
+			}
+			if !strings.Contains(err.Error(), tt.want) {
+				t.Errorf("errors:\n%v\nwant one containing %q", err, tt.want)
+			}
+			if strings.Contains(tt.name, "yaml") && len(errs) != 1 {
+				t.Errorf("a YAML error should be reported alone, got:\n%v", err)
+			}
+			// Every error names a file inside the stack.
+			for _, e := range errs {
+				if !strings.HasPrefix(e.File, dir) {
+					t.Errorf("error file %q not under %q", e.File, dir)
+				}
+			}
+		})
+	}
+}
+
+func TestValidValues(t *testing.T) {
+	dir := writeStack(t, map[string]string{
+		"stack.yaml": "name: S\n",
+		"backgrounds/b/background.yaml": "name: B\nfields:\n  - name: t\n    type: text\n  - name: n\n    type: number\n" +
+			"  - name: f\n    type: number\n  - name: ok\n    type: boolean\n  - name: d\n    type: date\n  - name: ts\n    type: date\n",
+		"cards/c/card.yaml": "name: C\nbackground: b\nvalues:\n  t: hi\n  n: 3\n  f: 2.5\n  ok: true\n  d: 2026-11-27\n  ts: \"2026-11-27T10:00:00Z\"\n",
+	})
+	if _, err := Load(dir); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestLoadNotADirectory(t *testing.T) {
+	if _, err := Load(filepath.Join(t.TempDir(), "missing")); err == nil || errors.As(err, new(Errors)) {
+		t.Errorf("missing dir: got %v, want plain error", err)
+	}
+	file := filepath.Join(t.TempDir(), "f")
+	os.WriteFile(file, nil, 0o644)
+	if _, err := Load(file); err == nil || !strings.Contains(err.Error(), "is not a directory") {
+		t.Errorf("file: got %v", err)
+	}
+}

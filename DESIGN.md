@@ -251,7 +251,8 @@ schemas so `customer.emial` is an error at edit time.
 
 ## 5. Stack file format
 
-A stack is a directory, designed for readable git diffs:
+The full specification is [docs/stack-format.md](docs/stack-format.md). In
+brief, a stack is a directory, designed for readable git diffs:
 
 ```
 refunds/

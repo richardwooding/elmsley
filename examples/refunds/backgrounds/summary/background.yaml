@@ -1,0 +1,11 @@
+name: Summary
+fields:
+  - name: title
+    type: text
+parts:
+  - id: title
+    kind: field
+    label: Title
+    bind: title
+    row: 1
+    span: 12

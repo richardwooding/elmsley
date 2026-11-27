@@ -1,0 +1,8 @@
+name: Refunds
+description: Approve and track customer refunds.
+start: dashboard
+sources:
+  billing-db:
+    kind: postgres
+  payments:
+    kind: rest

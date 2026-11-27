@@ -1,0 +1,17 @@
+name: Dashboard
+background: summary
+values:
+  title: Refunds awaiting review
+parts:
+  - id: pending
+    kind: table
+    label: Pending refunds
+    row: 2
+    span: 12
+    height: 8
+  - id: refresh
+    kind: button
+    label: Refresh
+    row: 10
+    col: 11
+    span: 2
