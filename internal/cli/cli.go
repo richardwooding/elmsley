@@ -26,6 +26,7 @@ const usage = `Elmsley — a HyperCard-inspired builder for internal tools.
 
 Usage:
   elmsley run [flags] file.pat [name [args...]]
+  elmsley fmt [-l] [-w] [path ...]
   elmsley help
 
 Commands:
@@ -33,6 +34,9 @@ Commands:
          (default "run") to the script; if the script has no handler by that
          name but has a function, calls it and prints the result.
          Arguments that look like numbers are passed as numbers, others as text.
+  fmt    Format Patter source in the canonical style. With no paths, formats
+         stdin to stdout. Directories are searched for .pat files.
+         -l lists files whose formatting differs; -w rewrites them in place.
 `
 
 // Main runs the command line and returns the process exit code.
@@ -44,6 +48,8 @@ func Main(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io
 	switch args[0] {
 	case "run":
 		return run(ctx, args[1:], stdin, stdout, stderr)
+	case "fmt":
+		return fmtCmd(args[1:], stdin, stdout, stderr)
 	case "help", "-h", "-help", "--help":
 		fmt.Fprint(stdout, usage)
 		return exitOK

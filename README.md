@@ -20,3 +20,6 @@ go run ./cmd/elmsley run examples/invoices.pat total 0.2
 `run`) to the script, or calls the function `name` and prints its result.
 In the terminal, `notify` prints and `ask`/`confirm` read from stdin; features
 that need a stack (parts, records, data sources, AI) report "not supported here".
+
+`elmsley fmt [-l] [-w] [path ...]` formats Patter source in its one canonical
+style, like `gofmt`.

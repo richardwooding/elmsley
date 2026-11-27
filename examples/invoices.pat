@@ -15,7 +15,7 @@ function invoices
   return [
     {id: 1, customer: "Ada", amount: 120, paid: true},
     {id: 2, customer: "Grace", amount: 80.5, paid: false},
-    {id: 3, customer: "Edsger", amount: 300, paid: false}
+    {id: 3, customer: "Edsger", amount: 300, paid: false},
   ]
 end invoices
 

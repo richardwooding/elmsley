@@ -206,6 +206,12 @@ func (p *parser) parseFile() *ast.File {
 		}
 	}
 	f.Stop = p.tok.Pos
+	for _, c := range p.lx.Comments() {
+		f.Comments = append(f.Comments, &ast.Comment{
+			Span: ast.Span{Start: c.Pos, Stop: token.Pos{Offset: c.Pos.Offset + 2 + len(c.Text), Line: c.Pos.Line, Col: c.Pos.Col + 2 + len(c.Text)}},
+			Text: c.Text,
+		})
+	}
 	return f
 }
 
@@ -486,7 +492,9 @@ func (p *parser) parseIf() ast.Stmt {
 			p.next()
 			continue
 		}
-		if p.got(token.ELSE) {
+		if p.is(token.ELSE) {
+			s.ElsePos = p.tok.Pos
+			p.next()
 			s.HasElse = true
 			p.endStmt()
 			s.Else = p.parseBlock()
@@ -533,6 +541,7 @@ func (p *parser) parseTry() ast.Stmt {
 	p.next()
 	p.endStmt()
 	s := &ast.TryStmt{Body: p.parseBlock()}
+	s.CatchPos = p.tok.Pos
 	if p.expect(token.CATCH) {
 		s.ErrVar = p.parseIdent("an error variable name")
 		p.endStmt()

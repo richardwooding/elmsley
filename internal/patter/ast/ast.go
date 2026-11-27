@@ -46,7 +46,14 @@ func (s Span) End() token.Pos { return s.Stop }
 // File is a parsed .pat file.
 type File struct {
 	Span
-	Defs []*Def
+	Defs     []*Def
+	Comments []*Comment // all comments, in source order
+}
+
+// Comment is a `--` comment. Text excludes the leading "--".
+type Comment struct {
+	Span
+	Text string
 }
 
 // DefKind distinguishes message handlers from functions.
@@ -89,6 +96,7 @@ type (
 		Span
 		Clauses []*IfClause // the `if` and each `else if`, in order
 		HasElse bool
+		ElsePos token.Pos // position of the final `else`, if HasElse
 		Else    []Stmt
 	}
 
@@ -152,9 +160,10 @@ type (
 	// TryStmt is `try … catch ErrVar … end try`.
 	TryStmt struct {
 		Span
-		Body   []Stmt
-		ErrVar *Ident
-		Catch  []Stmt
+		Body     []Stmt
+		CatchPos token.Pos // position of `catch`
+		ErrVar   *Ident
+		Catch    []Stmt
 	}
 
 	// ThrowStmt is `throw X`.
