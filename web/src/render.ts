@@ -26,6 +26,9 @@ export class Renderer {
   readonly side = el("aside", { class: "inspector", hidden: "", "aria-label": "Inspector" });
   private readonly empty = el("div", { class: "empty", hidden: "" });
   private readonly status = el("div", { class: "status", hidden: "" });
+  // Announces moving to another card or record to screen readers.
+  private readonly announcer = el("div", { class: "sr-only", role: "status", "aria-live": "polite" });
+  private location = "";
 
   private scope = "";
   private parts = new Map<string, Mounted>();
@@ -37,13 +40,14 @@ export class Renderer {
 
   constructor(root: HTMLElement, private readonly send: Send) {
     root.append(
+      el("a", { class: "skip-link", href: "#main" }, "Skip to card"),
       el("header", { class: "topbar" }, el("div", { class: "brand" }, el("span", { class: "logo", "aria-hidden": "true" }), this.stackName), this.nav, this.toolbar),
       el(
         "div",
         { class: "layout" },
         el(
           "main",
-          { class: "main" },
+          { class: "main", id: "main", tabindex: "-1" },
           el("section", { class: "card-head" }, el("div", { class: "heading" }, this.title, this.position, this.dirty), this.actions),
           this.grid,
           this.empty,
@@ -51,6 +55,7 @@ export class Renderer {
         this.side,
       ),
       this.status,
+      this.announcer,
     );
   }
 
@@ -66,6 +71,11 @@ export class Renderer {
     this.renderNav(v.nav ?? []);
     this.title.textContent = v.title;
     this.position.textContent = this.positionText(v);
+    const location = `${v.kind}:${v.card ?? v.background}:${v.position}`;
+    if (location !== this.location) {
+      if (this.location) this.announcer.textContent = [v.title, this.positionText(v)].filter(Boolean).join(", ");
+      this.location = location;
+    }
     this.dirty.hidden = !v.dirty;
     this.renderActions(v);
 
@@ -246,7 +256,7 @@ export class Renderer {
   }
 
   private mountTable(p: PartView, wrap: HTMLElement, fieldKey: string): Mounted {
-    const caption = el("div", { class: "table-caption" });
+    const caption = el("div", { class: "table-caption", id: `caption-${p.id}` });
     const scroller = el("div", { class: "table-scroll" });
     wrap.append(caption, scroller);
     // Rebuild only when what the table shows changes, so a focused row keeps focus.
@@ -277,7 +287,7 @@ export class Renderer {
         scroller.replaceChildren(
           el(
             "table",
-            { class: "table" },
+            p.label ? { class: "table", "aria-labelledby": `caption-${p.id}` } : { class: "table" },
             el("thead", {}, el("tr", {}, ...cols.map((c) => el("th", { scope: "col", class: numeric.has(c) ? "num" : "" }, humanize(c))))),
             el(
               "tbody",

@@ -41,7 +41,7 @@ the issues for what remains.
 - [x] Clickable table rows — [#19](https://github.com/richardwooding/elmsley/issues/19)
 - [x] Chart and embed parts — [#3](https://github.com/richardwooding/elmsley/issues/3)
 - [x] Browser end-to-end tests — [#1](https://github.com/richardwooding/elmsley/issues/1)
-- Accessibility review — [#7](https://github.com/richardwooding/elmsley/issues/7)
+- [x] Accessibility review — [#7](https://github.com/richardwooding/elmsley/issues/7)
 
 ## M3 — Data
 

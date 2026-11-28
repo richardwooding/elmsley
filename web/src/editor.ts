@@ -149,7 +149,11 @@ export class Editor {
     const grid = this.r.grid;
     grid.querySelectorAll(".guide").forEach((g) => g.remove());
     if (!this.state.editing) {
-      for (const p of v.parts ?? []) this.r.element(p.id)?.querySelector(".edit-overlay")?.remove();
+      for (const p of v.parts ?? []) {
+        const wrap = this.r.element(p.id);
+        wrap?.querySelector(".edit-overlay")?.remove();
+        for (const child of wrap?.children ?? []) (child as HTMLElement).inert = false;
+      }
       return;
     }
     // Column guides, a few rows past the last part to leave room to drop.
@@ -164,7 +168,15 @@ export class Editor {
     for (const p of v.parts ?? []) {
       const wrap = this.r.element(p.id);
       if (!wrap) continue;
-      if (!wrap.querySelector(".edit-overlay")) wrap.append(this.overlay(p.id));
+      let overlay = wrap.querySelector<HTMLElement>(".edit-overlay");
+      if (!overlay) {
+        overlay = this.overlay(p.id);
+        wrap.append(overlay);
+      }
+      overlay.setAttribute("aria-label", `${p.kind} ${p.label ? `"${p.label}"` : p.id}: row ${p.row}, column ${p.col}, ${p.span} wide, ${p.height} high`);
+      overlay.setAttribute("aria-pressed", String(p.id === this.selected));
+      // The part's own controls are out of reach while editing; Tab moves between parts.
+      for (const child of wrap.children) if (child !== overlay) (child as HTMLElement).inert = true;
       wrap.classList.toggle("selected", p.id === this.selected);
     }
     if (this.selected && !(v.parts ?? []).some((p) => p.id === this.selected)) this.selected = null;
@@ -183,7 +195,11 @@ export class Editor {
 
   private select(id: string | null): void {
     this.selected = id;
-    for (const p of this.r.view?.parts ?? []) this.r.element(p.id)?.classList.toggle("selected", p.id === id);
+    for (const p of this.r.view?.parts ?? []) {
+      const wrap = this.r.element(p.id);
+      wrap?.classList.toggle("selected", p.id === id);
+      wrap?.querySelector(".edit-overlay")?.setAttribute("aria-pressed", String(p.id === id));
+    }
     if (this.r.view) this.renderInspector(this.r.view);
   }
 
@@ -194,7 +210,11 @@ export class Editor {
   /** overlay covers a part in edit mode: drag to move, drag the corner to resize. */
   private overlay(id: string): HTMLElement {
     const handle = el("div", { class: "resize-handle", title: "Drag to resize" });
-    const overlay = el("div", { class: "edit-overlay", tabindex: "-1" }, handle);
+    // Focusable, so parts can be chosen with Tab, then moved and resized with the arrow keys.
+    const overlay = el("div", { class: "edit-overlay", tabindex: "0", role: "button" }, handle);
+    overlay.addEventListener("focus", () => {
+      if (this.selected !== id) this.select(id);
+    });
     const drag = (e: PointerEvent, resize: boolean) => {
       const p = this.part(id);
       const v = this.r.view;

@@ -20,7 +20,8 @@ export function toast(message: string, kind: "info" | "error" = "info"): void {
     toastHost = el("div", { class: "toasts", role: "status", "aria-live": "polite" });
     document.body.append(toastHost);
   }
-  const t = el("div", { class: `toast toast-${kind}` }, message);
+  // Errors interrupt; other messages wait their turn.
+  const t = el("div", kind === "error" ? { class: "toast toast-error", role: "alert" } : { class: "toast toast-info" }, message);
   const remove = () => t.remove();
   t.addEventListener("click", remove);
   toastHost.append(t);
