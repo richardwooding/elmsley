@@ -23,6 +23,7 @@ func checkCmd(ctx context.Context, args []string, stdout, stderr io.Writer) int 
 	fset.SetOutput(stderr)
 	live := fset.Bool("live", false, "also compare stacks with their live databases (connects using the workspace)")
 	wsPath := fset.String("workspace", "elmsley.yaml", "workspace file, for --live")
+	env := fset.String("env", os.Getenv("ELMSLEY_ENV"), "workspace environment, for --live (default $ELMSLEY_ENV)")
 	fset.Usage = func() {
 		fmt.Fprintln(stderr, "Usage: elmsley check [flags] path ...")
 		fmt.Fprintln(stderr, "Each path is a stack directory or a single .pat file.")
@@ -48,7 +49,7 @@ func checkCmd(ctx context.Context, args []string, stdout, stderr io.Writer) int 
 			continue
 		}
 		if info.IsDir() {
-			failed = checkStack(ctx, path, *live, *wsPath, stdout, stderr) || failed
+			failed = checkStack(ctx, path, *live, *wsPath, *env, stdout, stderr) || failed
 		} else {
 			failed = checkScript(path, stdout, stderr) || failed
 		}
@@ -61,7 +62,7 @@ func checkCmd(ctx context.Context, args []string, stdout, stderr io.Writer) int 
 
 // checkStack checks a stack directory and reports whether it has errors.
 // With live, it also compares the stack with its databases.
-func checkStack(ctx context.Context, dir string, live bool, wsPath string, stdout, stderr io.Writer) bool {
+func checkStack(ctx context.Context, dir string, live bool, wsPath, env string, stdout, stderr io.Writer) bool {
 	s, err := stack.Load(dir)
 	if err != nil {
 		var errs stack.Errors
@@ -82,7 +83,7 @@ func checkStack(ctx context.Context, dir string, live bool, wsPath string, stdou
 	if !live {
 		return failed
 	}
-	ws, err := workspace.Load(wsPath, nil)
+	ws, err := workspace.Load(wsPath, env, nil)
 	if err != nil {
 		fmt.Fprintf(stderr, "elmsley check: %v\n", err)
 		return true

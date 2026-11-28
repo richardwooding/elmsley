@@ -103,6 +103,9 @@ func TestServeErrors(t *testing.T) {
 		{"bad data mode", []string{"serve", "--data", "cloud", "../../examples/refunds"}, exitUsage, "--data must be seed, live or auto"},
 		{"live without workspace", []string{"serve", "--data", "live", "--workspace", filepath.Join(bad, "none.yaml"), "../../examples/refunds"}, exitError, "no such file"},
 		{"live with missing source", []string{"serve", "--data", "live", "--workspace", emptyWS, "../../examples/refunds"}, exitError, `source "billing-db": not defined in the workspace`},
+		{"unknown environment", []string{"serve", "--env", "staging", "--workspace", emptyWS, "../../examples/refunds"}, exitError, `no environment "staging" (it defines none)`},
+		{"environment without workspace", []string{"serve", "--env", "staging", "--workspace", filepath.Join(bad, "none.yaml"), "../../examples/refunds"}, exitError, "no such file"},
+		{"check with unknown environment", []string{"check", "--live", "--env", "qa", "--workspace", emptyWS, "../../examples/refunds"}, exitError, `no environment "qa"`},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

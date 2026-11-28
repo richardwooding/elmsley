@@ -12,6 +12,13 @@ sources:
     url: ${PAYMENTS_URL}
     headers:
       Authorization: Bearer ${PAYMENTS_TOKEN}
+# Optional: other environments, chosen with --env staging (or ELMSLEY_ENV).
+# Each replaces the sources above by name; only its own ${...} must be set.
+# environments:
+#   staging:
+#     sources:
+#       billing-db:
+#         url: ${STAGING_BILLING_DB_URL}
 # Optional: the AI features. Without this section the Anthropic SDK's usual
 # credential lookup (ANTHROPIC_API_KEY, ...) is used.
 ai:

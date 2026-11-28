@@ -73,7 +73,9 @@ of a given type. `--ai=false` turns this off.
 
 **Connect real data.** A stack names its data sources; an `elmsley.yaml`
 workspace says how to reach them, with secrets read from the environment. When
-the file exists, `elmsley serve` uses it (`--data live|seed` to choose). Postgres
+the file exists, `elmsley serve` uses it (`--data live|seed` to choose), and
+its `environments:` section lets one stack run against staging or production
+sources with `--env staging` (or `ELMSLEY_ENV`). Postgres
 sources store records and run `sql`; REST sources run `request` and can back a
 background. `elmsley check --live` compares each background with its table, and
 `serve` refuses to start on a mismatch. To run the example live, see

@@ -13,10 +13,18 @@
 //	ai:                                      # optional; for the AI features
 //	  model: claude-opus-5-5                 # default
 //	  api_key: ${ANTHROPIC_API_KEY}          # default: the Anthropic SDK's usual lookup
+//	environments:                            # optional; chosen with --env or ELMSLEY_ENV
+//	  staging:
+//	    sources:                             # replace the sources above, by name
+//	      billing-db:
+//	        url: ${STAGING_BILLING_DB_URL}
+//	    ai: { … }                            # replaces the ai section
 //
 // ${NAME} is replaced by the environment variable NAME in url, header and
 // api_key values; a variable that is not set is an error, so a missing secret is
-// caught at startup rather than sent as an empty string.
+// caught at startup rather than sent as an empty string. Only the chosen
+// environment's values are expanded, so another environment's secrets need
+// not be set.
 package workspace
 
 import (
@@ -35,6 +43,7 @@ import (
 // Workspace is a loaded elmsley.yaml.
 type Workspace struct {
 	Path    string
+	Env     string // the environment chosen, or "" for the top-level settings
 	Sources map[string]*Source
 	AI      *AI // nil if the file has no ai section
 }
@@ -53,15 +62,22 @@ type Source struct {
 }
 
 type file struct {
+	Sources      map[string]*Source      `yaml:"sources"`
+	AI           *AI                     `yaml:"ai"`
+	Environments map[string]*environment `yaml:"environments"`
+}
+
+// environment overrides the top-level sources (by name) and ai section.
+type environment struct {
 	Sources map[string]*Source `yaml:"sources"`
 	AI      *AI                `yaml:"ai"`
 }
 
 var envRef = regexp.MustCompile(`\$\{([A-Za-z_][A-Za-z0-9_]*)\}`)
 
-// Load reads a workspace file, expanding ${NAME} from lookup (os.LookupEnv
-// if nil).
-func Load(path string, lookup func(string) (string, bool)) (*Workspace, error) {
+// Load reads a workspace file for environment env ("" for the top-level
+// settings alone), expanding ${NAME} from lookup (os.LookupEnv if nil).
+func Load(path, env string, lookup func(string) (string, bool)) (*Workspace, error) {
 	if lookup == nil {
 		lookup = os.LookupEnv
 	}
@@ -76,7 +92,35 @@ func Load(path string, lookup func(string) (string, bool)) (*Workspace, error) {
 		return nil, fmt.Errorf("%s: %s", path, strings.TrimPrefix(err.Error(), "yaml: "))
 	}
 
-	ws := &Workspace{Path: path, Sources: map[string]*Source{}}
+	if env != "" {
+		e, ok := f.Environments[env]
+		if !ok {
+			names := make([]string, 0, len(f.Environments))
+			for n := range f.Environments {
+				names = append(names, n)
+			}
+			sort.Strings(names)
+			defined := "it defines none"
+			if len(names) > 0 {
+				defined = "it defines " + strings.Join(names, ", ")
+			}
+			return nil, fmt.Errorf("%s: no environment %q (%s)", path, env, defined)
+		}
+		if e != nil {
+			merged := map[string]*Source{}
+			for name, src := range f.Sources {
+				merged[name] = src
+			}
+			for name, src := range e.Sources {
+				merged[name] = src
+			}
+			f.Sources = merged
+			if e.AI != nil {
+				f.AI = e.AI
+			}
+		}
+	}
+	ws := &Workspace{Path: path, Env: env, Sources: map[string]*Source{}}
 	var problems []string
 	names := make([]string, 0, len(f.Sources))
 	for name := range f.Sources {

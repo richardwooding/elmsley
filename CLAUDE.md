@@ -33,7 +33,7 @@ go run ./cmd/elmsley check examples/refunds                    # static checks f
 go run ./cmd/elmsley serve --role manager examples/refunds     # http://localhost:8080, ?edit opens edit mode
 ```
 
-`serve` uses live sources if `elmsley.yaml` exists (otherwise in-memory `seed/` data), saves edits straight into the stack directory, and enables AI unless `--ai=false`. Flags: `--data seed|live|auto`, `--workspace`, `--edit`.
+`serve` uses live sources if `elmsley.yaml` exists (otherwise in-memory `seed/` data), saves edits straight into the stack directory, and enables AI unless `--ai=false`. Flags: `--data seed|live|auto`, `--workspace`, `--env` (an `environments:` entry in `elmsley.yaml` that replaces sources by name; default `$ELMSLEY_ENV`), `--edit`.
 
 ## Architecture
 

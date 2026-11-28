@@ -35,6 +35,7 @@ func serveCmd(ctx context.Context, args []string, stdout, stderr io.Writer) int 
 	role := fset.String("role", "admin", "role of `the user` (until sign-in exists)")
 	dataMode := fset.String("data", "auto", "where records come from: seed (the stack's seed/ files, in memory), live (the workspace's sources), or auto (live if the workspace file exists)")
 	wsPath := fset.String("workspace", "elmsley.yaml", "workspace file with the data sources' connection details")
+	env := fset.String("env", os.Getenv("ELMSLEY_ENV"), "workspace environment to use, e.g. staging (default $ELMSLEY_ENV, else the top-level sources)")
 	editable := fset.Bool("edit", true, "let browsers edit the stack (one at a time); edits are saved to stack-dir")
 	useAI := fset.Bool("ai", true, "offer the AI features (authoring, script help, ask ai); they call the Claude API")
 	fset.Usage = func() {
@@ -77,8 +78,8 @@ func serveCmd(ctx context.Context, args []string, stdout, stderr io.Writer) int 
 
 	// The workspace, if there is one, configures data sources and AI.
 	var ws *workspace.Workspace
-	if _, err := os.Stat(*wsPath); err == nil || *dataMode == "live" {
-		if ws, err = workspace.Load(*wsPath, nil); err != nil {
+	if _, err := os.Stat(*wsPath); err == nil || *dataMode == "live" || *env != "" {
+		if ws, err = workspace.Load(*wsPath, *env, nil); err != nil {
 			fmt.Fprintf(stderr, "elmsley serve: %v\n", err)
 			return exitError
 		}
@@ -114,7 +115,11 @@ func serveCmd(ctx context.Context, args []string, stdout, stderr io.Writer) int 
 			fmt.Fprintln(stderr, "elmsley serve: the stack does not match its database; fix the errors above first")
 			return exitError
 		}
-		store, sources, dataNote = conns, conns, "live data from "+*wsPath
+		dataNote = "live data from " + *wsPath
+		if ws.Env != "" {
+			dataNote += ", environment " + ws.Env
+		}
+		store, sources = conns, conns
 	default:
 		fmt.Fprintf(stderr, "elmsley serve: --data must be seed, live or auto\n")
 		return exitUsage

@@ -129,7 +129,7 @@ func TestLiveRefund(t *testing.T) {
 
 	wsFile := t.TempDir() + "/elmsley.yaml"
 	os.WriteFile(wsFile, []byte("sources:\n  billing-db:\n    url: ${TEST_DB}\n  payments:\n    url: ${TEST_PAY}/v1\n    headers:\n      Authorization: Bearer ${TEST_TOKEN}\n"), 0o600)
-	ws, err := workspace.Load(wsFile, func(k string) (string, bool) {
+	ws, err := workspace.Load(wsFile, "", func(k string) (string, bool) {
 		v, ok := map[string]string{"TEST_DB": url, "TEST_PAY": payments.URL, "TEST_TOKEN": "tok"}[k]
 		return v, ok
 	})
