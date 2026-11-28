@@ -2,6 +2,8 @@ package runtime
 
 import (
 	"context"
+	"maps"
+	"slices"
 
 	"github.com/richardwooding/elmsley/internal/patter/interp"
 	"github.com/richardwooding/elmsley/internal/stack"
@@ -25,12 +27,34 @@ type View struct {
 	Nav        []NavItem  `json:"nav"` // places the user can go to directly
 	// Fields of the current background, which field parts can bind to.
 	Fields []FieldInfo `json:"fields"`
+	// For editing: the current background's settings and the stack's sources.
+	BackgroundInfo *BackgroundInfo `json:"backgroundInfo,omitempty"`
+	Sources        []SourceInfo    `json:"sources"`
 }
 
-// FieldInfo names a background field.
+// FieldInfo describes a background field.
 type FieldInfo struct {
+	Name      string   `json:"name"`
+	Type      string   `json:"type"`
+	Label     string   `json:"label,omitempty"`
+	Enum      []string `json:"enum,omitempty"`
+	Required  bool     `json:"required,omitempty"`
+	Multiline bool     `json:"multiline,omitempty"`
+}
+
+// BackgroundInfo is a background's name and binding.
+type BackgroundInfo struct {
+	Name   string `json:"name"`
+	Source string `json:"source,omitempty"`
+	Table  string `json:"table,omitempty"`
+	Path   string `json:"path,omitempty"`
+	Key    string `json:"key,omitempty"`
+}
+
+// SourceInfo is one of the stack's data sources.
+type SourceInfo struct {
 	Name string `json:"name"`
-	Type string `json:"type"`
+	Kind string `json:"kind"`
 }
 
 // NavItem is a card, or a bound background (whose records are cards).
@@ -88,8 +112,13 @@ func (s *Session) View(ctx context.Context) (*View, error) {
 	v.Fields = []FieldInfo{}
 	if s.bg != nil {
 		for _, f := range s.bg.Fields {
-			v.Fields = append(v.Fields, FieldInfo{Name: f.Name, Type: f.Type})
+			v.Fields = append(v.Fields, FieldInfo{Name: f.Name, Type: f.Type, Label: f.Label, Enum: f.Enum, Required: f.Required, Multiline: f.Multiline})
 		}
+		v.BackgroundInfo = &BackgroundInfo{Name: s.bg.Name, Source: s.bg.Source, Table: s.bg.Table, Path: s.bg.Path, Key: s.bg.Key}
+	}
+	v.Sources = []SourceInfo{}
+	for _, name := range slices.Sorted(maps.Keys(s.v.stack.Sources)) {
+		v.Sources = append(v.Sources, SourceInfo{Name: name, Kind: s.v.stack.Sources[name].Kind})
 	}
 	if s.card != nil {
 		v.Kind, v.Title, v.Card = "card", s.card.Name, s.card.ID

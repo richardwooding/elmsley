@@ -4,13 +4,14 @@
 // files and sends everyone a fresh view.
 
 import { type Mark, renderCode } from "./highlight";
-import type { AIResult, ClientMsg, Diagnostic, EditOp, EditorState, Outcome, PartChanges, PartView, Proposal, Usage, View } from "./protocol";
+import type { AIResult, ClientMsg, FieldInfo, Diagnostic, EditOp, EditorState, Outcome, PartChanges, PartView, Proposal, Usage, View } from "./protocol";
 import type { Renderer } from "./render";
 import { dialog, el, toast } from "./ui";
 
 type Send = (m: ClientMsg) => void;
 
 const PART_KINDS = ["field", "button", "table", "text", "image", "chart", "embed"];
+const FIELD_TYPES: FieldInfo["type"][] = ["text", "number", "boolean", "date"];
 
 export class Editor {
   private state: EditorState = { available: false, ai: false, editing: false };
@@ -20,6 +21,8 @@ export class Editor {
   private openScript: ScriptEditor | null = null;
   private inspectorKey = ""; // what the inspector last showed, to skip needless rebuilds
   private inspectorFor = ""; // which part or card it is about
+  private openField = ""; // "background.field" open in the inspector, kept across rebuilds
+  private afterOwnEdit = false; // set from this tab's edit until the next view is drawn
   private undoLabel = ""; // what undo would undo; "" for nothing
   private redoLabel = "";
 
@@ -66,6 +69,7 @@ export class Editor {
     this.redoLabel = o.redo ?? "";
     this.renderToolbar();
     this.inspectorKey = ""; // rebuild
+    this.afterOwnEdit = true;
     this.openScript?.showDiagnostics(this.diagnostics);
     if (this.r.view) this.renderInspector(this.r.view);
   }
@@ -199,6 +203,7 @@ export class Editor {
     }
     if (this.selected && !(v.parts ?? []).some((p) => p.id === this.selected)) this.selected = null;
     this.renderInspector(v);
+    this.afterOwnEdit = false;
   }
 
   private part(id: string): PartView | undefined {
@@ -343,14 +348,20 @@ export class Editor {
     const side = this.r.side;
     const p = this.selected ? this.part(this.selected) : undefined;
     const about = p ? `part:${p.id}` : `card:${v.card ?? v.background}`;
-    const key = JSON.stringify([p ?? null, v.card, v.background, v.title, this.diagnostics]);
+    const key = JSON.stringify([p ?? null, v.card, v.background, v.title, v.fields, v.backgroundInfo, v.sources, this.diagnostics]);
     if (key === this.inspectorKey) return;
-    // Rebuilding would take focus from a control in use; once focus leaves,
-    // the next view rebuilds it.
-    if (about === this.inspectorFor && side.contains(document.activeElement)) return;
+    // Rebuilding would take focus from a control in use, so other people's
+    // changes wait until focus leaves. After this tab's own edit the panel
+    // must not go stale (a renamed field would be edited by its old name),
+    // so it is rebuilt and focus put back on the control in the same place.
+    const active = side.contains(document.activeElement) ? (document.activeElement as HTMLElement) : null;
+    if (about === this.inspectorFor && active && !this.afterOwnEdit) return;
+    const controls = () => [...side.querySelectorAll<HTMLElement>("input, select, textarea, button, summary")];
+    const at = active ? controls().indexOf(active) : -1;
     this.inspectorKey = key;
     this.inspectorFor = about;
     side.replaceChildren(...(p ? this.partPanel(p, v) : this.cardPanel(v)), ...this.diagnosticsPanel());
+    if (at >= 0) controls()[at]?.focus({ preventScroll: true });
   }
 
   private partPanel(p: PartView, v: View): HTMLElement[] {
@@ -536,6 +547,7 @@ export class Editor {
       }),
     );
     out.push(el("h3", { class: "insp-sub" }, "Add a part"), palette);
+    out.push(...this.backgroundPanel(v), ...this.sourcesPanel(v));
 
     const scripts: HTMLElement[] = [];
     const scriptButton = (label: string, op: EditOp, title: string) => {
@@ -562,6 +574,154 @@ export class Editor {
       actions.append(del);
     }
     out.push(actions);
+    return out;
+  }
+
+  /** backgroundPanel edits the current background: its name, binding and fields. */
+  private backgroundPanel(v: View): HTMLElement[] {
+    const info = v.backgroundInfo;
+    if (!v.background || !info) return [];
+    const background = v.background;
+    const fields = v.fields ?? [];
+    const sources = v.sources ?? [];
+    const text = (value: string, onChange: (s: string) => void, attrs: Record<string, string> = {}) => {
+      const i = el("input", { class: "input", type: "text", ...attrs });
+      i.value = value;
+      i.addEventListener("change", () => onChange(i.value.trim()));
+      return i;
+    };
+    const select = (value: string, options: [string, string][]) => {
+      const s = el("select", { class: "input" }, ...options.map(([v, label]) => el("option", { value: v }, label)));
+      s.value = value;
+      return s;
+    };
+    const row = (label: string, control: HTMLElement) => el("label", { class: "insp-row" }, el("span", {}, label), control);
+    const out: HTMLElement[] = [el("h3", { class: "insp-sub" }, "Background")];
+    out.push(row("Name", text(info.name, (name) => this.edit({ op: "updateBackground", background, backgroundSet: { name } }))));
+
+    // The binding changes as a whole: source, table or path, and key are checked together.
+    const source = select(info.source ?? "", [["", "None (a template for cards)"], ...sources.map((s): [string, string] => [s.name, `${s.name} (${s.kind})`])]);
+    const where = text(info.table || info.path || "", () => {}, { placeholder: "table, or /path for rest" });
+    const key = select(info.key ?? "", [["", "—"], ...fields.map((f): [string, string] => [f.name, f.name])]);
+    const kindOf = () => sources.find((s) => s.name === source.value)?.kind;
+    const whereRow = row(kindOf() === "rest" ? "Path" : "Table", where);
+    const keyRow = row("Key field", key);
+    const sync = () => {
+      whereRow.hidden = keyRow.hidden = source.value === "";
+      whereRow.querySelector("span")!.textContent = kindOf() === "rest" ? "Path" : "Table";
+    };
+    source.addEventListener("change", sync);
+    sync();
+    const bind = el("button", { type: "button", class: "btn" }, "Save binding");
+    bind.addEventListener("click", () => {
+      const rest = kindOf() === "rest";
+      const bound = source.value !== "";
+      this.edit({
+        op: "updateBackground",
+        background,
+        backgroundSet: {
+          source: source.value,
+          table: bound && !rest ? where.value.trim() : "",
+          path: bound && rest ? where.value.trim() : "",
+          key: bound ? key.value : "",
+        },
+      });
+    });
+    out.push(row("Data source", source), whereRow, keyRow, el("div", { class: "insp-actions insp-actions-tight" }, bind));
+
+    // Fields, each opening to its settings.
+    out.push(el("h3", { class: "insp-sub" }, `Fields (${fields.length})`));
+    if (info.source && sources.find((s) => s.name === info.source)?.kind === "postgres") {
+      out.push(el("p", { class: "insp-note" }, "Changing fields changes the stack, not the database; elmsley check --live compares them."));
+    }
+    for (const f of fields) {
+      const update = (fieldSet: EditOp["fieldSet"]) => this.edit({ op: "updateField", background, field: f.name, fieldSet });
+      const type = select(f.type, FIELD_TYPES.map((t): [string, string] => [t, t]));
+      type.addEventListener("change", () => update({ type: type.value as FieldInfo["type"] }));
+      const body: HTMLElement[] = [
+        row(
+          "Name",
+          text(f.name, (name) => {
+            if (!name || name === f.name) return;
+            if (this.openField === `${background}.${f.name}`) this.openField = `${background}.${name}`;
+            update({ name });
+          }),
+        ),
+        row("Label", text(f.label ?? "", (label) => update({ label }), { placeholder: f.name })),
+        row("Type", type),
+      ];
+      if (f.type === "text") {
+        body.push(
+          row(
+            "Choices",
+            text((f.enum ?? []).join(", "), (s) => update({ enum: s.split(",").map((c) => c.trim()).filter(Boolean) }), { placeholder: "any text; or a, b, c" }),
+          ),
+        );
+      }
+      const checks = el("div", { class: "insp-checks" });
+      const check = (label: string, on: boolean, set: (b: boolean) => void) => {
+        const c = el("input", { type: "checkbox", class: "checkbox" });
+        c.checked = on;
+        c.addEventListener("change", () => set(c.checked));
+        checks.append(el("label", { class: "insp-check" }, c, label));
+      };
+      check("Required", !!f.required, (required) => update({ required }));
+      if (f.type === "text") check("Multiline", !!f.multiline, (multiline) => update({ multiline }));
+      body.push(checks);
+      if (f.name !== info.key) {
+        const del = el("button", { type: "button", class: "btn btn-danger" }, "Delete field");
+        del.addEventListener("click", () => {
+          if (window.confirm(`Delete the field "${f.name}"? Its sample values go too.`)) this.edit({ op: "deleteField", background, field: f.name });
+        });
+        body.push(el("div", { class: "insp-actions insp-actions-tight" }, del));
+      }
+      const open = this.openField === `${background}.${f.name}`;
+      const item = el(
+        "details",
+        open ? { class: "field-item", open: "" } : { class: "field-item" },
+        el("summary", {}, el("span", { class: "field-name" }, f.name), el("span", { class: "field-type" }, f.name === info.key ? `${f.type} · key` : f.type)),
+        ...body,
+      );
+      item.addEventListener("toggle", () => {
+        if (item.open) this.openField = `${background}.${f.name}`;
+        else if (this.openField === `${background}.${f.name}`) this.openField = "";
+      });
+      out.push(item);
+    }
+    const addField = el("button", { type: "button", class: "btn" }, "Add field");
+    addField.addEventListener("click", async () => {
+      const r = await dialog("ask", "Name of the new field (letters, digits and _)");
+      const name = r.value?.trim();
+      if (r.ok && name) {
+        this.openField = `${background}.${name}`;
+        this.edit({ op: "addField", background, fieldSet: { name, type: "text" } });
+      }
+    });
+    out.push(el("div", { class: "insp-actions insp-actions-tight" }, addField));
+    return out;
+  }
+
+  /** sourcesPanel lists the stack's data sources and adds or removes them. */
+  private sourcesPanel(v: View): HTMLElement[] {
+    const out: HTMLElement[] = [el("h3", { class: "insp-sub" }, "Data sources")];
+    const sources = v.sources ?? [];
+    if (sources.length === 0) out.push(el("p", { class: "insp-note" }, "None yet. Connection details go in elmsley.yaml."));
+    const list = el("ul", { class: "source-list" });
+    for (const s of sources) {
+      const del = el("button", { type: "button", class: "btn btn-link", "aria-label": `Remove source ${s.name}` }, "Remove");
+      del.addEventListener("click", () => {
+        if (window.confirm(`Remove the source "${s.name}"?`)) this.edit({ op: "setSource", name: s.name });
+      });
+      list.append(el("li", {}, el("span", { class: "field-name" }, s.name), el("span", { class: "field-type" }, s.kind), del));
+    }
+    if (sources.length > 0) out.push(list);
+    const name = el("input", { class: "input", type: "text", placeholder: "billing-db", "aria-label": "New source name" });
+    const kind = el("select", { class: "input", "aria-label": "New source kind" }, el("option", { value: "postgres" }, "postgres"), el("option", { value: "rest" }, "rest"));
+    const add = el("button", { type: "button", class: "btn" }, "Add");
+    add.addEventListener("click", () => {
+      if (name.value.trim()) this.edit({ op: "setSource", name: name.value.trim(), kind: kind.value });
+    });
+    out.push(el("div", { class: "source-add" }, name, kind, add));
     return out;
   }
 

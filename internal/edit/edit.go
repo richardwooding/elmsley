@@ -26,14 +26,23 @@ import (
 //	addCard     name, card (optional ID), background (optional, unbound)
 //	renameCard  card, name
 //	deleteCard  card
+//	addField          background, fieldSet (name and type required)
+//	updateField       background, field, fieldSet (a new name renames it)
+//	deleteField       background, field
+//	updateBackground  background, backgroundSet
+//	setSource         name, kind (postgres | rest; "" removes the source)
 type Op struct {
-	Op         string       `json:"op"`
-	Card       string       `json:"card,omitempty"`
-	Background string       `json:"background,omitempty"`
-	Part       string       `json:"part,omitempty"`
-	Set        *PartChanges `json:"set,omitempty"`
-	Script     *string      `json:"script,omitempty"`
-	Name       string       `json:"name,omitempty"`
+	Op            string             `json:"op"`
+	Card          string             `json:"card,omitempty"`
+	Background    string             `json:"background,omitempty"`
+	Part          string             `json:"part,omitempty"`
+	Set           *PartChanges       `json:"set,omitempty"`
+	Script        *string            `json:"script,omitempty"`
+	Name          string             `json:"name,omitempty"`
+	Field         string             `json:"field,omitempty"`
+	FieldSet      *FieldChanges      `json:"fieldSet,omitempty"`
+	BackgroundSet *BackgroundChanges `json:"backgroundSet,omitempty"`
+	Kind          string             `json:"kind,omitempty"`
 }
 
 // PartChanges are the part settings an edit changes; nil fields stay as
@@ -75,6 +84,9 @@ func Apply(s *stack.Stack, op Op) (Result, error) {
 }
 
 func apply(s *stack.Stack, op Op) (Result, error) {
+	if res, ok, err := applySchema(s, op); ok {
+		return res, err
+	}
 	switch op.Op {
 	case "addPart":
 		parts, err := owner(s, op)

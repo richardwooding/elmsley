@@ -424,3 +424,124 @@ func fmtParts(v *runtime.View) string {
 	}
 	return strings.Join(out, " ")
 }
+
+func TestSchemaEdits(t *testing.T) {
+	// Like the editor, apply each op to a fresh copy and save it only if it
+	// is accepted.
+	dir := copyExample(t)
+	s := load(t, dir)
+	bg := func(id string) *stack.Background { return s.Background(id) }
+	run := func(op Op, wantErr string) {
+		t.Helper()
+		fresh := load(t, dir)
+		_, err := Apply(fresh, op)
+		switch {
+		case wantErr == "" && err != nil:
+			t.Fatalf("%s: %v", Describe(op), err)
+		case wantErr != "" && (err == nil || !strings.Contains(err.Error(), wantErr)):
+			t.Fatalf("%s: got %v, want error containing %q", Describe(op), err, wantErr)
+		case err == nil:
+			if err := stack.Save(fresh, dir); err != nil {
+				t.Fatal(err)
+			}
+		}
+		s = load(t, dir)
+	}
+	text, number := stack.Text, stack.Number
+
+	// Adding a field.
+	run(Op{Op: "addField", Background: "refund-request", FieldSet: &FieldChanges{Name: str("note"), Type: &text, Label: str("Note")}}, "")
+	if f := bg("refund-request").Field("note"); f == nil || f.Label != "Note" {
+		t.Errorf("note = %+v", f)
+	}
+	run(Op{Op: "addField", Background: "refund-request", FieldSet: &FieldChanges{Name: str("note"), Type: &text}}, `already has a field "note"`)
+	run(Op{Op: "addField", Background: "refund-request", FieldSet: &FieldChanges{Name: str("bad name"), Type: &text}}, "names must be identifiers")
+	run(Op{Op: "addField", Background: "refund-request", FieldSet: &FieldChanges{Name: str("x")}}, "needs fieldSet.name and fieldSet.type")
+
+	// Renaming carries over to the bound part and the seed records.
+	run(Op{Op: "updateField", Background: "refund-request", Field: "reason", FieldSet: &FieldChanges{Name: str("why")}}, "")
+	if p := findPart(bg("refund-request").Parts, "reason"); p.Bind != "why" {
+		t.Errorf("part bind = %q", p.Bind)
+	}
+	if rec := bg("refund-request").Seed[0]; rec["why"] != "Arrived damaged." || rec["reason"] != nil {
+		t.Errorf("seed after rename = %v", rec)
+	}
+
+	// Changing type converts sample values, dropping those that cannot be.
+	run(Op{Op: "updateField", Background: "refund-request", Field: "amount", FieldSet: &FieldChanges{Type: &text}}, "")
+	if v := bg("refund-request").Seed[0]["amount"]; v != "120" {
+		t.Errorf("amount as text = %#v", v)
+	}
+	run(Op{Op: "updateField", Background: "refund-request", Field: "amount", FieldSet: &FieldChanges{Type: &number}}, "")
+	if v := bg("refund-request").Seed[0]["amount"]; v != 120 {
+		t.Errorf("amount as number = %#v", v)
+	}
+	run(Op{Op: "updateField", Background: "refund-request", Field: "why", FieldSet: &FieldChanges{Type: &number}}, "")
+	if _, ok := bg("refund-request").Seed[0]["why"]; ok {
+		t.Error("text that is not a number should be dropped")
+	}
+	run(Op{Op: "updateField", Background: "refund-request", Field: "status", FieldSet: &FieldChanges{Enum: &[]string{"pending", "approved", "rejected", "held"}, Required: flag(true)}}, "")
+	if f := bg("refund-request").Field("status"); len(f.Enum) != 4 || !f.Required {
+		t.Errorf("status = %+v", f)
+	}
+	run(Op{Op: "updateField", Background: "refund-request", Field: "nope", FieldSet: &FieldChanges{}}, `has no field "nope"`)
+	run(Op{Op: "updateField", Background: "refund-request", Field: "why", FieldSet: &FieldChanges{Name: str("status")}}, `already has a field "status"`)
+
+	// Deleting: not the key, nor a field a part shows.
+	run(Op{Op: "deleteField", Background: "refund-request", Field: "id"}, "is the key")
+	run(Op{Op: "deleteField", Background: "refund-request", Field: "why"}, "why")
+	run(Op{Op: "deleteField", Background: "refund-request", Field: "note"}, "")
+	if bg("refund-request").Field("note") != nil {
+		t.Error("note should be gone")
+	}
+
+	// An unbound background's cards follow a rename.
+	run(Op{Op: "updateField", Background: "summary", Field: "title", FieldSet: &FieldChanges{Name: str("heading")}}, "")
+	if c := s.Card("dashboard"); c.Values["heading"] != "Refunds awaiting review" || c.Values["title"] != nil {
+		t.Errorf("card values = %v", c.Values)
+	}
+
+	// Background settings and sources.
+	run(Op{Op: "updateBackground", Background: "summary", BackgroundSet: &BackgroundChanges{Name: str("Overview")}}, "")
+	if bg("summary").Name != "Overview" {
+		t.Errorf("name = %q", bg("summary").Name)
+	}
+	run(Op{Op: "updateBackground", Background: "summary", BackgroundSet: &BackgroundChanges{Name: str(" ")}}, "needs a name")
+	run(Op{Op: "updateBackground", Background: "refund-request", BackgroundSet: &BackgroundChanges{Source: str("")}}, "table needs a source")
+	run(Op{Op: "updateBackground", Background: "refund-request", BackgroundSet: &BackgroundChanges{Table: str("refunds")}}, "")
+	if bg("refund-request").Table != "refunds" {
+		t.Errorf("table = %q", bg("refund-request").Table)
+	}
+	run(Op{Op: "setSource", Name: "crm", Kind: "rest"}, "")
+	run(Op{Op: "updateBackground", Background: "refund-request", BackgroundSet: &BackgroundChanges{Source: str("crm")}}, "table is only for postgres sources")
+	run(Op{Op: "setSource", Name: "billing-db"}, `source "billing-db" is not defined`)
+	run(Op{Op: "setSource", Name: "crm", Kind: "grpc"}, "postgres or rest")
+	run(Op{Op: "setSource", Name: "Bad_Name", Kind: "rest"}, "Bad_Name")
+	run(Op{Op: "setSource", Name: "crm"}, "")
+	if s.Sources["crm"] != nil {
+		t.Error("crm should be removed")
+	}
+	run(Op{Op: "setSource", Name: "crm"}, `no source "crm"`)
+	run(Op{Op: "addField", Background: "nope", FieldSet: &FieldChanges{Name: str("x"), Type: &text}}, `no background "nope"`)
+}
+
+func TestDescribeSchemaOps(t *testing.T) {
+	text := stack.Text
+	tests := []struct {
+		op   Op
+		want string
+	}{
+		{Op{Op: "addField", Background: "b", FieldSet: &FieldChanges{Name: str("note"), Type: &text}}, "Add text field note to background b"},
+		{Op{Op: "updateField", Background: "b", Field: "a", FieldSet: &FieldChanges{Name: str("c"), Label: str("C")}}, `Change field a of background b: rename to c, label to "C"`},
+		{Op{Op: "updateField", Background: "b", Field: "a", FieldSet: &FieldChanges{}}, "Change field a of background b"},
+		{Op{Op: "deleteField", Background: "b", Field: "a"}, "Delete field a from background b"},
+		{Op{Op: "updateBackground", Background: "b", BackgroundSet: &BackgroundChanges{Source: str("db"), Table: str("t")}}, `Change background b: source to "db", table to "t"`},
+		{Op{Op: "setSource", Name: "crm", Kind: "rest"}, "Set source crm to rest"},
+		{Op{Op: "setSource", Name: "crm"}, "Remove source crm"},
+	}
+	for _, tt := range tests {
+		if got := Describe(tt.op); got != tt.want {
+			t.Errorf("got %q, want %q", got, tt.want)
+		}
+	}
+}

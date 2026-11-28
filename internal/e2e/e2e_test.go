@@ -500,6 +500,43 @@ func TestUndo(t *testing.T) {
 	e.waitFor(`document.querySelectorAll(".topbar-actions button")[1].disabled`)
 }
 
+func TestSchemaEditing(t *testing.T) {
+	e := start(t)
+	e.run(chromedp.Navigate(e.url + "/?edit#refund-request"))
+	e.waitText(".topbar-actions button:last-child", "Done")
+	e.waitFor(`[...document.querySelectorAll(".inspector .insp-sub")].some(h => h.textContent === "Fields (10)")`)
+
+	// Add a field (named in a dialog); it opens, ready to set up.
+	e.click("Add field")
+	e.waitFor(`!!document.querySelector("dialog[open] .dialog-input")`)
+	e.run(chromedp.SendKeys(css(`dialog[open] .dialog-input`), "note"))
+	e.click("OK")
+	e.eventually("the new field", func(s *stack.Stack) bool { return s.Background("refund-request").Field("note") != nil })
+	e.waitFor(`document.querySelector(".inspector details.field-item[open] .field-name")?.textContent === "note"`)
+
+	// Give it a label, then rename it.
+	label := `.inspector details.field-item[open] .insp-row:nth-of-type(2) input`
+	e.typeInto(label, "Internal note")
+	e.eventually("the label", func(s *stack.Stack) bool {
+		return s.Background("refund-request").Field("note").Label == "Internal note"
+	})
+	e.typeInto(`.inspector details.field-item[open] .insp-row:nth-of-type(1) input`, "memo")
+	e.eventually("the rename", func(s *stack.Stack) bool { return s.Background("refund-request").Field("memo") != nil })
+
+	// Delete it (after confirming).
+	e.waitFor(`[...document.querySelectorAll(".inspector details.field-item .field-name")].some(n => n.textContent === "memo")`)
+	eval[bool](e, `(() => { const d = [...document.querySelectorAll(".inspector details.field-item")].find(d => d.querySelector(".field-name").textContent === "memo"); d.open = true; return true })()`)
+	e.waitFor(`[...document.querySelectorAll(".inspector details.field-item[open] button")].some(b => b.textContent === "Delete field")`)
+	eval[bool](e, `(() => { [...document.querySelectorAll(".inspector details.field-item[open] button")].find(b => b.textContent === "Delete field").click(); return true })()`)
+	e.eventually("the field deleted", func(s *stack.Stack) bool { return s.Background("refund-request").Field("memo") == nil })
+
+	// Add a data source.
+	e.typeInto(`.inspector .source-add input`, "crm")
+	e.run(chromedp.SetValue(css(`.inspector .source-add select`), "rest"))
+	eval[bool](e, `(() => { [...document.querySelectorAll(".inspector .source-add button")][0].click(); return true })()`)
+	e.eventually("the new source", func(s *stack.Stack) bool { return s.Sources["crm"] != nil && s.Sources["crm"].Kind == "rest" })
+}
+
 func TestScriptEditor(t *testing.T) {
 	e := start(t)
 	e.run(chromedp.Navigate(e.url + "/?edit#dashboard"))

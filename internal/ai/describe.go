@@ -21,6 +21,8 @@ type BackgroundSummary struct {
 	ID        string         `json:"id"`
 	Name      string         `json:"name"`
 	Source    string         `json:"source,omitempty"`
+	Table     string         `json:"table,omitempty"`
+	Path      string         `json:"path,omitempty"`
 	Key       string         `json:"key,omitempty"`
 	Fields    []FieldSummary `json:"fields"`
 	Parts     []PartSummary  `json:"parts"`
@@ -30,9 +32,12 @@ type BackgroundSummary struct {
 
 // FieldSummary describes one field.
 type FieldSummary struct {
-	Name string   `json:"name"`
-	Type string   `json:"type"`
-	Enum []string `json:"enum,omitempty"`
+	Name      string   `json:"name"`
+	Type      string   `json:"type"`
+	Label     string   `json:"label,omitempty"`
+	Enum      []string `json:"enum,omitempty"`
+	Required  bool     `json:"required,omitempty"`
+	Multiline bool     `json:"multiline,omitempty"`
 }
 
 // CardSummary describes one card.
@@ -74,9 +79,9 @@ func Describe(s *stack.Stack) StackSummary {
 		}
 	}
 	for _, b := range s.Backgrounds {
-		bs := BackgroundSummary{ID: b.ID, Name: b.Name, Source: b.Source, Key: b.Key, Fields: []FieldSummary{}, Parts: parts(b.Parts), HasScript: b.Script != nil, Columns: b.Layout.ColumnCount()}
+		bs := BackgroundSummary{ID: b.ID, Name: b.Name, Source: b.Source, Table: b.Table, Path: b.Path, Key: b.Key, Fields: []FieldSummary{}, Parts: parts(b.Parts), HasScript: b.Script != nil, Columns: b.Layout.ColumnCount()}
 		for _, f := range b.Fields {
-			bs.Fields = append(bs.Fields, FieldSummary{Name: f.Name, Type: f.Type, Enum: f.Enum})
+			bs.Fields = append(bs.Fields, FieldSummary{Name: f.Name, Type: f.Type, Label: f.Label, Enum: f.Enum, Required: f.Required, Multiline: f.Multiline})
 		}
 		out.Backgrounds = append(out.Backgrounds, bs)
 	}

@@ -60,8 +60,8 @@ the mounted folder; add `--edit=false` to serve a stack read-only.
 cards. Records of a bound background are cards you page through, edit and save.
 
 **Edit in place.** Click **Edit** (or open `/?edit`) to drag and resize parts,
-change them in the inspector, add parts and cards, and write scripts with the
-checker's findings alongside; undo and redo with ⌘Z / ⇧⌘Z (Ctrl+Z / Ctrl+Y). Changes are saved straight to the stack's files
+change them in the inspector, add parts and cards, edit backgrounds' fields
+and data bindings, and write scripts with the checker's findings alongside; undo and redo with ⌘Z / ⇧⌘Z (Ctrl+Z / Ctrl+Y). Changes are saved straight to the stack's files
 and everyone viewing the stack sees them at once. One person edits at a time;
 `--edit=false` turns editing off.
 

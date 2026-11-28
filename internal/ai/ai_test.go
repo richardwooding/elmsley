@@ -347,6 +347,25 @@ func TestAuthorStrictToolInput(t *testing.T) {
 	}
 }
 
+func TestAuthorSchemaOps(t *testing.T) {
+	dir := copyExample(t)
+	f := &fakeAPI{replies: []reply{
+		message("tool_use",
+			toolUse("t1", "edit", map[string]any{"op": map[string]any{"op": "addField", "background": "refund-request",
+				"fieldSet": map[string]any{"name": "priority", "type": "text", "enum": []string{"low", "high"}}}}),
+			toolUse("t2", "edit", map[string]any{"op": map[string]any{"op": "setSource", "name": "crm", "kind": "rest"}}),
+		),
+		message("end_turn", textBlock("Added a priority field and a crm source.")),
+	}}
+	p, err := f.start(t).Author(ctx, dir, "x", Focus{}, nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := strings.Join(p.Changes, "|"); got != "Add text field priority to background refund-request|Set source crm to rest" {
+		t.Errorf("changes = %s", got)
+	}
+}
+
 func TestAuthorLimits(t *testing.T) {
 	dir := copyExample(t)
 	var replies []reply

@@ -413,6 +413,24 @@ body {
 .insp-checks { display: flex; gap: 16px; margin-bottom: 12px; }
 .insp-check { display: flex; align-items: center; gap: 6px; }
 .insp-actions { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 16px; }
+.insp-actions-tight { margin-top: 0; margin-bottom: 12px; }
+.field-item { border: 1px solid var(--border); border-radius: 6px; margin-bottom: 6px; }
+.field-item > summary {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 10px;
+  cursor: pointer;
+  font-size: 13px;
+}
+.field-item[open] > summary { border-bottom: 1px solid var(--border); margin-bottom: 10px; }
+.field-item > :not(summary) { margin-left: 10px; margin-right: 10px; }
+.field-name { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
+.field-type { color: var(--text-3); }
+.source-list { list-style: none; padding: 0; margin: 0 0 10px; }
+.source-list li { display: flex; align-items: center; gap: 8px; padding: 4px 0; font-size: 13px; }
+.source-list .btn-link { margin-left: auto; }
+.source-add { display: grid; grid-template-columns: 1fr auto auto; gap: 6px; }
 .insp-ok { color: var(--text-3); font-size: 13px; margin-top: 24px; }
 .palette { display: flex; flex-wrap: wrap; gap: 6px; }
 .palette .btn { height: 28px; font-size: 13px; }

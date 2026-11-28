@@ -47,8 +47,9 @@ How to work:
   grid without overlapping existing ones (rows below the last part are free).
 - Write Patter exactly as described in the reference below. After writing scripts, call check and fix
   every error it reports. Warnings deserve a look too.
-- You cannot change background schemas (fields) or data sources. If the request needs that, say so in
-  your summary instead of working around it.
+- Schema changes (fields, bindings, sources) change the stack, not the database or API behind it. If you
+  add or change fields of a background bound to a database, say in your summary that its table needs the
+  matching columns. Prefer adding fields to renaming or deleting them, which can break scripts and data.
 - Finish with a short summary for the person: what you changed and anything they should know. Plain
   sentences, no headings.
 
@@ -62,6 +63,15 @@ The edit tool takes one operation at a time:
   the stack script. script is the whole new source ("" removes it).
 - addCard: name, optional card ID, optional background (an unbound background's ID).
 - renameCard: card, name.  deleteCard: card.
+- addField: background, fieldSet.name and fieldSet.type (text, number, boolean, date), plus fieldSet.label,
+  fieldSet.enum (text: the allowed values), fieldSet.required, fieldSet.multiline (text).
+- updateField: background, field (its name), and the settings in fieldSet to change; fieldSet.name renames it
+  (parts bound to it, the key and sample data follow; scripts do not, so fix them and run check).
+- deleteField: background, field. Not the key, nor a field a part shows.
+- updateBackground: background, backgroundSet with name, source, table (postgres), path (rest), key;
+  "" clears one. Binding needs source, table or path, and key together.
+- setSource: name, kind (postgres or rest); kind "" removes the source. Connection details are not part of
+  the stack: the person adds them to elmsley.yaml.
 
 ` + "# Patter reference\n\n"
 
@@ -310,12 +320,38 @@ var authorTools = []anthropic.BetaToolUnionParam{
 			"additionalProperties": false,
 			"required":             []string{"op"},
 			"properties": map[string]any{
-				"op":         map[string]any{"type": "string", "enum": []string{"addPart", "updatePart", "deletePart", "setScript", "addCard", "renameCard", "deleteCard"}},
+				"op": map[string]any{"type": "string", "enum": []string{"addPart", "updatePart", "deletePart", "setScript", "addCard", "renameCard", "deleteCard",
+					"addField", "updateField", "deleteField", "updateBackground", "setSource"}},
 				"card":       map[string]any{"type": "string"},
 				"background": map[string]any{"type": "string"},
 				"part":       map[string]any{"type": "string"},
 				"name":       map[string]any{"type": "string"},
 				"script":     map[string]any{"type": "string"},
+				"field":      map[string]any{"type": "string"},
+				"kind":       map[string]any{"type": "string", "enum": []string{"", "postgres", "rest"}},
+				"fieldSet": map[string]any{
+					"type":                 "object",
+					"additionalProperties": false,
+					"properties": map[string]any{
+						"name":      map[string]any{"type": "string"},
+						"type":      map[string]any{"type": "string", "enum": []string{"text", "number", "boolean", "date"}},
+						"label":     map[string]any{"type": "string"},
+						"enum":      map[string]any{"type": "array", "items": map[string]any{"type": "string"}},
+						"required":  map[string]any{"type": "boolean"},
+						"multiline": map[string]any{"type": "boolean"},
+					},
+				},
+				"backgroundSet": map[string]any{
+					"type":                 "object",
+					"additionalProperties": false,
+					"properties": map[string]any{
+						"name":   map[string]any{"type": "string"},
+						"source": map[string]any{"type": "string"},
+						"table":  map[string]any{"type": "string"},
+						"path":   map[string]any{"type": "string"},
+						"key":    map[string]any{"type": "string"},
+					},
+				},
 				"set": map[string]any{
 					"type":                 "object",
 					"additionalProperties": false,

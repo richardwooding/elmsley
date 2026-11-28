@@ -77,6 +77,55 @@ func Describe(op Op) string {
 		return fmt.Sprintf("Rename card %s to %q", op.Card, op.Name)
 	case "deleteCard":
 		return "Delete card " + op.Card
+	case "addField":
+		name, typ := "", ""
+		if c := op.FieldSet; c != nil && c.Name != nil && c.Type != nil {
+			name, typ = *c.Name, *c.Type
+		}
+		return fmt.Sprintf("Add %s field %s to background %s", typ, name, op.Background)
+	case "updateField":
+		var what []string
+		if c := op.FieldSet; c != nil {
+			if c.Name != nil && *c.Name != op.Field {
+				what = append(what, "rename to "+*c.Name)
+			}
+			if c.Type != nil {
+				what = append(what, "type to "+*c.Type)
+			}
+			if c.Label != nil {
+				what = append(what, fmt.Sprintf("label to %q", *c.Label))
+			}
+			if c.Enum != nil {
+				what = append(what, "choices")
+			}
+			if c.Required != nil {
+				what = append(what, fmt.Sprintf("required to %v", *c.Required))
+			}
+			if c.Multiline != nil {
+				what = append(what, fmt.Sprintf("multiline to %v", *c.Multiline))
+			}
+		}
+		return strings.TrimSuffix(fmt.Sprintf("Change field %s of background %s: %s", op.Field, op.Background, strings.Join(what, ", ")), ": ")
+	case "deleteField":
+		return fmt.Sprintf("Delete field %s from background %s", op.Field, op.Background)
+	case "updateBackground":
+		var what []string
+		if c := op.BackgroundSet; c != nil {
+			for _, kv := range []struct {
+				name string
+				v    *string
+			}{{"name", c.Name}, {"source", c.Source}, {"table", c.Table}, {"path", c.Path}, {"key", c.Key}} {
+				if kv.v != nil {
+					what = append(what, fmt.Sprintf("%s to %q", kv.name, *kv.v))
+				}
+			}
+		}
+		return strings.TrimSuffix(fmt.Sprintf("Change background %s: %s", op.Background, strings.Join(what, ", ")), ": ")
+	case "setSource":
+		if op.Kind == "" {
+			return "Remove source " + op.Name
+		}
+		return fmt.Sprintf("Set source %s to %s", op.Name, op.Kind)
 	}
 	return "Edit: " + op.Op
 }

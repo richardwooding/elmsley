@@ -51,7 +51,18 @@ export interface View {
   card?: string;
   parts: PartView[] | null;
   nav: NavItem[] | null;
-  fields: { name: string; type: FieldType }[] | null;
+  fields: FieldInfo[] | null;
+  backgroundInfo?: { name: string; source?: string; table?: string; path?: string; key?: string };
+  sources: { name: string; kind: "postgres" | "rest" }[] | null;
+}
+
+export interface FieldInfo {
+  name: string;
+  type: FieldType;
+  label?: string;
+  enum?: string[];
+  required?: boolean;
+  multiline?: boolean;
 }
 
 export interface EditorState {
@@ -127,6 +138,10 @@ export interface EditOp {
   set?: PartChanges;
   script?: string;
   name?: string;
+  field?: string;
+  fieldSet?: { name?: string; type?: FieldType; label?: string; enum?: string[]; required?: boolean; multiline?: boolean };
+  backgroundSet?: { name?: string; source?: string; table?: string; path?: string; key?: string };
+  kind?: string;
 }
 
 export type ServerMsg =
