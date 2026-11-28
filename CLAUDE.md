@@ -17,6 +17,7 @@ go test -race ./internal/server ./internal/edit ./internal/runtime   # packages 
 - **Postgres integration tests** skip unless `ELMSLEY_TEST_POSTGRES` is set. A Podman container `elmsley-test-pg` serves them:
   `ELMSLEY_TEST_POSTGRES=postgres://postgres:elmsley@127.0.0.1:5437/elmsley go test ./internal/data/...`
   (start it with `podman run -d --name elmsley-test-pg -e POSTGRES_PASSWORD=elmsley -e POSTGRES_DB=elmsley -p 127.0.0.1:5437:5432 postgres:17`).
+- **Browser tests** (`internal/e2e`) drive headless Chrome with chromedp v0.23 (generic API: `chromedp.Do`/`Run`, `chromedp.CSS(…)` selectors, `Evaluate[T]`) against an in-process server on a copy of `examples/refunds`; they skip when Chrome is missing. After changing `web/src`, run `go generate ./web` before them, since they use the embedded `web/dist`.
 - **Live Claude API test** is opt-in and costs money: `ELMSLEY_TEST_LIVE_AI=1 ANTHROPIC_API_KEY=… go test ./internal/ai -run TestLive -v`.
 - **`-race` builds of packages importing the Anthropic SDK** (`internal/ai`, `internal/server`) take several minutes to compile; give them a long timeout.
 - **Web client:** after changing `web/src`, run `go generate ./web` (esbuild via its Go API, no Node needed). `web/dist` is committed and embedded, and `TestDistUpToDate` fails if it is stale. Type-check with `cd web && npm install && npm run check` (TypeScript, strict).

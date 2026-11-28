@@ -1,0 +1,439 @@
+// Package e2e drives the web client in headless Chrome against a real
+// server, covering what the Go protocol tests cannot: the browser code in
+// web/src. The tests skip when Chrome is not installed.
+package e2e
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"io"
+	"io/fs"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/chromedp/cdproto/input"
+	"github.com/chromedp/cdproto/page"
+	"github.com/chromedp/chromedp"
+	"github.com/chromedp/chromedp/kb"
+
+	"github.com/richardwooding/elmsley/internal/ai"
+	"github.com/richardwooding/elmsley/internal/edit"
+	"github.com/richardwooding/elmsley/internal/patter/interp"
+	"github.com/richardwooding/elmsley/internal/runtime"
+	"github.com/richardwooding/elmsley/internal/server"
+	"github.com/richardwooding/elmsley/internal/stack"
+	"github.com/richardwooding/elmsley/web"
+)
+
+// env is a running server and a browser pointed at it.
+type env struct {
+	t   *testing.T
+	ctx context.Context
+	url string
+	dir string // the stack's directory, a copy of examples/refunds
+}
+
+// start serves a copy of the refunds example (editable, with an AI client
+// answering from replies) and opens headless Chrome.
+func start(t *testing.T, replies ...string) *env {
+	t.Helper()
+	dir := copyExample(t)
+	s, err := stack.Load(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rt, err := runtime.New(s, runtime.NewMemStore(s))
+	if err != nil {
+		t.Fatal(err)
+	}
+	api := &fakeAPI{replies: replies}
+	apiServer := httptest.NewServer(http.HandlerFunc(api.serve))
+	t.Cleanup(apiServer.Close)
+
+	srv := server.New(rt, server.Options{
+		Assets: web.Assets(),
+		User: func(*http.Request) *interp.Record {
+			return interp.NewRecord().Set("name", interp.Text("Ada")).Set("role", interp.Text("manager"))
+		},
+		Editor: edit.NewEditor(dir, rt),
+		AI:     ai.New(ai.Config{APIKey: "test", BaseURL: apiServer.URL}),
+	})
+	ts := httptest.NewServer(srv)
+	t.Cleanup(ts.Close)
+
+	allocCtx, cancelAlloc := chromedp.NewExecAllocator(context.Background(),
+		append(chromedp.DefaultExecAllocatorOptions[:], chromedp.WindowSize(1400, 1000))...)
+	ctx, cancelCtx := chromedp.NewContext(allocCtx)
+	ctx, cancelTimeout := context.WithTimeout(ctx, 60*time.Second)
+	t.Cleanup(func() { cancelTimeout(); cancelCtx(); cancelAlloc() })
+
+	if err := chromedp.Do(ctx, chromedp.Navigate("about:blank")); err != nil {
+		if strings.Contains(err.Error(), "executable file not found") || strings.Contains(err.Error(), "no such file") {
+			t.Skipf("Chrome is not available: %v", err)
+		}
+		t.Fatal(err)
+	}
+	// Accept window.confirm dialogs (deleting a part or record asks first).
+	dialogs := chromedp.Events(ctx, page.JavascriptDialogOpening)
+	go func() {
+		for _, err := range dialogs {
+			if err != nil {
+				return
+			}
+			chromedp.Call(ctx, page.HandleJavaScriptDialog, page.HandleJavaScriptDialogParams{Accept: true})
+		}
+	}()
+	return &env{t: t, ctx: ctx, url: ts.URL, dir: dir}
+}
+
+func copyExample(t *testing.T) string {
+	t.Helper()
+	src := "../../examples/refunds"
+	dir := t.TempDir()
+	err := filepath.WalkDir(src, func(path string, d fs.DirEntry, err error) error {
+		if err != nil || d.IsDir() {
+			return err
+		}
+		rel, _ := filepath.Rel(src, path)
+		data, err := os.ReadFile(path)
+		if err != nil {
+			return err
+		}
+		os.MkdirAll(filepath.Dir(filepath.Join(dir, rel)), 0o755)
+		return os.WriteFile(filepath.Join(dir, rel), data, 0o644)
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return dir
+}
+
+func (e *env) run(actions ...chromedp.Action[chromedp.Void]) {
+	e.t.Helper()
+	if err := chromedp.Do(e.ctx, actions...); err != nil {
+		e.t.Fatal(err)
+	}
+}
+
+// waitFor polls a JavaScript condition until it is true. Right after a
+// navigation the poll can land on the old page's execution context, which
+// then goes away; that is retried.
+func (e *env) waitFor(cond string) {
+	e.t.Helper()
+	deadline := time.Now().Add(10 * time.Second)
+	for {
+		_, err := chromedp.Run(e.ctx, chromedp.Poll[bool](cond, chromedp.WithPollingTimeout(time.Until(deadline))))
+		if err == nil {
+			return
+		}
+		if !strings.Contains(err.Error(), "Cannot find context") || time.Now().After(deadline) {
+			e.t.Fatalf("waiting for %s: %v", cond, err)
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+}
+
+// eval evaluates JavaScript in the page and returns its result.
+func eval[T any](e *env, js string) T {
+	e.t.Helper()
+	v, err := chromedp.Run(e.ctx, chromedp.Evaluate[T](js))
+	if err != nil {
+		e.t.Fatalf("evaluating %s: %v", js, err)
+	}
+	return v
+}
+
+func (e *env) text(sel string) string {
+	e.t.Helper()
+	s, err := chromedp.Run(e.ctx, chromedp.Text(chromedp.CSS(sel)))
+	if err != nil {
+		e.t.Fatal(err)
+	}
+	return strings.TrimSpace(s)
+}
+
+func css(sel string) chromedp.CSS { return chromedp.CSS(sel) }
+
+// waitText waits for an element's text to equal want.
+func (e *env) waitText(sel, want string) {
+	e.t.Helper()
+	b, _ := json.Marshal(want)
+	e.waitFor(fmt.Sprintf(`document.querySelector(%q)?.textContent.trim() === %s`, sel, b))
+}
+
+// click clicks the first button whose text is label.
+func (e *env) click(label string) {
+	e.t.Helper()
+	b, _ := json.Marshal(label)
+	ok := eval[bool](e, fmt.Sprintf(`(() => { const b = [...document.querySelectorAll("button")].find(b => b.textContent.trim() === %s && !b.disabled); if (b) b.click(); return !!b })()`, b))
+	if !ok {
+		e.t.Fatalf("no enabled button %q", label)
+	}
+}
+
+// typeInto replaces a field's text as a person would: focus it, select all,
+// type, then move focus away (which fires "change").
+func (e *env) typeInto(sel, text string) {
+	e.t.Helper()
+	ok := eval[bool](e, fmt.Sprintf(`(() => { const el = document.querySelector(%q); if (!el) return false; el.focus(); el.select(); return document.activeElement === el })()`, sel))
+	if !ok {
+		e.t.Fatalf("cannot focus %s", sel)
+	}
+	e.run(chromedp.KeyEvent(text), chromedp.KeyEvent(kb.Tab))
+}
+
+// eventually waits for a condition on the stack's files.
+func (e *env) eventually(what string, cond func(*stack.Stack) bool) *stack.Stack {
+	e.t.Helper()
+	deadline := time.Now().Add(10 * time.Second)
+	for {
+		s, err := stack.Load(e.dir)
+		if err == nil && cond(s) {
+			return s
+		}
+		if time.Now().After(deadline) {
+			e.t.Fatalf("timed out waiting for %s (load error: %v)", what, err)
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+}
+
+func part(parts []*stack.Part, id string) *stack.Part {
+	for _, p := range parts {
+		if p.ID == id {
+			return p
+		}
+	}
+	return nil
+}
+
+// drag scrolls sel into the middle of the window, presses the mouse at its
+// centre, moves by (dx, dy) in steps, and releases, as a person dragging would.
+func (e *env) drag(sel string, dx, dy float64) {
+	e.t.Helper()
+	at := eval[[]float64](e, fmt.Sprintf(`(() => {
+		const el = document.querySelector(%q);
+		el.scrollIntoView({block: "center", inline: "center"});
+		const r = el.getBoundingClientRect();
+		return [r.x + r.width / 2, r.y + r.height / 2];
+	})()`, sel))
+	x, y := at[0], at[1]
+	buttons := func(n int64) chromedp.MouseOption { return func(p *input.DispatchMouseEventParams) { p.Buttons = n } }
+	actions := []chromedp.Action[chromedp.Void]{chromedp.MouseEvent(chromedp.MousePressed, x, y, chromedp.ButtonLeft, buttons(1), chromedp.ClickCount(1))}
+	for i := 1; i <= 10; i++ {
+		f := float64(i) / 10
+		actions = append(actions, chromedp.MouseEvent(chromedp.MouseMoved, x+dx*f, y+dy*f, chromedp.ButtonLeft, buttons(1)))
+	}
+	actions = append(actions, chromedp.MouseEvent(chromedp.MouseReleased, x+dx, y+dy, chromedp.ButtonLeft, buttons(0), chromedp.ClickCount(1)))
+	e.run(actions...)
+}
+
+// gridSteps returns the distance between grid columns and rows, in pixels.
+func (e *env) gridSteps() (float64, float64) {
+	e.t.Helper()
+	steps := eval[[]float64](e, `(() => {
+		const g = [...document.querySelectorAll(".guide")].sort((a, b) => a.getBoundingClientRect().x - b.getBoundingClientRect().x);
+		const cs = getComputedStyle(document.querySelector(".grid"));
+		return [g[1].getBoundingClientRect().x - g[0].getBoundingClientRect().x, parseFloat(cs.gridAutoRows) + parseFloat(cs.rowGap)];
+	})()`)
+	return steps[0], steps[1]
+}
+
+// ---------------------------------------------------------------------------
+// Browse mode
+
+func TestBrowse(t *testing.T) {
+	e := start(t)
+	e.run(chromedp.Navigate(e.url))
+
+	// The dashboard's openCard script fills the table with pending refunds.
+	e.waitText(".title", "Dashboard")
+	e.waitFor(`document.querySelectorAll('[data-part="pending"] tbody tr').length === 3`)
+	if got := e.text(".stack-name"); got != "Refunds" {
+		t.Errorf("stack name = %q", got)
+	}
+
+	// Navigate to the records and page through them.
+	e.click("Refund Request")
+	e.waitText(".title", "Refund Request")
+	e.waitText(".position", "1 of 4")
+	e.run(chromedp.Click(css(`button[aria-label="Next"]`)))
+	e.waitText(".position", "2 of 4")
+	e.run(chromedp.KeyEvent(kb.ArrowLeft))
+	e.waitText(".position", "1 of 4")
+	hash := eval[string](e, `location.hash`)
+	if hash != "#refund-request" {
+		t.Errorf("hash = %q", hash)
+	}
+
+	// Edit a field: the record becomes dirty; Revert undoes it.
+	e.typeInto(`#part-reason`, "Edited in the browser")
+	e.waitFor(`!document.querySelector(".pill").hidden`)
+	e.click("Revert")
+	e.waitFor(`document.querySelector(".pill").hidden && document.querySelector("#part-reason").value === "Arrived damaged."`)
+
+	// A script asks a question in a dialog and reports back in a toast.
+	e.click("Reject")
+	e.waitFor(`!!document.querySelector("dialog[open] .dialog-input")`)
+	e.run(chromedp.SendKeys(css(`dialog[open] .dialog-input`), "Customer withdrew it"))
+	e.click("OK")
+	e.waitFor(`[...document.querySelectorAll(".toast")].some(t => t.textContent === "Refund rejected")`)
+	e.waitFor(`document.querySelector("#part-status").value === "rejected"`)
+
+	// A deep link opens that card directly.
+	e.run(chromedp.Navigate(e.url + "/#dashboard"))
+	e.waitText(".title", "Dashboard")
+}
+
+// ---------------------------------------------------------------------------
+// Edit mode
+
+func TestEditMode(t *testing.T) {
+	e := start(t)
+	e.run(chromedp.Navigate(e.url + "/?edit#dashboard"))
+	e.waitText(".topbar-actions button", "Done")
+	e.waitFor(`!document.querySelector(".inspector").hidden && document.querySelectorAll(".guide").length === 12`)
+
+	// Add a button from the palette; it is saved and selected.
+	e.click("button")
+	s := e.eventually("the new button on disk", func(s *stack.Stack) bool { return part(s.Card("dashboard").Parts, "button") != nil })
+	p := part(s.Card("dashboard").Parts, "button")
+	if p.Label != "Button" || p.Row != 11 {
+		t.Errorf("new part = %+v", p)
+	}
+	e.waitFor(`document.querySelector('[data-part="button"]')?.classList.contains("selected")`)
+
+	// Arrow keys move the selected part; Shift+arrows resize it.
+	e.run(chromedp.KeyEvent(kb.ArrowRight))
+	e.eventually("the part moved right", func(s *stack.Stack) bool { return part(s.Card("dashboard").Parts, "button").Col == 2 })
+	e.run(chromedp.KeyEvent(kb.ArrowRight, chromedp.KeyModifiers(chromedp.ModifierShift)))
+	e.eventually("the part widened", func(s *stack.Stack) bool { return part(s.Card("dashboard").Parts, "button").Span == 2 })
+
+	// Dragging moves it; dragging the corner resizes it.
+	e.waitFor(`document.querySelector('[data-part="button"]').style.gridColumn === "2 / span 2"`)
+	stepX, stepY := e.gridSteps()
+	e.drag(`[data-part="button"] .edit-overlay`, 3*stepX, stepY)
+	e.eventually("the part dragged", func(s *stack.Stack) bool {
+		p := part(s.Card("dashboard").Parts, "button")
+		return p.Col == 5 && p.Row == 12
+	})
+	e.waitFor(`document.querySelector('[data-part="button"]').style.gridColumn === "5 / span 2"`)
+	e.drag(`[data-part="button"] .resize-handle`, 2*stepX, stepY)
+	e.eventually("the part resized", func(s *stack.Stack) bool {
+		p := part(s.Card("dashboard").Parts, "button")
+		return p.Span == 4 && p.Height == 2
+	})
+
+	// The inspector changes the label.
+	e.waitFor(`!!document.querySelector(".inspector .insp-row input")`)
+	e.typeInto(`.inspector .insp-row input`, "Export")
+	e.eventually("the new label", func(s *stack.Stack) bool { return part(s.Card("dashboard").Parts, "button").Label == "Export" })
+	e.waitFor(`document.querySelector('[data-part="button"] .part-btn').textContent === "Export"`)
+
+	// Delete removes it (after confirming).
+	e.run(chromedp.Click(css(`[data-part="button"] .edit-overlay`)), chromedp.KeyEvent(kb.Delete))
+	e.eventually("the part deleted", func(s *stack.Stack) bool { return part(s.Card("dashboard").Parts, "button") == nil })
+	e.waitFor(`!document.querySelector('[data-part="button"]')`)
+
+	// Done leaves edit mode.
+	e.click("Done")
+	e.waitText(".topbar-actions button", "Edit")
+	e.waitFor(`document.querySelector(".inspector").hidden && document.querySelectorAll(".guide").length === 0`)
+}
+
+func TestScriptEditor(t *testing.T) {
+	e := start(t)
+	e.run(chromedp.Navigate(e.url + "/?edit#dashboard"))
+	e.waitText(".topbar-actions button", "Done")
+
+	e.click("Card script")
+	e.waitFor(`document.querySelector("dialog[open] textarea.code")?.value.includes("on openCard")`)
+	if got := e.text("dialog[open] .script-path"); got != "cards/dashboard/card.pat" {
+		t.Errorf("script path = %q", got)
+	}
+
+	// Save a script with a mistake: it is saved, and the problem is listed.
+	e.run(chromedp.SetValue(css(`dialog[open] textarea.code`), "on openCard\n  notify nope\nend openCard\n"))
+	e.click("Save")
+	e.eventually("the script on disk", func(s *stack.Stack) bool {
+		return strings.Contains(string(s.Card("dashboard").Script.Source), "notify nope")
+	})
+	e.waitFor(`[...document.querySelectorAll("dialog[open] .diag")].some(d => d.textContent.includes("nope is not set"))`)
+
+	// Clicking a problem puts the cursor on its line.
+	e.run(chromedp.Click(css(`dialog[open] .diag`)))
+	cursor := eval[int](e, `document.querySelector("dialog[open] textarea.code").selectionStart`)
+	if want := len("on openCard\n  notify "); cursor != want {
+		t.Errorf("cursor = %d, want %d", cursor, want)
+	}
+
+	e.click("Close")
+	e.waitFor(`!document.querySelector("dialog[open]")`)
+	e.waitFor(`[...document.querySelectorAll(".inspector .diag")].some(d => d.textContent.includes("nope is not set"))`)
+}
+
+func TestAIPanel(t *testing.T) {
+	e := start(t,
+		message("tool_use", toolUse("t1", "edit", map[string]any{"op": map[string]any{
+			"op": "addPart", "card": "dashboard", "part": "export",
+			"set": map[string]any{"kind": "button", "label": "Export", "row": 11, "col": 1, "span": 2},
+		}})),
+		message("end_turn", map[string]any{"type": "text", "text": "Added an Export button."}),
+	)
+	e.run(chromedp.Navigate(e.url + "/?edit#dashboard"))
+	e.waitFor(`!!document.querySelector(".ai-input")`)
+
+	e.run(chromedp.SendKeys(css(`.ai-input`), "Add an export button"))
+	e.click("Ask")
+	e.waitText(".ai-summary", "Added an Export button.")
+	if got := e.text(".ai-changes li"); got != `Add button "Export" to card dashboard` {
+		t.Errorf("change = %q", got)
+	}
+	if s, _ := stack.Load(e.dir); part(s.Card("dashboard").Parts, "export") != nil {
+		t.Fatal("a proposal must not be saved before Apply")
+	}
+
+	e.click("Apply")
+	e.eventually("the applied proposal", func(s *stack.Stack) bool { return part(s.Card("dashboard").Parts, "export") != nil })
+	e.waitFor(`!!document.querySelector('[data-part="export"]') && !!document.querySelector(".ai-input")`)
+}
+
+// ---------------------------------------------------------------------------
+// A fake Messages API for the AI panel.
+
+type fakeAPI struct {
+	mu      sync.Mutex
+	replies []string
+}
+
+func (f *fakeAPI) serve(w http.ResponseWriter, r *http.Request) {
+	io.ReadAll(r.Body)
+	f.mu.Lock()
+	rep := `{"type":"error","error":{"type":"api_error","message":"no more replies"}}`
+	if len(f.replies) > 0 {
+		rep, f.replies = f.replies[0], f.replies[1:]
+	}
+	f.mu.Unlock()
+	w.Header().Set("Content-Type", "application/json")
+	w.Write([]byte(rep))
+}
+
+func message(stop string, content ...any) string {
+	b, _ := json.Marshal(map[string]any{
+		"id": "m", "type": "message", "role": "assistant", "model": "claude-opus-5-5",
+		"content": content, "stop_reason": stop, "stop_sequence": nil,
+		"usage": map[string]any{"input_tokens": 1, "output_tokens": 1},
+	})
+	return string(b)
+}
+
+func toolUse(id, name string, input any) map[string]any {
+	return map[string]any{"type": "tool_use", "id": id, "name": name, "input": input}
+}

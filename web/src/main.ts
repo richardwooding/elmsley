@@ -40,6 +40,13 @@ function connect(): void {
   });
 }
 
+// Following a link or editing the address to another #card goes there. (The
+// client's own history.replaceState does not fire hashchange.)
+window.addEventListener("hashchange", () => {
+  const target = decodeURIComponent(location.hash.slice(1));
+  if (target) send({ type: "go", card: target });
+});
+
 function receive(m: ServerMsg): void {
   switch (m.type) {
     case "view": {

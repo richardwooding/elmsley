@@ -182,8 +182,11 @@ export class Editor {
       const v = this.r.view;
       const wrap = this.r.element(id);
       if (!p || !v || !wrap || e.button !== 0) return;
-      e.preventDefault();
+      e.preventDefault(); // no text selection or native drag
       e.stopPropagation();
+      // preventDefault also stops focus moving, so focus the part: keyboard
+      // shortcuts (arrows, Delete) must not go to an inspector field.
+      overlay.focus({ preventScroll: true });
       this.select(id);
       const { stepX, stepY } = this.metrics(v.columns);
       const start = { x: e.clientX, y: e.clientY };
