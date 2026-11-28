@@ -118,12 +118,55 @@ handles `click`.
   plus loop iterations per event; default 1,000,000) or the call depth limit
   (default 100) stops the script even inside `try`, as does cancellation.
 
-## 10. Built-in functions (provisional)
+## 10. Built-in functions and the standard library
 
-A minimal set until the standard library exists: `length(x)`, `text(x)`,
-`number(text)`, `round(n[, places])`, `keys(record)`, `append(list, value)`.
-`append` changes the list in place and returns nothing.
-Library modules such as `email` are supplied by the host environment.
+These are called by bare name: `length(x)`, `text(x)`, `number(text)`,
+`round(n[, places])`, `keys(record)`, `append(list, value)`. `append` changes
+the list in place and returns nothing.
+
+The standard library (`internal/patter/stdlib`) is a set of modules, called
+as `module.function(…)`. Their functions take positional arguments, except
+`email.send`, which takes named ones. Wherever text is expected, `empty`
+counts as `""`. A wrong argument is a catchable error naming the function,
+e.g. `text.upper: the argument must be text, got number`.
+
+**text.** Case-sensitive, like `is`.
+
+| Function | Result |
+|---|---|
+| `text.upper(s)`, `text.lower(s)`, `text.trim(s)` | `s` in capitals, in lower case, or without surrounding spaces |
+| `text.split(s, separator)` | A list of the pieces. An empty separator splits into characters; empty text gives `[]`. |
+| `text.join(list, separator)` | The elements as text, as `&` would write them, joined |
+| `text.replace(s, old, new)` | `s` with every `old` replaced. `old` must not be empty. |
+| `text.startsWith(s, prefix)`, `text.endsWith(s, suffix)` | `true` or `false` |
+
+**date.** A calendar day (from `the date` or `date.parse("2026-11-28")`)
+stays a calendar day.
+
+| Function | Result |
+|---|---|
+| `date.addDays(d, n)` | `n` days later, or earlier if `n` is negative |
+| `date.addMonths(d, n)` | `n` months later, clamped to the month's last day: Jan 31 plus one month is Feb 28 |
+| `date.daysBetween(a, b)` | Calendar days from `a` to `b`, positive if `b` is later. Times of day are ignored. |
+| `date.format(d, pattern)` | `d` written with the codes `YYYY` `YY` `MMMM` (November) `MMM` (Nov) `MM` `M` `DD` `D` `dddd` (Saturday) `ddd` (Sat) `HH` (24-hour) `mm` (minutes) `ss`. Other characters, and text in `[brackets]`, are copied as they are. |
+| `date.parse(s)` | A date from `YYYY-MM-DD` (a calendar day) or an RFC 3339 time. Anything else is an error. |
+
+**format.** Numbers as text for people: `,` between thousands and `.`
+before decimals, with halves rounded away from zero as `round` does.
+
+| Function | Result |
+|---|---|
+| `format.number(n[, places])` | `format.number(1234.5, 2)` is `"1,234.50"`. Without `places`, the number's own decimals are kept. |
+| `format.money(n, currency)` | `format.money(-1234.5, "USD")` is `"-$1,234.50"`. The currency is an ISO 4217 code. Common ones get their symbol (USD, EUR, GBP, ZAR, AUD, CAD, NZD, INR, JPY, KRW); others are written as a code: `"CHF 12.00"`. |
+| `format.percent(n[, places])` | `format.percent(0.25)` is `"25%"` |
+
+**email.** `email.send(to:, subject:, body:)` sends a plain-text email and
+returns nothing. `to` takes an address or a list of them, and so does the
+optional `cc`. The optional `replyTo` takes one address. An address may
+include a name: `"Ada <ada@example.com>"`. Line breaks in the subject become
+spaces. The sender is set by the workspace, not the script. Without an
+`email:` section in `elmsley.yaml`, messages are logged instead of sent.
+A refused or failed delivery is a catchable error.
 
 ## 11. Asking the AI
 

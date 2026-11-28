@@ -13,6 +13,7 @@ import (
 	"github.com/richardwooding/elmsley/internal/patter/check"
 	"github.com/richardwooding/elmsley/internal/patter/interp"
 	"github.com/richardwooding/elmsley/internal/patter/parser"
+	"github.com/richardwooding/elmsley/internal/patter/stdlib"
 	"github.com/richardwooding/elmsley/internal/stack"
 	"github.com/richardwooding/elmsley/internal/stackcheck"
 	"github.com/richardwooding/elmsley/internal/workspace"
@@ -120,7 +121,7 @@ func checkScript(path string, stdout, stderr io.Writer) bool {
 		return true
 	}
 	failed := false
-	for _, d := range check.File(f, &check.Env{Globals: interp.CoreBuiltins()}) {
+	for _, d := range check.File(f, &check.Env{Globals: interp.CoreBuiltins(), Modules: stdlib.Names()}) {
 		fmt.Fprintf(stdout, "%s:%s\n", path, d)
 		failed = failed || d.Severity == check.Error
 	}

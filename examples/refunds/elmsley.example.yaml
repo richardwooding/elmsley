@@ -24,3 +24,14 @@ sources:
 ai:
   model: claude-opus-5-5
   api_key: ${ANTHROPIC_API_KEY}
+# Optional: email.send. Without this section messages are logged, not sent.
+# Any provider's SMTP relay works (SES, SendGrid, Postmark, Mailgun, ...);
+# for local testing, Mailpit (port 1025, tls: none) catches everything.
+# email:
+#   from: Refunds <refunds@example.com>
+#   smtp:
+#     host: smtp.example.com
+#     port: 587                  # default; 465 with tls: implicit
+#     username: ${SMTP_USERNAME}
+#     password: ${SMTP_PASSWORD}
+#     tls: starttls              # default; implicit or none

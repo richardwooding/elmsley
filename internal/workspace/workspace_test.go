@@ -125,3 +125,63 @@ environments:
 		t.Errorf("no environments: %v", err)
 	}
 }
+
+func TestEmail(t *testing.T) {
+	p := write(t, `sources: {}
+email:
+  from: Refunds <refunds@example.com>
+  smtp:
+    host: smtp.example.com
+    username: ${SMTP_USER}
+    password: ${SMTP_PASSWORD}
+environments:
+  dev:
+    email:
+      from: dev@localhost.test
+      smtp:
+        host: localhost
+        port: 1025
+        tls: none
+`)
+	ws, err := Load(p, "", env(map[string]string{"SMTP_USER": "u", "SMTP_PASSWORD": "pw"}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if e := ws.Email; e.From != "Refunds <refunds@example.com>" || *e.SMTP != (SMTP{Host: "smtp.example.com", Username: "u", Password: "pw"}) {
+		t.Errorf("email = %+v %+v", e, e.SMTP)
+	}
+	// An environment replaces the section, and needs none of its secrets.
+	dev, err := Load(p, "dev", env(nil))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if e := dev.Email; e.From != "dev@localhost.test" || *e.SMTP != (SMTP{Host: "localhost", Port: 1025, TLS: "none"}) {
+		t.Errorf("dev email = %+v %+v", e, e.SMTP)
+	}
+	none, err := Load(write(t, "sources: {}\n"), "", env(nil))
+	if err != nil || none.Email != nil {
+		t.Errorf("no section: %+v, %v", none.Email, err)
+	}
+}
+
+func TestEmailProblems(t *testing.T) {
+	tests := []struct{ yaml, want string }{
+		{"email:\n  smtp:\n    host: h\n", "email: from is required"},
+		{"email:\n  from: nobody\n  smtp:\n    host: h\n", `email: from "nobody" is not an email address`},
+		{"email:\n  from: a@example.com\n", "email: smtp.host is required"},
+		{"email:\n  from: a@example.com\n  smtp:\n    host: h\n    tls: ssl\n", `email: smtp.tls must be starttls, implicit or none, not "ssl"`},
+		{"email:\n  from: a@example.com\n  smtp:\n    host: smtp.example.com\n    tls: none\n    username: u\n    password: p\n",
+			"email: tls: none would send the password unencrypted; use it only for a relay on this machine"},
+		{"email:\n  from: a@example.com\n  smtp:\n    host: h\n    username: u\n", "email: smtp.password is required with a username"},
+		{"email:\n  from: a@example.com\n  smtp:\n    host: h\n    port: 70000\n", "email: smtp.port 70000 is not a port number"},
+		{"email:\n  from: a@example.com\n  smtp:\n    host: h\n    password: ${MISSING}\n", "email: smtp.password uses ${MISSING}, which is not set"},
+		{"email:\n  from: a@example.com\n  smtp:\n    host: h\n    secure: true\n", "field secure not found"},
+	}
+	for _, tt := range tests {
+		p := write(t, tt.yaml)
+		_, err := Load(p, "", env(nil))
+		if err == nil || !strings.Contains(err.Error(), tt.want) {
+			t.Errorf("%q: got %v, want %s", tt.yaml, err, tt.want)
+		}
+	}
+}

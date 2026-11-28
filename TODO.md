@@ -20,7 +20,7 @@ the issues for what remains.
 - [x] Formatter (`elmsley fmt`, `internal/patter/format`)
 - [x] Interpreter for expressions, statements and handlers (`internal/patter/interp`)
 - [x] `elmsley run file.pat` for quick testing (`internal/cli`, `internal/console`)
-- Review runtime decisions and static checks — [#6](https://github.com/richardwooding/elmsley/issues/6)
+- [x] Review runtime decisions and static checks — [#6](https://github.com/richardwooding/elmsley/issues/6)
 
 ## M1 — Stacks on disk
 
@@ -55,7 +55,7 @@ the issues for what remains.
 - Encrypted secret store — [#8](https://github.com/richardwooding/elmsley/issues/8)
 - [x] Environments — [#9](https://github.com/richardwooding/elmsley/issues/9)
 - [x] REST pagination and server-side filtering — [#10](https://github.com/richardwooding/elmsley/issues/10)
-- Standard library, starting with `email` — [#11](https://github.com/richardwooding/elmsley/issues/11)
+- [x] Standard library: `text`, `date`, `format`, and `email` over SMTP — [#11](https://github.com/richardwooding/elmsley/issues/11)
 
 ## M4 — Edit mode
 
@@ -75,7 +75,7 @@ the issues for what remains.
 - [x] Script copilot: explain, and fix with an optional instruction (unsaved until reviewed)
 - [x] `ask ai … as type` via structured outputs
 - [x] Edit-mode AI panel with progress, stop, apply and discard
-- Run the live AI test — [#14](https://github.com/richardwooding/elmsley/issues/14)
+- [x] Run the live AI test — [#14](https://github.com/richardwooding/elmsley/issues/14)
 - [x] Stream long agent turns — [#15](https://github.com/richardwooding/elmsley/issues/15)
 - Expose stacks as MCP servers — [#16](https://github.com/richardwooding/elmsley/issues/16)
 - [x] AI usage and cost — [#17](https://github.com/richardwooding/elmsley/issues/17)

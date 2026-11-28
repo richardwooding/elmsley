@@ -12,6 +12,7 @@ import (
 	"github.com/richardwooding/elmsley/internal/patter/check"
 	"github.com/richardwooding/elmsley/internal/patter/interp"
 	"github.com/richardwooding/elmsley/internal/patter/parser"
+	"github.com/richardwooding/elmsley/internal/patter/stdlib"
 	"github.com/richardwooding/elmsley/internal/stack"
 )
 
@@ -152,6 +153,7 @@ func (c *stackChecker) check(sc *stack.Script, env check.Env, chain []*stack.Scr
 	env.Cards = c.cards
 	env.Sources = c.sources
 	env.Globals = interp.CoreBuiltins()
+	env.Modules = stdlib.Names()
 	// Functions further out on the path; nearer scripts take precedence.
 	env.Functions = map[string]*ast.Def{}
 	for i := len(chain) - 1; i >= 0; i-- {

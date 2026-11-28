@@ -16,6 +16,7 @@ import (
 	"github.com/richardwooding/elmsley/internal/patter/ast"
 	"github.com/richardwooding/elmsley/internal/patter/interp"
 	"github.com/richardwooding/elmsley/internal/patter/parser"
+	"github.com/richardwooding/elmsley/internal/patter/stdlib"
 	"github.com/richardwooding/elmsley/internal/stack"
 )
 
@@ -27,6 +28,8 @@ type Runtime struct {
 	Sources Sources
 	// AI answers `ask ai`. Nil means it is unavailable.
 	AI AI
+	// Mailer delivers email.send's messages. Nil means email is unavailable.
+	Mailer stdlib.Mailer
 
 	cur atomic.Pointer[version]
 }
@@ -146,7 +149,7 @@ func (rt *Runtime) NewSession(ctx context.Context, client Client, user *interp.R
 		values: map[string]map[string]interp.Value{},
 		props:  map[string]map[string]map[string]interp.Value{},
 	}
-	s.ip = interp.New(interp.Options{Host: s})
+	s.ip = interp.New(interp.Options{Host: s, Modules: stdlib.Modules(rt.Mailer)})
 	if err := s.goStart(ctx); err != nil {
 		return nil, err
 	}

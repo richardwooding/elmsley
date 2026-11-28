@@ -91,6 +91,17 @@ email.send(to: x)             -- library calls: name(args), named args with labe
 - Built-in functions: `length(x)`, `text(x)`, `number(text)`, `round(n, places)`,
   `keys(record)`, `append(list, value)`. `append` changes the list and returns
   nothing: write `append(xs, 1)` on its own line, not `set xs to append(xs, 1)`.
+- Library modules (positional arguments; empty counts as ""):
+  `text.upper(s)`, `text.lower(s)`, `text.trim(s)`, `text.split(s, sep)`,
+  `text.join(list, sep)`, `text.replace(s, old, new)`, `text.startsWith(s, p)`,
+  `text.endsWith(s, p)`; `date.addDays(d, n)`, `date.addMonths(d, n)`,
+  `date.daysBetween(a, b)`, `date.parse("2026-11-28")`,
+  `date.format(d, "D MMM YYYY")` (codes YYYY YY MMMM MMM MM M DD D dddd ddd HH mm
+  ss; [text] is literal); `format.number(n, places)` ("1,234.50"),
+  `format.money(n, "USD")` ("$1,234.50"), `format.percent(0.25)` ("25%").
+- `email.send(to: address or list, subject: text, body: text)`, with optional
+  `cc:` and `replyTo:`, sends a plain-text email and returns nothing; the
+  sender is set by the workspace.
 
 ## Stacks
 

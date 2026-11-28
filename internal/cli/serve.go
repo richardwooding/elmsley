@@ -16,6 +16,7 @@ import (
 	"github.com/richardwooding/elmsley/internal/ai"
 	"github.com/richardwooding/elmsley/internal/data"
 	"github.com/richardwooding/elmsley/internal/edit"
+	"github.com/richardwooding/elmsley/internal/email"
 	"github.com/richardwooding/elmsley/internal/patter/check"
 	"github.com/richardwooding/elmsley/internal/patter/interp"
 	"github.com/richardwooding/elmsley/internal/runtime"
@@ -132,6 +133,14 @@ func serveCmd(ctx context.Context, args []string, stdout, stderr io.Writer) int 
 		return exitError
 	}
 	rt.Sources = sources
+	emailNote := "email logged, not sent"
+	if ws != nil && ws.Email != nil {
+		c := ws.Email.SMTP
+		mailer := &email.SMTP{From: ws.Email.From, Host: c.Host, Port: c.Port, Username: c.Username, Password: c.Password, TLS: c.TLS}
+		rt.Mailer, emailNote = mailer, "email via "+mailer.Address()
+	} else {
+		rt.Mailer = &email.Log{W: stderr}
+	}
 	var model *ai.Client
 	if *useAI {
 		// Log what each AI feature call used, and roughly what it cost.
@@ -174,7 +183,7 @@ func serveCmd(ctx context.Context, args []string, stdout, stderr io.Writer) int 
 	if model != nil {
 		aiNote = "AI: " + model.Model()
 	}
-	fmt.Fprintf(stdout, "Serving %s at http://%s (%s; %s)\n", s.Name, ln.Addr(), dataNote, aiNote)
+	fmt.Fprintf(stdout, "Serving %s at http://%s (%s; %s; %s)\n", s.Name, ln.Addr(), dataNote, aiNote, emailNote)
 
 	errc := make(chan error, 1)
 	go func() { errc <- hs.Serve(ln) }()

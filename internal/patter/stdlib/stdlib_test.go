@@ -1,0 +1,172 @@
+package stdlib
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/richardwooding/elmsley/internal/patter/interp"
+	"github.com/richardwooding/elmsley/internal/patter/parser"
+)
+
+type fakeMailer struct {
+	sent []Message
+	err  error
+}
+
+func (f *fakeMailer) Send(_ context.Context, m Message) error {
+	if f.err != nil {
+		return f.err
+	}
+	f.sent = append(f.sent, m)
+	return nil
+}
+
+// eval runs `return expr` in a function and renders the result, or the error.
+func eval(t *testing.T, expr string, m Mailer) string {
+	t.Helper()
+	src := "function f\n  return " + expr + "\nend f\n"
+	file, errs := parser.ParseFile([]byte(src))
+	if len(errs) > 0 {
+		t.Fatalf("parse %q: %v", expr, errs)
+	}
+	now := time.Date(2026, 11, 28, 9, 30, 5, 0, time.Local)
+	ip := interp.New(interp.Options{Modules: Modules(m), Now: func() time.Time { return now }})
+	v, err := ip.Call(context.Background(), []*interp.Script{interp.NewScript("t.pat", file)}, "f")
+	if err != nil {
+		_, msg, _ := strings.Cut(err.Error(), ": ") // drop the position
+		return "error: " + msg
+	}
+	if s, ok := v.(interp.Text); ok {
+		return fmt.Sprintf("%q", string(s))
+	}
+	return interp.FormatText(v)
+}
+
+func TestFunctions(t *testing.T) {
+	tests := []struct{ expr, want string }{
+		// text
+		{`text.upper("héllo")`, `"HÉLLO"`},
+		{`text.lower("ABC")`, `"abc"`},
+		{`text.trim("  a b  ")`, `"a b"`},
+		{`text.trim(empty)`, `""`},
+		{`text.split("a,b,,c", ",")`, `["a","b","","c"]`},
+		{`text.split("héllo", "")`, `["h","é","l","l","o"]`},
+		{`text.split("", ",")`, `[]`},
+		{`text.join(["a", 1, true], ", ")`, `"a, 1, true"`},
+		{`text.join(empty, ", ")`, `""`},
+		{`text.replace("a-b-c", "-", "+")`, `"a+b+c"`},
+		{`text.startsWith("Refund 12", "Refund")`, `true`},
+		{`text.endsWith("report.pdf", ".PDF")`, `false`},
+		{`text.upper(1)`, `error: text.upper: the argument must be text, got number`},
+		{`text.replace("a", "", "b")`, `error: text.replace: the text to replace must not be empty`},
+		{`text.join("a", ",")`, `error: text.join: the first argument must be a list, got text`},
+		{`text.upper("a", "b")`, `error: text.upper: takes 1 argument(s), got 2`},
+		{`text.upper(s: "a")`, `error: text.upper: takes no named arguments`},
+		{`text.nope("a")`, `error: text has no function "nope"`},
+
+		// date
+		{`date.addDays(the date, 3)`, `2026-12-01`},
+		{`date.addDays(the date, -28)`, `2026-10-31`},
+		{`date.addMonths(date.parse("2026-01-31"), 1)`, `2026-02-28`},
+		{`date.addMonths(date.parse("2024-01-31"), 1)`, `2024-02-29`},
+		{`date.addMonths(date.parse("2026-03-15"), -14)`, `2025-01-15`},
+		{`date.daysBetween(the date, date.parse("2026-12-25"))`, `27`},
+		{`date.daysBetween(date.parse("2026-12-25"), the date)`, `-27`},
+		{`date.daysBetween(the time, the date)`, `0`},
+		{`date.format(the time, "dddd D MMMM YYYY, HH:mm:ss")`, `"Saturday 28 November 2026, 09:30:05"`},
+		{`date.format(the date, "ddd DD/MM/YY")`, `"Sat 28/11/26"`},
+		{`date.format(the date, "[Day] D [of] MMM")`, `"Day 28 of Nov"`},
+		{`date.format(the date, "M/D")`, `"11/28"`},
+		{`date.parse(" 2026-02-03 ")`, `2026-02-03`},
+		{`date.parse("2026-02-03T10:00:00Z")`, `2026-02-03T10:00:00Z`},
+		{`date.parse("3 Feb")`, `error: date.parse: "3 Feb" is not a date; write YYYY-MM-DD`},
+		{`date.addDays("2026-01-01", 1)`, `error: date.addDays: the first argument must be a date, got text`},
+		{`date.addDays(the date, 1.5)`, `error: date.addDays: the number of days must be a whole number from -1e+06 to 1e+06`},
+
+		// format
+		{`format.number(1234567.891)`, `"1,234,567.891"`},
+		{`format.number(1234567.891, 2)`, `"1,234,567.89"`},
+		{`format.number(999.5, 0)`, `"1,000"`},
+		{`format.number(-1234, 2)`, `"-1,234.00"`},
+		{`format.number(-0.001, 2)`, `"0.00"`},
+		{`format.number(12)`, `"12"`},
+		{`format.money(1234.5, "USD")`, `"$1,234.50"`},
+		{`format.money(-1234.5, "EUR")`, `"-€1,234.50"`},
+		{`format.money(1234.5, "JPY")`, `"¥1,235"`},
+		{`format.money(12, "CHF")`, `"CHF 12.00"`},
+		{`format.money(-0.004, "USD")`, `"$0.00"`},
+		{`format.money(1, "usd")`, `error: format.money: the currency must be a three-letter code such as "USD", got "usd"`},
+		{`format.percent(0.256)`, `"26%"`},
+		{`format.percent(0.256, 1)`, `"25.6%"`},
+		{`format.percent(12.5)`, `"1,250%"`},
+		{`format.number("12")`, `error: format.number: the number must be a number, got text`},
+		{`format.number(1, 16)`, `error: format.number: places must be a whole number from 0 to 15`},
+	}
+	for _, tt := range tests {
+		t.Run(tt.expr, func(t *testing.T) {
+			if got := eval(t, tt.expr, nil); got != tt.want {
+				t.Errorf("got  %s\nwant %s", got, tt.want)
+			}
+		})
+	}
+}
+
+func TestEmailSend(t *testing.T) {
+	tests := []struct {
+		name, expr string
+		want       string // the message sent, or the error
+	}{
+		{"simple", `email.send(to: "ada@example.com", subject: "Hi", body: "Hello")`,
+			`to=[<ada@example.com>] cc=[] replyTo="" subject="Hi" body="Hello"`},
+		{"lists, names and options", `email.send(to: ["Ada <ada@example.com>", "bob@example.com"], cc: "c@example.com", replyTo: "help@example.com", subject: "Refund", body: "Line 1` + "\\n" + `Line 2")`,
+			`to=["Ada" <ada@example.com> <bob@example.com>] cc=[<c@example.com>] replyTo="<help@example.com>" subject="Refund" body="Line 1\nLine 2"`},
+		{"subject on one line", `email.send(to: "a@example.com", subject: "Two` + "\\n" + `lines  here", body: "")`,
+			`to=[<a@example.com>] cc=[] replyTo="" subject="Two lines here" body=""`},
+		{"empty replyTo ignored", `email.send(to: "a@example.com", subject: "s", body: "b", replyTo: empty)`,
+			`to=[<a@example.com>] cc=[] replyTo="" subject="s" body="b"`},
+		{"positional", `email.send("a@example.com", "s", "b")`,
+			`error: email.send: takes named arguments: to:, subject:, body:, and optionally cc: and replyTo:`},
+		{"missing", `email.send(to: "a@example.com")`, `error: email.send: needs body:, subject:`},
+		{"unknown", `email.send(to: "a@example.com", subject: "s", body: "b", from: "me@example.com")`,
+			`error: email.send: has no argument named "from"`},
+		{"bad address", `email.send(to: "not an address", subject: "s", body: "b")`,
+			`error: email.send: to: "not an address" is not an email address`},
+		{"no recipients", `email.send(to: empty, subject: "s", body: "b")`, `error: email.send: to: needs at least one address`},
+		{"address not text", `email.send(to: [1], subject: "s", body: "b")`, `error: email.send: to: must be text, got number`},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			m := &fakeMailer{}
+			got := eval(t, tt.expr, m)
+			if got == "" && len(m.sent) == 1 { // send returns empty
+				s := m.sent[0]
+				got = fmt.Sprintf("to=%v cc=%v replyTo=%q subject=%q body=%q", s.To, s.Cc, s.ReplyTo, s.Subject, s.Body)
+			}
+			if got != tt.want {
+				t.Errorf("got  %s\nwant %s", got, tt.want)
+			}
+		})
+	}
+}
+
+func TestEmailUnavailableAndFailing(t *testing.T) {
+	send := `email.send(to: "a@example.com", subject: "s", body: "b")`
+	if got := eval(t, send, nil); got != "error: email.send: email is not set up here; add an email section to elmsley.yaml" {
+		t.Errorf("no mailer: %s", got)
+	}
+	if got := eval(t, send, &fakeMailer{err: errors.New("connection refused")}); got != "error: email.send: connection refused" {
+		t.Errorf("failing mailer: %s", got)
+	}
+}
+
+func TestNames(t *testing.T) {
+	got := fmt.Sprint(Names())
+	want := "map[date:[addDays addMonths daysBetween format parse] email:[send] format:[money number percent] text:[endsWith join lower replace split startsWith trim upper]]"
+	if got != want {
+		t.Errorf("got  %s\nwant %s", got, want)
+	}
+}

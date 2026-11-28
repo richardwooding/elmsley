@@ -3,6 +3,8 @@ package runtime
 import (
 	"context"
 	"encoding/json"
+	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -10,6 +12,7 @@ import (
 
 	"github.com/richardwooding/elmsley/internal/patter/ast"
 	"github.com/richardwooding/elmsley/internal/patter/interp"
+	"github.com/richardwooding/elmsley/internal/patter/stdlib"
 	"github.com/richardwooding/elmsley/internal/stack"
 )
 
@@ -274,6 +277,73 @@ func TestApproveWithoutPayments(t *testing.T) {
 	}
 	if strings.Join(c.notes, "|") != "Payment failed: request needs live data sources; run with --data live" {
 		t.Errorf("notes = %v", c.notes)
+	}
+}
+
+// fakePayments answers the payments source's POST /refunds.
+type fakePayments struct{}
+
+func (fakePayments) SQL(context.Context, string, string, []interp.Value) (*interp.List, error) {
+	return nil, errors.New("no sql")
+}
+
+func (fakePayments) Request(_ context.Context, source, method, path string, _ interp.Value) (interp.Value, error) {
+	if source != "payments" || method != "post" || path != "/refunds" {
+		return nil, fmt.Errorf("unexpected request %s %s %s", source, method, path)
+	}
+	return interp.NewRecord().Set("id", interp.Text("pay_1")), nil
+}
+
+type fakeMailer struct {
+	sent []stdlib.Message
+	err  error
+}
+
+func (m *fakeMailer) Send(_ context.Context, msg stdlib.Message) error {
+	if m.err != nil {
+		return m.err
+	}
+	m.sent = append(m.sent, msg)
+	return nil
+}
+
+func TestApproveSendsEmail(t *testing.T) {
+	tests := []struct {
+		name   string
+		mailer *fakeMailer
+		notes  string
+		sent   string
+	}{
+		{"sent", &fakeMailer{}, "Refund approved",
+			"[<ada@example.com>] Your refund has been approved: We have approved a refund of 120.00 for order 5001."},
+		{"email fails after saving", &fakeMailer{err: errors.New("connection refused")},
+			"Refund approved, but emailing the customer failed: email.send: connection refused", ""},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			rt := loadExample(t)
+			rt.Sources, rt.Mailer = fakePayments{}, tt.mailer
+			c := &fakeClient{confirm: true}
+			s, _ := rt.NewSession(ctx, c, manager())
+			s.GoToCard(ctx, "refund-request")
+			if err := s.Event(ctx, "approve", "click"); err != nil {
+				t.Fatal(err)
+			}
+			if got := strings.Join(c.notes, "|"); got != tt.notes {
+				t.Errorf("notes = %s", got)
+			}
+			var sent []string
+			for _, m := range tt.mailer.sent {
+				sent = append(sent, fmt.Sprintf("%v %s: %s", m.To, m.Subject, m.Body))
+			}
+			if got := strings.Join(sent, "|"); got != tt.sent {
+				t.Errorf("sent = %s", got)
+			}
+			stored, _ := rt.Store.Get(ctx, rt.Stack().Background("refund-request"), interp.Number(1))
+			if stored.Get("status") != interp.Text("approved") {
+				t.Errorf("status = %v", stored.Get("status"))
+			}
+		})
 	}
 }
 

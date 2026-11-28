@@ -11,8 +11,10 @@ import (
 	"strconv"
 
 	"github.com/richardwooding/elmsley/internal/console"
+	"github.com/richardwooding/elmsley/internal/email"
 	"github.com/richardwooding/elmsley/internal/patter/interp"
 	"github.com/richardwooding/elmsley/internal/patter/parser"
+	"github.com/richardwooding/elmsley/internal/patter/stdlib"
 )
 
 // Exit codes.
@@ -120,6 +122,7 @@ func run(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.
 	ip := interp.New(interp.Options{
 		Host:     console.New(stdin, stdout, script),
 		MaxSteps: *maxSteps,
+		Modules:  stdlib.Modules(&email.Log{W: stdout}),
 	})
 	chain := []*interp.Script{script}
 

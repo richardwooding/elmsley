@@ -82,6 +82,8 @@ go run ./cmd/elmsley serve --role manager examples/refunds     # http://localhos
 - **Usage and cost:** every request goes through `Client.send`, which adds its usage to the feature call's `ai.Usage`, priced by the model that served it (fallbacks included) from the list prices in `usage.go`. Update that table when models or prices change.
 - **Tests:** a fake HTTP Messages API. Its handler must read the whole request body, or the server never notices the client cancelling. It answers through `aitest.Reply`, which turns a scripted message into SSE events when the request streams.
 
+**Standard library** (`internal/patter/stdlib`, documented in `docs/patter-semantics.md` §10): the `text`, `date`, `format` and `email` modules, passed to the interpreter as `interp.Options.Modules`, with their names given to the checker via `stdlib.Names()`. `email.send` hands a `stdlib.Message` to a `Mailer`: `internal/email.SMTP` when `elmsley.yaml` has an `email:` section, otherwise `email.Log`. The sender address comes from the workspace, never from scripts. Keep the AI reference's module list in step.
+
 **CLI:** `cmd/elmsley` is a thin wrapper around `internal/cli.Main` (testable). `internal/console` is the terminal `Host` for `elmsley run`.
 
 ## Conventions
