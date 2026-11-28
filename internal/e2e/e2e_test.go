@@ -502,6 +502,11 @@ func TestUndo(t *testing.T) {
 
 func TestSchemaEditing(t *testing.T) {
 	e := start(t)
+	// A slow page makes the inspector rebuild while the next box is being
+	// typed into, which once committed half-typed names (as on CI).
+	if _, err := chromedp.Call(e.ctx, emulation.SetCPUThrottlingRate, emulation.SetCPUThrottlingRateParams{Rate: 6}); err != nil {
+		t.Fatal(err)
+	}
 	e.run(chromedp.Navigate(e.url + "/?edit#refund-request"))
 	e.waitText(".topbar-actions button:last-child", "Done")
 	e.waitFor(`[...document.querySelectorAll(".inspector .insp-sub")].some(h => h.textContent === "Fields (10)")`)

@@ -23,6 +23,7 @@ export class Editor {
   private inspectorFor = ""; // which part or card it is about
   private openField = ""; // "background.field" open in the inspector, kept across rebuilds
   private afterOwnEdit = false; // set from this tab's edit until the next view is drawn
+  private renamedFields = new Map<string, string>(); // "background.old" → new name, renamed by this tab
   private undoLabel = ""; // what undo would undo; "" for nothing
   private redoLabel = "";
 
@@ -358,10 +359,26 @@ export class Editor {
     if (about === this.inspectorFor && active && !this.afterOwnEdit) return;
     const controls = () => [...side.querySelectorAll<HTMLElement>("input, select, textarea, button, summary")];
     const at = active ? controls().indexOf(active) : -1;
+    // Text typed but not yet committed (no change event yet), and the
+    // selection, move to the new control.
+    const typing = active instanceof HTMLInputElement || active instanceof HTMLTextAreaElement ? active : null;
+    const pending = typing ? { dirty: typing.value !== typing.defaultValue, value: typing.value, start: typing.selectionStart, end: typing.selectionEnd } : null;
     this.inspectorKey = key;
     this.inspectorFor = about;
     side.replaceChildren(...(p ? this.partPanel(p, v) : this.cardPanel(v)), ...this.diagnosticsPanel());
-    if (at >= 0) controls()[at]?.focus({ preventScroll: true });
+    // Remember what each box showed, to tell typing from a fresh value later.
+    for (const c of side.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>("input, textarea")) c.defaultValue = c.value;
+    if (at < 0) return;
+    const target = controls()[at];
+    target?.focus({ preventScroll: true });
+    if (pending && (target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement) && target.tagName === typing!.tagName) {
+      if (pending.dirty) target.value = pending.value;
+      try {
+        target.setSelectionRange(pending.start, pending.end);
+      } catch {
+        // number inputs have no selection
+      }
+    }
   }
 
   private partPanel(p: PartView, v: View): HTMLElement[] {
@@ -369,13 +386,13 @@ export class Editor {
     const text = (value: string, onChange: (s: string) => void) => {
       const i = el("input", { class: "input", type: "text" });
       i.value = value;
-      i.addEventListener("change", () => onChange(i.value));
+      onCommit(i, () => onChange(i.value));
       return i;
     };
     const number = (value: number, min: number, onChange: (n: number) => void) => {
       const i = el("input", { class: "input", type: "number", min: String(min) });
       i.value = String(value);
-      i.addEventListener("change", () => {
+      onCommit(i, () => {
         const n = Math.round(Number(i.value));
         if (Number.isFinite(n) && n >= min) onChange(n);
       });
@@ -384,13 +401,13 @@ export class Editor {
     const check = (value: boolean, onChange: (b: boolean) => void) => {
       const i = el("input", { type: "checkbox", class: "checkbox" });
       i.checked = value;
-      i.addEventListener("change", () => onChange(i.checked));
+      onCommit(i, () => onChange(i.checked));
       return i;
     };
     const select = (value: string, options: string[], onChange: (s: string) => void) => {
       const s = el("select", { class: "input" }, ...options.map((o) => el("option", { value: o }, o || "—")));
       s.value = value;
-      s.addEventListener("change", () => onChange(s.value));
+      onCommit(s, () => onChange(s.value));
       return s;
     };
 
@@ -529,7 +546,7 @@ export class Editor {
     if (v.kind === "card") {
       const name = el("input", { class: "input", type: "text" });
       name.value = v.title;
-      name.addEventListener("change", () => this.edit({ op: "renameCard", card: v.card, name: name.value }));
+      onCommit(name, () => this.edit({ op: "renameCard", card: v.card, name: name.value }));
       out.push(el("label", { class: "insp-row" }, el("span", {}, "Card name"), name));
     } else {
       out.push(el("p", { class: "insp-note" }, "Every record of this background is a card. Its parts are shared by all of them."));
@@ -587,7 +604,7 @@ export class Editor {
     const text = (value: string, onChange: (s: string) => void, attrs: Record<string, string> = {}) => {
       const i = el("input", { class: "input", type: "text", ...attrs });
       i.value = value;
-      i.addEventListener("change", () => onChange(i.value.trim()));
+      onCommit(i, () => onChange(i.value.trim()));
       return i;
     };
     const select = (value: string, options: [string, string][]) => {
@@ -635,9 +652,11 @@ export class Editor {
       out.push(el("p", { class: "insp-note" }, "Changing fields changes the stack, not the database; elmsley check --live compares them."));
     }
     for (const f of fields) {
-      const update = (fieldSet: EditOp["fieldSet"]) => this.edit({ op: "updateField", background, field: f.name, fieldSet });
+      // Built before a rename by this tab? Use the field's new name.
+      const current = () => this.renamedFields.get(`${background}.${f.name}`) ?? f.name;
+      const update = (fieldSet: EditOp["fieldSet"]) => this.edit({ op: "updateField", background, field: current(), fieldSet });
       const type = select(f.type, FIELD_TYPES.map((t): [string, string] => [t, t]));
-      type.addEventListener("change", () => update({ type: type.value as FieldInfo["type"] }));
+      onCommit(type, () => update({ type: type.value as FieldInfo["type"] }));
       const body: HTMLElement[] = [
         row(
           "Name",
@@ -645,6 +664,7 @@ export class Editor {
             if (!name || name === f.name) return;
             if (this.openField === `${background}.${f.name}`) this.openField = `${background}.${name}`;
             update({ name });
+            this.renamedFields.set(`${background}.${f.name}`, name);
           }),
         ),
         row("Label", text(f.label ?? "", (label) => update({ label }), { placeholder: f.name })),
@@ -662,7 +682,7 @@ export class Editor {
       const check = (label: string, on: boolean, set: (b: boolean) => void) => {
         const c = el("input", { type: "checkbox", class: "checkbox" });
         c.checked = on;
-        c.addEventListener("change", () => set(c.checked));
+        onCommit(c, () => set(c.checked));
         checks.append(el("label", { class: "insp-check" }, c, label));
       };
       check("Required", !!f.required, (required) => update({ required }));
@@ -671,7 +691,7 @@ export class Editor {
       if (f.name !== info.key) {
         const del = el("button", { type: "button", class: "btn btn-danger" }, "Delete field");
         del.addEventListener("click", () => {
-          if (window.confirm(`Delete the field "${f.name}"? Its sample values go too.`)) this.edit({ op: "deleteField", background, field: f.name });
+          if (window.confirm(`Delete the field "${current()}"? Its sample values go too.`)) this.edit({ op: "deleteField", background, field: current() });
         });
         body.push(el("div", { class: "insp-actions insp-actions-tight" }, del));
       }
@@ -940,6 +960,18 @@ export function opForPath(path: string): EditOp | null {
   if (!m) return null;
   const owner: EditOp = m[1] === "cards" ? { card: m[2] } : { background: m[2] };
   return m[4] ? { ...owner, part: m[4] } : owner;
+}
+
+/**
+ * onCommit runs fn when a control's value is committed. A control the
+ * inspector has just replaced is ignored: removing a focused, edited input
+ * fires change with whatever was half typed, which the new control has
+ * taken over.
+ */
+function onCommit(control: HTMLElement, fn: () => void): void {
+  control.addEventListener("change", () => {
+    if (control.isConnected) fn();
+  });
 }
 
 /** usageLine says what an AI call used, e.g. "3 requests · 19.5K tokens · about $0.09". */
