@@ -291,14 +291,22 @@ var target = map[string]any{
 	"part":       map[string]any{"type": "string", "description": "Part ID, or empty"},
 }
 
-func tool(name, desc string, props map[string]any, required ...string) anthropic.BetaToolUnionParam {
+// maxStrictOptional is the API's limit on optional properties across all
+// strict tool schemas in a request; beyond it the request is refused.
+const maxStrictOptional = 24
+
+// tool declares an agent tool. A strict tool's inputs are sampled to match
+// its schema, but strict schemas may have only maxStrictOptional optional
+// properties between them, so a tool with many optional properties (edit)
+// is not strict and relies on run's checks alone.
+func tool(name, desc string, strict bool, props map[string]any, required ...string) anthropic.BetaToolUnionParam {
 	if required == nil {
 		required = []string{}
 	}
 	return anthropic.BetaToolUnionParam{OfTool: &anthropic.BetaToolParam{
 		Name:        name,
 		Description: anthropic.String(desc),
-		Strict:      anthropic.Bool(true),
+		Strict:      anthropic.Bool(strict),
 		// Stream tool inputs (a whole script, say) as they are written. The
 		// API then no longer validates them first, so run decodes strictly.
 		EagerInputStreaming: anthropic.Bool(true),
@@ -311,10 +319,10 @@ func tool(name, desc string, props map[string]any, required ...string) anthropic
 }
 
 var authorTools = []anthropic.BetaToolUnionParam{
-	tool("describe_stack", "Describe the working copy of the stack: cards, backgrounds with their fields and parts, sources.", map[string]any{}),
-	tool("read_script", "Read a script from the working copy. Leave card and background empty for the stack script; leave part empty for the card's or background's own script.", target, "card", "background", "part"),
-	tool("check", "Run the Patter checker over every script in the working copy and list the problems.", map[string]any{}),
-	tool("edit", "Apply one edit operation to the working copy. See the system prompt for the operations.", map[string]any{
+	tool("describe_stack", "Describe the working copy of the stack: cards, backgrounds with their fields and parts, sources.", true, map[string]any{}),
+	tool("read_script", "Read a script from the working copy. Leave card and background empty for the stack script; leave part empty for the card's or background's own script.", true, target, "card", "background", "part"),
+	tool("check", "Run the Patter checker over every script in the working copy and list the problems.", true, map[string]any{}),
+	tool("edit", "Apply one edit operation to the working copy. See the system prompt for the operations.", false, map[string]any{
 		"op": map[string]any{
 			"type":                 "object",
 			"additionalProperties": false,

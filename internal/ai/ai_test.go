@@ -265,7 +265,8 @@ func TestAuthor(t *testing.T) {
 		t.Errorf("stream = %v, max_tokens = %v", f.requests[0]["stream"], f.requests[0]["max_tokens"])
 	}
 	for _, tl := range f.requests[0]["tools"].([]any) {
-		if tool := tl.(map[string]any); tool["eager_input_streaming"] != true || tool["strict"] != true {
+		// edit has too many optional properties to be strict.
+		if tool := tl.(map[string]any); tool["eager_input_streaming"] != true || tool["strict"] != (tool["name"] != "edit") {
 			t.Errorf("tool %v: eager_input_streaming %v, strict %v", tool["name"], tool["eager_input_streaming"], tool["strict"])
 		}
 	}
@@ -487,5 +488,54 @@ func TestDescribe(t *testing.T) {
 	}
 	if c := New(Config{}); c.Model() != DefaultModel {
 		t.Errorf("default model = %s", c.Model())
+	}
+}
+
+// The API refuses a request whose strict tool schemas have more than
+// maxStrictOptional optional properties between them.
+func TestStrictToolsOptionalLimit(t *testing.T) {
+	var optional func(schema map[string]any) int
+	optional = func(schema map[string]any) int {
+		n := 0
+		required := map[string]bool{}
+		if req, ok := schema["required"].([]any); ok {
+			for _, r := range req {
+				required[r.(string)] = true
+			}
+		}
+		props, _ := schema["properties"].(map[string]any)
+		for name, p := range props {
+			if !required[name] {
+				n++
+			}
+			if sub, ok := p.(map[string]any); ok {
+				n += optional(sub)
+				if items, ok := sub["items"].(map[string]any); ok {
+					n += optional(items)
+				}
+			}
+		}
+		return n
+	}
+	total := 0
+	for _, tl := range authorTools {
+		var decoded struct {
+			Name        string         `json:"name"`
+			Strict      bool           `json:"strict"`
+			InputSchema map[string]any `json:"input_schema"`
+		}
+		b, err := json.Marshal(tl)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := json.Unmarshal(b, &decoded); err != nil {
+			t.Fatal(err)
+		}
+		if decoded.Strict {
+			total += optional(decoded.InputSchema)
+		}
+	}
+	if total > maxStrictOptional {
+		t.Errorf("strict tool schemas have %d optional properties; the API allows %d", total, maxStrictOptional)
 	}
 }

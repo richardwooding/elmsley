@@ -13,6 +13,10 @@ import (
 // little money, so it runs only when asked:
 //
 //	ELMSLEY_TEST_LIVE_AI=1 ANTHROPIC_API_KEY=… go test ./internal/ai -run TestLive -v
+//
+// or, logged in with the ant CLI:
+//
+//	env $(ant auth print-credentials --env) ELMSLEY_TEST_LIVE_AI=1 go test ./internal/ai -run TestLive -v
 func TestLive(t *testing.T) {
 	if os.Getenv("ELMSLEY_TEST_LIVE_AI") == "" {
 		t.Skip("set ELMSLEY_TEST_LIVE_AI=1 (and credentials) to call the real API")
@@ -28,6 +32,15 @@ func TestLive(t *testing.T) {
 		t.Errorf("ask = %v", v)
 	}
 	t.Logf("ask ai answered %v", v)
+
+	fix, err := c.Fix(ctx, ScriptContext{Path: "hello.pat", Source: "on start\n  say \"hello\n\nend start\n"}, "")
+	if err != nil {
+		t.Fatalf("fix: %v", err)
+	}
+	if fix.Script == "" || fix.Summary == "" {
+		t.Errorf("fix = %+v", fix)
+	}
+	t.Logf("fix: %s\n%s", fix.Summary, fix.Script)
 
 	dir := copyExample(t)
 	p, err := c.Author(ctx, dir, "Add a text part to the dashboard card that says how many refunds are pending, and fill it in when the card opens.",
