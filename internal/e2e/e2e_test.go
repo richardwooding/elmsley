@@ -69,8 +69,13 @@ func start(t *testing.T, replies ...string) *env {
 	ts := httptest.NewServer(srv)
 	t.Cleanup(ts.Close)
 
-	allocCtx, cancelAlloc := chromedp.NewExecAllocator(context.Background(),
-		append(chromedp.DefaultExecAllocatorOptions[:], chromedp.WindowSize(1400, 1000))...)
+	opts := append(chromedp.DefaultExecAllocatorOptions[:], chromedp.WindowSize(1400, 1000))
+	if os.Getenv("CI") != "" {
+		// CI runners (Ubuntu 24.04) block the user namespaces Chrome's
+		// sandbox needs; the tests load only their own local pages.
+		opts = append(opts, chromedp.NoSandbox)
+	}
+	allocCtx, cancelAlloc := chromedp.NewExecAllocator(context.Background(), opts...)
 	ctx, cancelCtx := chromedp.NewContext(allocCtx)
 	ctx, cancelTimeout := context.WithTimeout(ctx, 60*time.Second)
 	t.Cleanup(func() { cancelTimeout(); cancelCtx(); cancelAlloc() })
