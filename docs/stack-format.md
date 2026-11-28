@@ -6,6 +6,11 @@ A stack is a directory of YAML and Patter files, laid out so that changes
 diff cleanly in git and every script is an ordinary `.pat` file that
 `elmsley fmt` and `elmsley check` can work on.
 
+Files can be written by hand or by the editor. An edit rewrites only the
+files whose content it changes, and within a YAML file only the values that
+changed: comments, blank lines, key order, quoting and flow-style lists are
+kept. Files the editor creates use block style with two-space indentation.
+
 ## 1. Layout
 
 ```

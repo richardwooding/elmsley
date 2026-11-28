@@ -48,7 +48,7 @@ go run ./cmd/elmsley serve --role manager examples/refunds     # http://localhos
 
 **Stacks** (`internal/stack`, spec in `docs/stack-format.md`): directories of YAML and `.pat` files.
 - Loading is strict: unknown YAML keys are errors. Validation runs only once every file decodes.
-- `Save` is deterministic and removes only files the format owns.
+- `Save` writes only files whose content changed and removes only files the format owns. A changed YAML file is merged into its existing `yaml.Node` tree (`merge` in `save.go`: keys keep their order, list items match by `id`/`name`, equal scalars keep their spelling), then its blank lines are restored, so hand-written comments and style survive edits.
 - `Stack.Chain` gives the message path: part → card → background → stack.
 
 **Runtime** (`internal/runtime`):
@@ -63,7 +63,7 @@ go run ./cmd/elmsley serve --role manager examples/refunds     # http://localhos
 **Editing** (`internal/edit`):
 - Every change is an `edit.Op`, applied to a fresh `stack.Load` copy, validated, saved, then `rt.Reload`. A refused op writes nothing.
 - `Editor` holds the single-editor lock. `ApplyAll` is atomic.
-- **Undo/redo** keep the bytes of the files the format owns before and after each edit (not `Stack` values: `Save` does not round-trip hand-written YAML byte for byte). Undo restores them only if the files are still exactly as the edit left them; history belongs to the session holding the lock.
+- **Undo/redo** keep the bytes of the files the format owns before and after each edit (not `Stack` values, which would lose formatting). Undo restores them only if the files are still exactly as the edit left them; history belongs to the session holding the lock.
 - The browser editor and the AI agent both use these ops.
 
 **Server** (`internal/server`): one WebSocket and one `Session` per tab. The JSON protocol is documented in the package doc comment.

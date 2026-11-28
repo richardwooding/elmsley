@@ -107,6 +107,80 @@ func TestRoundTrip(t *testing.T) {
 	}
 }
 
+func TestSaveKeepsFormatting(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.CopyFS(dir, os.DirFS(example)); err != nil {
+		t.Fatal(err)
+	}
+	card := filepath.Join(dir, "cards/dashboard/card.yaml")
+	orig, _ := os.ReadFile(card)
+	commented := "# The first card.\n" + strings.Replace(string(orig), "    label: Pending refunds\n", "    label: Pending refunds # shown above the table\n", 1)
+	commented = strings.Replace(commented, "  - id: pending-amounts\n", "\n  # A chart of the same rows.\n  - id: pending-amounts\n", 1)
+	os.WriteFile(card, []byte(commented), 0o644)
+	files := func() map[string]string {
+		out := map[string]string{}
+		filepath.WalkDir(dir, func(path string, d os.DirEntry, err error) error {
+			if err == nil && !d.IsDir() {
+				data, _ := os.ReadFile(path)
+				rel, _ := filepath.Rel(dir, path)
+				out[rel] = string(data)
+			}
+			return err
+		})
+		return out
+	}
+	before := files()
+
+	// Saving an unchanged stack touches nothing, however its files are laid out.
+	s, err := Load(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := Save(s, dir); err != nil {
+		t.Fatal(err)
+	}
+	if after := files(); !reflect.DeepEqual(before, after) {
+		for rel := range before {
+			if before[rel] != after[rel] {
+				t.Errorf("%s changed:\n%s", rel, after[rel])
+			}
+		}
+	}
+
+	// A change rewrites only its own file, and only what changed in it.
+	s.Card("dashboard").Parts[0].Row = 3
+	if err := Save(s, dir); err != nil {
+		t.Fatal(err)
+	}
+	after := files()
+	for rel := range before {
+		if rel != "cards/dashboard/card.yaml" && before[rel] != after[rel] {
+			t.Errorf("%s changed", rel)
+		}
+	}
+	got := after["cards/dashboard/card.yaml"]
+	want := strings.Replace(commented, "    row: 2\n", "    row: 3\n", 1)
+	if got != want {
+		t.Errorf("card.yaml =\n%s\nwant\n%s", got, want)
+	}
+}
+
+func TestSaveNewSeed(t *testing.T) {
+	s, err := Load(example)
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := t.TempDir()
+	if err := Save(s, dir); err != nil {
+		t.Fatal(err)
+	}
+	got, _ := os.ReadFile(filepath.Join(dir, "seed/refund-request.yaml"))
+	first := strings.SplitN(string(got), "- id: 2", 2)[0]
+	if want := "- id: 1\n  customerId: 101\n  customerEmail: ada@example.com\n  orderId: 5001\n  amount: 120\n"; !strings.HasPrefix(first, want) || !strings.Contains(first, "createdAt: 2026-11-20\n") {
+		t.Errorf("seed starts:\n%s", first)
+	}
+}
+
 // writeStack creates a stack directory from relative paths to contents.
 func writeStack(t *testing.T, files map[string]string) string {
 	t.Helper()

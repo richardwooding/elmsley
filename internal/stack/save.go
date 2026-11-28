@@ -6,13 +6,17 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"reflect"
+	"slices"
 	"strings"
 
 	"go.yaml.in/yaml/v3"
 )
 
-// Save writes s to dir in the stack format. Output is deterministic, so
-// saving an unchanged stack produces no diff.
+// Save writes s to dir in the stack format. Only files whose content
+// changed are written, and a YAML file that changed is updated in place:
+// comments, key order, quoting and flow style survive wherever the content
+// they belong to is unchanged. New files are written in a fixed style.
 //
 // Files for things no longer in s are removed: the YAML, scripts and seed
 // files of deleted backgrounds, cards and parts, and scripts set to nil.
@@ -31,7 +35,11 @@ func Save(s *Stack, dir string) error {
 	}
 	for _, b := range s.Backgrounds {
 		if len(b.Seed) > 0 {
-			w.yaml(filepath.Join("seed", b.ID+".yaml"), b.Seed)
+			order := make([]string, len(b.Fields))
+			for i, f := range b.Fields {
+				order[i] = f.Name
+			}
+			w.yaml(filepath.Join("seed", b.ID+".yaml"), b.Seed, order...)
 		}
 	}
 	for _, c := range s.Cards {
@@ -48,30 +56,248 @@ type writer struct {
 	err error
 }
 
+// write writes data to rel, unless it already holds exactly that.
 func (w *writer) write(rel string, data []byte) {
 	if w.err != nil {
 		return
 	}
 	path := filepath.Join(w.dir, rel)
+	if old, err := os.ReadFile(path); err == nil && bytes.Equal(old, data) {
+		return
+	}
 	if w.err = os.MkdirAll(filepath.Dir(path), 0o755); w.err != nil {
 		return
 	}
 	w.err = os.WriteFile(path, data, 0o644)
 }
 
-func (w *writer) yaml(rel string, v any) {
+// yaml writes v to rel as YAML. If the file already holds the same content,
+// however it is laid out, it is left alone; if it differs, it is updated in
+// place (see merge). Keys of the records in a seed list follow keyOrder.
+func (w *writer) yaml(rel string, v any, keyOrder ...string) {
+	if w.err != nil {
+		return
+	}
+	node, err := toNode(v, keyOrder)
+	if err != nil {
+		w.err = err
+		return
+	}
+	data, err := marshal(node)
+	if err != nil {
+		w.err = err
+		return
+	}
+	old, err := os.ReadFile(filepath.Join(w.dir, rel))
+	if err != nil {
+		w.write(rel, data)
+		return
+	}
+	// Read the old file as the same type and render it the same way: if the
+	// result matches, nothing but its formatting differs.
+	prev := reflect.New(reflect.TypeOf(v))
+	if yaml.Unmarshal(old, prev.Interface()) == nil {
+		if n, err := toNode(prev.Elem().Interface(), keyOrder); err == nil {
+			if same, err := marshal(n); err == nil && bytes.Equal(same, data) {
+				return
+			}
+		}
+	}
+	var doc yaml.Node
+	if yaml.Unmarshal(old, &doc) == nil && doc.Kind == yaml.DocumentNode && len(doc.Content) == 1 {
+		doc.Content[0] = merge(doc.Content[0], node)
+		if merged, err := marshal(&doc); err == nil {
+			data = restoreBlankLines(old, merged)
+		}
+	}
+	w.write(rel, data)
+}
+
+// toNode encodes v as a YAML node, writing midnight-UTC timestamps as dates
+// and ordering the keys of mappings in a list by keyOrder.
+func toNode(v any, keyOrder []string) (*yaml.Node, error) {
+	var n yaml.Node
+	if err := n.Encode(v); err != nil {
+		return nil, err
+	}
+	tidyDates(&n)
+	if len(keyOrder) > 0 && n.Kind == yaml.SequenceNode {
+		for _, m := range n.Content {
+			orderKeys(m, keyOrder)
+		}
+	}
+	return &n, nil
+}
+
+func marshal(n *yaml.Node) ([]byte, error) {
 	var buf bytes.Buffer
 	enc := yaml.NewEncoder(&buf)
 	enc.SetIndent(2)
-	if err := enc.Encode(v); err != nil {
-		w.err = err
-		return
+	if err := enc.Encode(n); err != nil {
+		return nil, err
 	}
 	if err := enc.Close(); err != nil {
-		w.err = err
+		return nil, err
+	}
+	return buf.Bytes(), nil
+}
+
+// tidyDates writes timestamps at midnight UTC, which is how YAML dates such
+// as 2026-11-20 decode, as dates again.
+func tidyDates(n *yaml.Node) {
+	if n.Kind == yaml.ScalarNode && n.Tag == "!!timestamp" {
+		n.Value = strings.TrimSuffix(n.Value, "T00:00:00Z")
+	}
+	for _, c := range n.Content {
+		tidyDates(c)
+	}
+}
+
+// orderKeys sorts a mapping's keys by their place in order; keys not in it
+// keep their order, after the rest.
+func orderKeys(m *yaml.Node, order []string) {
+	if m.Kind != yaml.MappingNode {
 		return
 	}
-	w.write(rel, buf.Bytes())
+	rank := func(k string) int {
+		if i := slices.Index(order, k); i >= 0 {
+			return i
+		}
+		return len(order)
+	}
+	pairs := make([][2]*yaml.Node, 0, len(m.Content)/2)
+	for i := 0; i+1 < len(m.Content); i += 2 {
+		pairs = append(pairs, [2]*yaml.Node{m.Content[i], m.Content[i+1]})
+	}
+	slices.SortStableFunc(pairs, func(a, b [2]*yaml.Node) int { return rank(a[0].Value) - rank(b[0].Value) })
+	m.Content = m.Content[:0]
+	for _, p := range pairs {
+		m.Content = append(m.Content, p[0], p[1])
+	}
+}
+
+// merge updates old, a node read from a file, to hold new's content. What
+// is unchanged keeps old's nodes, with their comments and style: mapping
+// keys stay in old's order (new keys go at the end), list items are matched
+// by their id where they have one, and scalars equal in value are kept as
+// written.
+func merge(old, new *yaml.Node) *yaml.Node {
+	if old.Kind != new.Kind || old.Kind == yaml.AliasNode || old.Kind == yaml.DocumentNode {
+		return withComments(new, old)
+	}
+	switch new.Kind {
+	case yaml.MappingNode:
+		newVals := map[string]*yaml.Node{}
+		var newKeys []*yaml.Node
+		for i := 0; i+1 < len(new.Content); i += 2 {
+			newVals[new.Content[i].Value] = new.Content[i+1]
+			newKeys = append(newKeys, new.Content[i])
+		}
+		var out []*yaml.Node
+		seen := map[string]bool{}
+		for i := 0; i+1 < len(old.Content); i += 2 {
+			k := old.Content[i]
+			if nv, ok := newVals[k.Value]; ok && !seen[k.Value] {
+				seen[k.Value] = true
+				out = append(out, k, merge(old.Content[i+1], nv))
+			}
+		}
+		for _, k := range newKeys {
+			if !seen[k.Value] {
+				out = append(out, k, newVals[k.Value])
+			}
+		}
+		old.Content = out
+		return old
+	case yaml.SequenceNode:
+		byID := map[string]*yaml.Node{}
+		for _, item := range old.Content {
+			if id := idOf(item); id != "" {
+				byID[id] = item
+			}
+		}
+		out := make([]*yaml.Node, len(new.Content))
+		for i, item := range new.Content {
+			switch id := idOf(item); {
+			case id != "" && byID[id] != nil:
+				out[i] = merge(byID[id], item)
+			case id == "" && i < len(old.Content) && idOf(old.Content[i]) == "":
+				out[i] = merge(old.Content[i], item)
+			default:
+				out[i] = item
+			}
+		}
+		old.Content = out
+		return old
+	case yaml.ScalarNode:
+		var a, b any
+		if old.Decode(&a) == nil && new.Decode(&b) == nil && reflect.DeepEqual(a, b) {
+			return old
+		}
+	}
+	return withComments(new, old)
+}
+
+// restoreBlankLines puts back the blank lines of old that the YAML encoder
+// drops: one goes between two lines of out wherever old had blank lines
+// between the same two lines. Matching moves forward through both, so each
+// blank line lands once and in order. If the result reads differently (a
+// blank line inside a block scalar), out is returned unchanged.
+func restoreBlankLines(old, out []byte) []byte {
+	oldLines := strings.Split(string(old), "\n")
+	lines := strings.Split(string(out), "\n")
+	var res []string
+	j := 0 // next line of out to copy
+	for i := 1; i < len(oldLines)-1; i++ {
+		if strings.TrimSpace(oldLines[i]) != "" || strings.TrimSpace(oldLines[i-1]) == "" {
+			continue
+		}
+		prev := oldLines[i-1]
+		k := i + 1
+		for k < len(oldLines) && strings.TrimSpace(oldLines[k]) == "" {
+			k++
+		}
+		if k == len(oldLines) {
+			break
+		}
+		next := oldLines[k]
+		for m := j; m+1 < len(lines); m++ {
+			if lines[m] == prev && lines[m+1] == next {
+				res = append(res, lines[j:m+1]...)
+				res = append(res, "")
+				j = m + 1
+				break
+			}
+		}
+	}
+	res = append(res, lines[j:]...)
+	restored := []byte(strings.Join(res, "\n"))
+	var a, b any
+	if yaml.Unmarshal(out, &a) != nil || yaml.Unmarshal(restored, &b) != nil || !reflect.DeepEqual(a, b) {
+		return out
+	}
+	return restored
+}
+
+func withComments(n, from *yaml.Node) *yaml.Node {
+	n.HeadComment, n.LineComment, n.FootComment = from.HeadComment, from.LineComment, from.FootComment
+	return n
+}
+
+// idOf identifies a list item: a mapping's id (parts, seed records) or name
+// (fields); "" for anything else.
+func idOf(n *yaml.Node) string {
+	if n.Kind != yaml.MappingNode {
+		return ""
+	}
+	for _, key := range []string{"id", "name"} {
+		for i := 0; i+1 < len(n.Content); i += 2 {
+			if n.Content[i].Value == key {
+				return key + ":" + n.Content[i+1].Value
+			}
+		}
+	}
+	return ""
 }
 
 func (w *writer) script(rel string, s *Script) {
