@@ -63,7 +63,7 @@ the issues for what remains.
 - [x] Grid editing: drag to move and resize, keyboard nudging, column guides
 - [x] Inspector: part settings, add parts, cards, scripts; problems list
 - [x] Script editor with the checker's findings, jump to line
-- Undo and redo — [#4](https://github.com/richardwooding/elmsley/issues/4)
+- [x] Undo and redo — [#4](https://github.com/richardwooding/elmsley/issues/4)
 - Edit background schemas and data sources — [#12](https://github.com/richardwooding/elmsley/issues/12)
 - Syntax highlighting and inline error markers — [#13](https://github.com/richardwooding/elmsley/issues/13)
 

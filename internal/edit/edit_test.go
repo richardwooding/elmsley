@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"io/fs"
+	"maps"
 	"os"
 	"path/filepath"
 	"strings"
@@ -315,4 +316,111 @@ func TestEditorRecordsSurviveReload(t *testing.T) {
 	if stored.Get("reason") != interp.Text("edited before reload") {
 		t.Errorf("stored = %s", interp.FormatText(stored))
 	}
+}
+
+func TestUndo(t *testing.T) {
+	dir := copyExample(t)
+	s := load(t, dir)
+	rt, _ := runtime.New(s, runtime.NewMemStore(s))
+	ed := NewEditor(dir, rt)
+	if _, err := ed.Undo("a"); !errors.Is(err, ErrNotEditing) {
+		t.Errorf("undo without lock: %v", err)
+	}
+	ed.Lock("a", "Ada")
+	if _, err := ed.Undo("a"); err == nil || err.Error() != "there is nothing to undo" {
+		t.Errorf("undo with no history: %v", err)
+	}
+	start, err := readFiles(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	script := "on click\n  notify \"hi\"\nend click\n"
+	ops := []Op{
+		{Op: "addPart", Card: "dashboard", Part: "export", Set: &PartChanges{Kind: str("button"), Label: str("Export"), Row: num(12)}},
+		{Op: "setScript", Card: "dashboard", Part: "export", Script: &script},
+		{Op: "updatePart", Card: "dashboard", Part: "export", Set: &PartChanges{Label: str("Download")}},
+	}
+	var out Outcome
+	for _, op := range ops {
+		if out, err = ed.Apply("a", op); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if want := `Change part export on card dashboard: label to "Download"`; out.Undo != want || out.Redo != "" {
+		t.Errorf("after edits: undo %q, redo %q", out.Undo, out.Redo)
+	}
+
+	// Undoing every edit restores the files exactly, script file included.
+	var undid []string
+	for range ops {
+		out, err := ed.Undo("a")
+		if err != nil {
+			t.Fatal(err)
+		}
+		undid = append(undid, out.Undid)
+	}
+	if got := strings.Join(undid, "; "); got != `Change part export on card dashboard: label to "Download"; Write the script of part export on card dashboard; Add button "Export" to card dashboard` {
+		t.Errorf("undid: %s", got)
+	}
+	if now, _ := readFiles(dir); !maps.Equal(now, start) {
+		t.Error("undoing everything did not restore the files")
+	}
+	if exists(dir, "cards/dashboard/parts/export.pat") {
+		t.Error("the part's script is still on disk")
+	}
+	if u, r := ed.History("a"); u != "" || r != `Add button "Export" to card dashboard` {
+		t.Errorf("history after undo: %q, %q", u, r)
+	}
+
+	// Redo repeats them; the runtime serves the result.
+	for range ops {
+		if _, err := ed.Redo("a"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := ed.Redo("a"); err == nil || err.Error() != "there is nothing to redo" {
+		t.Errorf("redo past the end: %v", err)
+	}
+	if p := findPart(load(t, dir).Card("dashboard").Parts, "export"); p == nil || p.Label != "Download" || p.Script == nil {
+		t.Errorf("after redo: %+v", p)
+	}
+	sess, _ := rt.NewSession(ctx, quietClient{}, nil)
+	sess.GoToCard(ctx, "dashboard")
+	v, _ := sess.View(ctx)
+	if !strings.Contains(fmtParts(v), "export:Download") {
+		t.Errorf("runtime parts: %s", fmtParts(v))
+	}
+
+	// A new edit clears what could be redone.
+	ed.Undo("a")
+	out, _ = ed.Apply("a", Op{Op: "renameCard", Card: "dashboard", Name: "Home"})
+	if out.Redo != "" {
+		t.Errorf("redo after a new edit: %q", out.Redo)
+	}
+
+	// Files changed by something else end the history.
+	os.WriteFile(filepath.Join(dir, "cards/dashboard/card.pat"), []byte("on openCard\nend openCard\n"), 0o644)
+	if _, err := ed.Undo("a"); err == nil || !strings.Contains(err.Error(), "changed since") {
+		t.Errorf("undo after an outside change: %v", err)
+	}
+	if u, r := ed.History("a"); u != "" || r != "" {
+		t.Errorf("history after an outside change: %q, %q", u, r)
+	}
+
+	// Another editor starts with no history.
+	ed.Apply("a", Op{Op: "renameCard", Card: "dashboard", Name: "Start"})
+	ed.Unlock("a")
+	ed.Lock("b", "Bo")
+	if u, _ := ed.History("b"); u != "" {
+		t.Errorf("new editor's history: %q", u)
+	}
+}
+
+func fmtParts(v *runtime.View) string {
+	var out []string
+	for _, p := range v.Parts {
+		out = append(out, p.ID+":"+p.Label)
+	}
+	return strings.Join(out, " ")
 }

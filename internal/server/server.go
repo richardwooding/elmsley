@@ -18,6 +18,7 @@
 //	{"type":"editStart"} {"type":"editStop"}
 //	{"type":"edit",   "op":{"op":"updatePart", "card":"dashboard", "part":"refresh", "set":{"row":3}}}
 //	{"type":"script", "op":{"card":"dashboard", "part":"refresh"}}   fetch a script to edit
+//	{"type":"undo"} {"type":"redo"}         this tab's own edits
 //
 // AI (when the server has an AI client):
 //
@@ -218,7 +219,7 @@ func (s *Server) serveWS(w http.ResponseWriter, r *http.Request) {
 		case m := <-c.events:
 			var err error
 			switch m.Type {
-			case "editStart", "editStop", "edit", "script":
+			case "editStart", "editStop", "edit", "script", "undo", "redo":
 				err = s.handleEdit(ctx, c, m)
 			case "aiAuthor", "aiApply", "aiDiscard", "aiScript":
 				err = s.handleAI(ctx, c, m)
@@ -253,10 +254,24 @@ func (s *Server) handleEdit(ctx context.Context, c *conn, m inMsg) error {
 		if err != nil {
 			return err
 		}
-		return c.send(ctx, outMsg{Type: "edited", Outcome: &edit.Outcome{Diagnostics: diags}})
+		out := edit.Outcome{Diagnostics: diags}
+		out.Undo, out.Redo = ed.History(c.id)
+		return c.send(ctx, outMsg{Type: "edited", Outcome: &out})
 	case "editStop":
 		ed.Unlock(c.id)
 		s.broadcastEditor(ctx)
+		return nil
+	case "undo", "redo":
+		step := ed.Undo
+		if m.Type == "redo" {
+			step = ed.Redo
+		}
+		out, err := step(c.id)
+		if err != nil {
+			return err
+		}
+		c.send(ctx, outMsg{Type: "edited", Outcome: &out})
+		s.refreshOthers(c)
 		return nil
 	}
 	if m.Op == nil {

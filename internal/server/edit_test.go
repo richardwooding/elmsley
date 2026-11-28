@@ -151,6 +151,24 @@ func TestEditing(t *testing.T) {
 		t.Errorf("missing op: %s", got)
 	}
 
+	// Undo and redo reverse and repeat this tab's edits.
+	ada.send(map[string]any{"type": "undo"})
+	msgs = ada.until("view")
+	if o := msgs[0].Outcome; msgs[0].Type != "edited" || o.Undid != "Write the script of part button on card dashboard" || o.Redo != o.Undid || o.Undo != `Add button "Export" to card dashboard` {
+		t.Errorf("undo: %s %+v", summary(msgs), msgs[0].Outcome)
+	}
+	if v := msgs[len(msgs)-1].View; v.Parts[len(v.Parts)-1].HasScript {
+		t.Error("undo should remove the script")
+	}
+	ada.send(map[string]any{"type": "redo"})
+	if msgs = ada.until("view"); msgs[0].Outcome == nil || msgs[0].Outcome.Redid != "Write the script of part button on card dashboard" {
+		t.Errorf("redo: %s", summary(msgs))
+	}
+	ada.send(map[string]any{"type": "redo"})
+	if got := summary(ada.until("view")); got != "error:there is nothing to redo | view:Dashboard" {
+		t.Errorf("redo past the end: %s", got)
+	}
+
 	// Stopping, or leaving, releases the lock for everyone.
 	ada.send(map[string]any{"type": "editStop"})
 	ada.untilEditor()

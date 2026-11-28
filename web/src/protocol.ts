@@ -72,6 +72,10 @@ export interface Outcome {
   result: { part?: string; card?: string };
   diagnostics: Diagnostic[] | null;
   reloadError?: string;
+  undo?: string; // what undo would undo
+  redo?: string;
+  undid?: string; // what an undo just undid
+  redid?: string;
 }
 
 export interface PartChanges {
@@ -127,7 +131,7 @@ export type ClientMsg =
   | { type: "go"; card: string }
   | { type: "save" | "revert" | "new" | "delete" }
   | { type: "answer"; id: number; ok: boolean; value?: string }
-  | { type: "editStart" | "editStop" }
+  | { type: "editStart" | "editStop" | "undo" | "redo" }
   | { type: "edit" | "script"; op: EditOp }
   | { type: "aiAuthor"; request: string; focus: { card?: string; background?: string } }
   | { type: "aiCancel" | "aiApply" | "aiDiscard" }

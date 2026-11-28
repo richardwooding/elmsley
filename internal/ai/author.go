@@ -177,7 +177,7 @@ func (w *workingCopy) run(name string, input []byte, step func(string)) (string,
 		if err := json.Unmarshal(input, &in); err != nil {
 			return fail("bad input: %v", err)
 		}
-		step("Reading " + scriptName(in))
+		step("Reading " + edit.ScriptName(in))
 		src, err := scriptSource(w.s, in)
 		if err != nil {
 			return fail("%v", err)
@@ -203,7 +203,7 @@ func (w *workingCopy) run(name string, input []byte, step func(string)) (string,
 		if err := json.Unmarshal(input, &in); err != nil {
 			return fail("bad input: %v", err)
 		}
-		step(describeOp(in.Op))
+		step(edit.Describe(in.Op))
 		res, err := w.apply(in.Op)
 		if err != nil {
 			return fail("edit refused: %v", err)
@@ -342,82 +342,7 @@ var authorTools = []anthropic.BetaToolUnionParam{
 func describeOps(ops []edit.Op) []string {
 	out := make([]string, len(ops))
 	for i, op := range ops {
-		out[i] = describeOp(op)
+		out[i] = edit.Describe(op)
 	}
 	return out
-}
-
-func owner(op edit.Op) string {
-	switch {
-	case op.Card != "":
-		return "card " + op.Card
-	case op.Background != "":
-		return "background " + op.Background
-	}
-	return "the stack"
-}
-
-func scriptName(op edit.Op) string {
-	if op.Part != "" {
-		return fmt.Sprintf("the script of part %s on %s", op.Part, owner(op))
-	}
-	return "the script of " + owner(op)
-}
-
-// describeOp says what an edit does, for the person reviewing it.
-func describeOp(op edit.Op) string {
-	switch op.Op {
-	case "addPart":
-		kind, label := "part", ""
-		if op.Set != nil && op.Set.Kind != nil {
-			kind = *op.Set.Kind
-		}
-		if op.Set != nil && op.Set.Label != nil && *op.Set.Label != "" {
-			label = fmt.Sprintf(" %q", *op.Set.Label)
-		}
-		return fmt.Sprintf("Add %s%s to %s", kind, label, owner(op))
-	case "updatePart":
-		var what []string
-		if s := op.Set; s != nil {
-			if s.Label != nil {
-				what = append(what, fmt.Sprintf("label to %q", *s.Label))
-			}
-			if s.Kind != nil {
-				what = append(what, "kind to "+*s.Kind)
-			}
-			if s.Bind != nil {
-				what = append(what, fmt.Sprintf("field to %q", *s.Bind))
-			}
-			if s.Row != nil || s.Col != nil || s.Span != nil || s.Height != nil {
-				what = append(what, "position or size")
-			}
-			if s.Visible != nil {
-				what = append(what, fmt.Sprintf("visible to %v", *s.Visible))
-			}
-			if s.Enabled != nil {
-				what = append(what, fmt.Sprintf("enabled to %v", *s.Enabled))
-			}
-			if s.Props != nil {
-				what = append(what, "settings")
-			}
-		}
-		if len(what) == 0 {
-			return fmt.Sprintf("Update part %s on %s", op.Part, owner(op))
-		}
-		return fmt.Sprintf("Change part %s on %s: %s", op.Part, owner(op), strings.Join(what, ", "))
-	case "deletePart":
-		return fmt.Sprintf("Delete part %s from %s", op.Part, owner(op))
-	case "setScript":
-		if op.Script != nil && strings.TrimSpace(*op.Script) == "" {
-			return "Remove " + scriptName(op)
-		}
-		return "Write " + scriptName(op)
-	case "addCard":
-		return fmt.Sprintf("Add card %q", op.Name)
-	case "renameCard":
-		return fmt.Sprintf("Rename card %s to %q", op.Card, op.Name)
-	case "deleteCard":
-		return "Delete card " + op.Card
-	}
-	return "Edit: " + op.Op
 }

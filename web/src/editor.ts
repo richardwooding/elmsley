@@ -19,6 +19,8 @@ export class Editor {
   private openScript: ScriptEditor | null = null;
   private inspectorKey = ""; // what the inspector last showed, to skip needless rebuilds
   private inspectorFor = ""; // which part or card it is about
+  private undoLabel = ""; // what undo would undo; "" for nothing
+  private redoLabel = "";
 
   // The AI panel's state lives here, as the inspector is rebuilt often.
   private aiDraft = "";
@@ -56,6 +58,11 @@ export class Editor {
     this.diagnostics = o.diagnostics ?? [];
     if (o.result.part) this.selected = o.result.part;
     if (o.reloadError) toast(`Saved, but not running until fixed: ${o.reloadError}`, "error");
+    if (o.undid) toast(`Undid: ${o.undid}`);
+    if (o.redid) toast(`Redid: ${o.redid}`);
+    this.undoLabel = o.undo ?? "";
+    this.redoLabel = o.redo ?? "";
+    this.renderToolbar();
     this.inspectorKey = ""; // rebuild
     this.openScript?.showDiagnostics(this.diagnostics);
     if (this.r.view) this.renderInspector(this.r.view);
@@ -112,8 +119,18 @@ export class Editor {
     }
     let button: HTMLButtonElement;
     if (st.editing) {
+      const mod = /Mac|iPhone|iPad/.test(navigator.platform) ? "⌘" : "Ctrl+";
+      const history = (type: "undo" | "redo", label: string, keys: string) => {
+        const name = type === "undo" ? "Undo" : "Redo";
+        const b = el("button", { type: "button", class: "btn", title: label ? `${name}: ${label} (${keys})` : `Nothing to ${type}` }, name);
+        b.disabled = !label;
+        b.addEventListener("click", () => this.send({ type }));
+        return b;
+      };
       button = el("button", { type: "button", class: "btn btn-primary" }, "Done");
       button.addEventListener("click", () => this.send({ type: "editStop" }));
+      this.r.toolbar.replaceChildren(history("undo", this.undoLabel, `${mod}Z`), history("redo", this.redoLabel, `${mod}Shift+Z`), button);
+      return;
     } else if (st.by) {
       button = el("button", { type: "button", class: "btn", disabled: "" }, `${st.by} is editing`);
     } else {
@@ -238,9 +255,16 @@ export class Editor {
   }
 
   private onKey(e: KeyboardEvent): void {
-    if (!this.state.editing || !this.selected || document.querySelector("dialog[open]")) return;
+    if (!this.state.editing || document.querySelector("dialog[open]")) return;
     const target = e.target as HTMLElement;
-    if (target.closest("input, textarea, select")) return;
+    if (target.closest("input, textarea, select")) return; // their own undo
+    const key = e.key.toLowerCase();
+    if ((e.metaKey || e.ctrlKey) && !e.altKey && (key === "z" || (key === "y" && e.ctrlKey))) {
+      e.preventDefault();
+      this.send({ type: key === "y" || e.shiftKey ? "redo" : "undo" });
+      return;
+    }
+    if (!this.selected) return;
     const p = this.part(this.selected);
     const v = this.r.view;
     if (!p || !v) return;

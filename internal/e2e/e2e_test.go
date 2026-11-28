@@ -303,7 +303,7 @@ func TestBrowse(t *testing.T) {
 func TestEditMode(t *testing.T) {
 	e := start(t)
 	e.run(chromedp.Navigate(e.url + "/?edit#dashboard"))
-	e.waitText(".topbar-actions button", "Done")
+	e.waitText(".topbar-actions button:last-child", "Done")
 	e.waitFor(`!document.querySelector(".inspector").hidden && document.querySelectorAll(".guide").length === 12`)
 
 	// Add a button from the palette; it is saved and selected.
@@ -349,7 +349,7 @@ func TestEditMode(t *testing.T) {
 
 	// Done leaves edit mode.
 	e.click("Done")
-	e.waitText(".topbar-actions button", "Edit")
+	e.waitText(".topbar-actions button:last-child", "Edit")
 	e.waitFor(`document.querySelector(".inspector").hidden && document.querySelectorAll(".guide").length === 0`)
 }
 
@@ -383,7 +383,7 @@ func TestChart(t *testing.T) {
 
 	// In edit mode, the inspector switches it to a line chart.
 	e.run(chromedp.Navigate(e.url + "/?edit#dashboard"))
-	e.waitText(".topbar-actions button", "Done")
+	e.waitText(".topbar-actions button:last-child", "Done")
 	e.run(chromedp.Click(css(chart + ` .edit-overlay`)))
 	e.waitFor(`[...document.querySelectorAll(".inspector .insp-row span")].some(s => s.textContent === "Chart type")`)
 	eval[bool](e, `(() => {
@@ -407,7 +407,7 @@ func TestEmbed(t *testing.T) {
 	t.Cleanup(page.Close)
 	e := start(t)
 	e.run(chromedp.Navigate(e.url + "/?edit#dashboard"))
-	e.waitText(".topbar-actions button", "Done")
+	e.waitText(".topbar-actions button:last-child", "Done")
 
 	// Add an embed from the palette and give it an address.
 	e.click("embed")
@@ -460,10 +460,32 @@ func (e *env) screenshot(sel, name string) {
 	}
 }
 
+func TestUndo(t *testing.T) {
+	e := start(t)
+	e.run(chromedp.Navigate(e.url + "/?edit#dashboard"))
+	e.waitText(".topbar-actions button:last-child", "Done")
+	e.waitFor(`document.querySelector(".topbar-actions button").disabled`)
+
+	// Add a button, then undo it from the keyboard.
+	e.click("button")
+	e.eventually("the new button on disk", func(s *stack.Stack) bool { return part(s.Card("dashboard").Parts, "button") != nil })
+	e.waitFor(`document.querySelector(".topbar-actions button").title.startsWith('Undo: Add button "Button"')`)
+	e.run(chromedp.KeyEvent("z", chromedp.KeyModifiers(chromedp.ModifierCtrl)))
+	e.eventually("the button undone", func(s *stack.Stack) bool { return part(s.Card("dashboard").Parts, "button") == nil })
+	e.waitFor(`[...document.querySelectorAll(".toast")].some(t => t.textContent === 'Undid: Add button "Button" to card dashboard')`)
+	e.waitFor(`!document.querySelector('[data-part="button"]')`)
+
+	// Redo puts it back.
+	e.click("Redo")
+	e.eventually("the button redone", func(s *stack.Stack) bool { return part(s.Card("dashboard").Parts, "button") != nil })
+	e.waitFor(`!!document.querySelector('[data-part="button"]')`)
+	e.waitFor(`document.querySelectorAll(".topbar-actions button")[1].disabled`)
+}
+
 func TestScriptEditor(t *testing.T) {
 	e := start(t)
 	e.run(chromedp.Navigate(e.url + "/?edit#dashboard"))
-	e.waitText(".topbar-actions button", "Done")
+	e.waitText(".topbar-actions button:last-child", "Done")
 
 	e.click("Card script")
 	e.waitFor(`document.querySelector("dialog[open] textarea.code")?.value.includes("on openCard")`)

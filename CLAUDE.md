@@ -63,6 +63,7 @@ go run ./cmd/elmsley serve --role manager examples/refunds     # http://localhos
 **Editing** (`internal/edit`):
 - Every change is an `edit.Op`, applied to a fresh `stack.Load` copy, validated, saved, then `rt.Reload`. A refused op writes nothing.
 - `Editor` holds the single-editor lock. `ApplyAll` is atomic.
+- **Undo/redo** keep the bytes of the files the format owns before and after each edit (not `Stack` values: `Save` does not round-trip hand-written YAML byte for byte). Undo restores them only if the files are still exactly as the edit left them; history belongs to the session holding the lock.
 - The browser editor and the AI agent both use these ops.
 
 **Server** (`internal/server`): one WebSocket and one `Session` per tab. The JSON protocol is documented in the package doc comment.
