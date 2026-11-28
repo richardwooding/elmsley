@@ -98,6 +98,24 @@ export interface Proposal {
   ops: EditOp[] | null;
   changes: string[] | null;
   diagnostics: Diagnostic[] | null;
+  usage?: Usage;
+}
+
+/** What an AI call used; see internal/ai/usage.go. */
+export interface Usage {
+  requests: number;
+  inputTokens: number;
+  cacheReadTokens: number;
+  cacheWriteTokens: number;
+  outputTokens: number;
+  costUSD: number;
+  unpriced?: boolean;
+}
+
+export interface AIResult {
+  explanation?: string;
+  usage?: Usage;
+  fix?: { script: string; summary: string; usage?: Usage };
 }
 
 /** An edit operation; see internal/edit/edit.go. */
@@ -121,7 +139,7 @@ export type ServerMsg =
   | { type: "script"; script: { path: string; text: string } }
   | { type: "aiStep"; message: string }
   | { type: "aiProposal"; proposal: Proposal | null }
-  | { type: "aiResult"; explanation?: string; fix?: { script: string; summary: string } };
+  | ({ type: "aiResult" } & AIResult);
 
 export type Direction = "next" | "previous" | "first" | "last";
 

@@ -27,6 +27,7 @@ type Proposal struct {
 	Ops         []edit.Op         `json:"ops"`
 	Changes     []string          `json:"changes"` // one plain description per op
 	Diagnostics []edit.Diagnostic `json:"diagnostics"`
+	Usage       Usage             `json:"usage"`
 }
 
 // maxTurns bounds the agent's tool-use loop.
@@ -70,6 +71,8 @@ func (c *Client) Author(ctx context.Context, dir, request string, focus Focus, o
 	if err != nil {
 		return nil, err
 	}
+	var usage Usage
+	defer c.report("author", &usage)
 	step := func(s string) {
 		if onStep != nil {
 			onStep(s)
@@ -98,7 +101,7 @@ func (c *Client) Author(ctx context.Context, dir, request string, focus Focus, o
 			Tools:        authorTools,
 			Messages:     messages,
 			OutputConfig: anthropic.BetaOutputConfigParam{Effort: anthropic.BetaOutputConfigEffortHigh},
-		})
+		}, &usage)
 		if err != nil {
 			return nil, err
 		}
@@ -119,6 +122,7 @@ func (c *Client) Author(ctx context.Context, dir, request string, focus Focus, o
 				Ops:         w.ops,
 				Changes:     describeOps(w.ops),
 				Diagnostics: edit.Diagnose(w.s),
+				Usage:       usage,
 			}, nil
 		}
 		messages = append(messages, anthropic.NewBetaUserMessage(results...))

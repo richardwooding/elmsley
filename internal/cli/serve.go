@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"os"
 	"os/user"
+	"sync"
 	"time"
 
 	"github.com/richardwooding/elmsley/internal/ai"
@@ -133,7 +134,13 @@ func serveCmd(ctx context.Context, args []string, stdout, stderr io.Writer) int 
 	rt.Sources = sources
 	var model *ai.Client
 	if *useAI {
-		cfg := ai.Config{}
+		// Log what each AI feature call used, and roughly what it cost.
+		var logMu sync.Mutex
+		cfg := ai.Config{OnUsage: func(feature string, u ai.Usage) {
+			logMu.Lock()
+			defer logMu.Unlock()
+			fmt.Fprintf(stderr, "ai: %s: %s\n", feature, u)
+		}}
 		if ws != nil && ws.AI != nil {
 			cfg.Model, cfg.APIKey = ws.AI.Model, ws.AI.APIKey
 		}

@@ -38,7 +38,8 @@
 //	{"type":"script", "script":{"path":"…", "text":"…"}}
 //	{"type":"aiStep", "message":"Add button \"Export\" to card dashboard"}   progress
 //	{"type":"aiProposal", "proposal":{…}}   see ai.Proposal; null once applied or discarded
-//	{"type":"aiResult", "explanation":"…"} or {"type":"aiResult", "fix":{"script":"…", "summary":"…"}}
+//	{"type":"aiResult", "explanation":"…", "usage":{…}} or {"type":"aiResult", "fix":{"script":"…", "summary":"…", "usage":{…}}}
+//	                                        usage: see ai.Usage (also in aiProposal)
 //
 // After an edit every tab receives a fresh view.
 //
@@ -132,6 +133,7 @@ type outMsg struct {
 
 	Proposal    *ai.Proposal `json:"proposal"`
 	Explanation string       `json:"explanation,omitempty"`
+	Usage       *ai.Usage    `json:"usage,omitempty"`
 	Fix         *ai.Fix      `json:"fix,omitempty"`
 }
 
@@ -363,11 +365,11 @@ func (s *Server) handleAI(ctx context.Context, c *conn, m inMsg) error {
 		}
 		switch m.Mode {
 		case "explain":
-			text, err := model.Explain(ctx, sc)
+			text, usage, err := model.Explain(ctx, sc)
 			if err != nil {
 				return err
 			}
-			return c.send(ctx, outMsg{Type: "aiResult", Explanation: text})
+			return c.send(ctx, outMsg{Type: "aiResult", Explanation: text, Usage: &usage})
 		case "fix":
 			fix, err := model.Fix(ctx, sc, m.Instruction)
 			if err != nil {

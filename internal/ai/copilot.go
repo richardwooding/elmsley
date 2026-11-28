@@ -62,21 +62,24 @@ func copilotParams(user string) anthropic.BetaMessageNewParams {
 }
 
 // Explain describes what a script does, and what its problems mean.
-func (c *Client) Explain(ctx context.Context, sc ScriptContext) (string, error) {
+func (c *Client) Explain(ctx context.Context, sc ScriptContext) (string, Usage, error) {
 	p := copilotParams(sc.prompt("Explain what this script does, in a few short plain sentences for the person who maintains it. " +
 		"Mention which messages it handles and what each does. If the checker found problems, explain each one and how to fix it."))
 	p.OutputConfig = anthropic.BetaOutputConfigParam{Effort: anthropic.BetaOutputConfigEffortLow}
-	msg, err := c.send(ctx, p)
+	var usage Usage
+	defer c.report("explain", &usage)
+	msg, err := c.send(ctx, p, &usage)
 	if err != nil {
-		return "", err
+		return "", usage, err
 	}
-	return strings.TrimSpace(text(msg)), nil
+	return strings.TrimSpace(text(msg)), usage, nil
 }
 
 // Fix is a proposed new version of a script.
 type Fix struct {
 	Script  string `json:"script"`
 	Summary string `json:"summary"`
+	Usage   Usage  `json:"usage"`
 }
 
 // Fix rewrites a script to fix its problems, or to do what instruction asks.
@@ -99,11 +102,13 @@ func (c *Client) Fix(ctx context.Context, sc ScriptContext, instruction string) 
 			"additionalProperties": false,
 		}},
 	}
-	msg, err := c.send(ctx, p)
+	var usage Usage
+	defer c.report("fix", &usage)
+	msg, err := c.send(ctx, p, &usage)
 	if err != nil {
 		return nil, err
 	}
-	var fix Fix
+	fix := Fix{Usage: usage}
 	if err := json.Unmarshal([]byte(text(msg)), &fix); err != nil {
 		return nil, fmt.Errorf("the AI's answer was not valid JSON: %w", err)
 	}

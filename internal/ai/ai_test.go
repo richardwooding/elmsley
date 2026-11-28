@@ -369,10 +369,20 @@ func TestCopilot(t *testing.T) {
 		message("end_turn", textBlock(`nope`)),
 	}}
 	c := f.start(t)
+	var reported []string
+	c.onUsage = func(feature string, u Usage) { reported = append(reported, feature) }
+	defer func() {
+		if len(reported) < 2 || reported[0] != "explain" || reported[1] != "fix" {
+			t.Errorf("usage reported for %v", reported)
+		}
+	}()
 
-	explanation, err := c.Explain(ctx, sc)
+	explanation, usage, err := c.Explain(ctx, sc)
 	if err != nil || explanation != "It shows a note when the card opens. `nope` is never set." {
 		t.Errorf("explain = %q %v", explanation, err)
+	}
+	if usage.Requests != 1 || usage.InputTokens != 10 || usage.OutputTokens != 5 || usage.CostUSD == 0 {
+		t.Errorf("explain usage = %+v", usage)
 	}
 	user := jsonOf(f.requests[0]["messages"])
 	if !strings.Contains(user, `line 2, column 10: error: nope is not set`) || strings.Contains(user, "elsewhere") || !strings.Contains(user, `\"refund-request\"`) {

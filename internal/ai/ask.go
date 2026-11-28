@@ -29,6 +29,8 @@ func (c *Client) Ask(ctx context.Context, prompt string, data interp.Value, as a
 		}
 		user += "\n\nContext (JSON):\n" + string(js)
 	}
+	var usage Usage
+	defer c.report("ask ai", &usage)
 	msg, err := c.send(ctx, anthropic.BetaMessageNewParams{
 		MaxTokens: 16000,
 		System:    []anthropic.BetaTextBlockParam{{Text: askSystem}},
@@ -37,7 +39,7 @@ func (c *Client) Ask(ctx context.Context, prompt string, data interp.Value, as a
 			Effort: anthropic.BetaOutputConfigEffortLow, // scripts wait on the answer
 			Format: anthropic.BetaJSONOutputFormatParam{Schema: wrap(schema)},
 		},
-	})
+	}, &usage)
 	if err != nil {
 		return nil, err
 	}

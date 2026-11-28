@@ -4,7 +4,7 @@
 // files and sends everyone a fresh view.
 
 import { type Mark, renderCode } from "./highlight";
-import type { ClientMsg, Diagnostic, EditOp, EditorState, Outcome, PartChanges, PartView, Proposal, View } from "./protocol";
+import type { AIResult, ClientMsg, Diagnostic, EditOp, EditorState, Outcome, PartChanges, PartView, Proposal, Usage, View } from "./protocol";
 import type { Renderer } from "./render";
 import { dialog, el, toast } from "./ui";
 
@@ -81,7 +81,7 @@ export class Editor {
     this.refreshInspector();
   }
 
-  onAIResult(r: { explanation?: string; fix?: { script: string; summary: string } }): void {
+  onAIResult(r: AIResult): void {
     this.openScript?.showAIResult(r);
   }
 
@@ -452,6 +452,7 @@ export class Editor {
           : el("p", { class: "insp-note" }, "No changes."),
         ...(problems > 0 ? [el("p", { class: "ai-warn" }, `${problems} problem${problems === 1 ? "" : "s"} would remain after applying.`)] : []),
         el("div", { class: "insp-actions" }, ...(changes.length > 0 ? [apply] : []), discard),
+        ...usageLine(p.usage),
       );
       return [box];
     }
@@ -697,14 +698,14 @@ class ScriptEditor {
   }
 
   /** showAIResult shows an explanation, or puts a fix in the editor (unsaved). Null clears it. */
-  showAIResult(r: { explanation?: string; fix?: { script: string; summary: string } } | null): void {
+  showAIResult(r: AIResult | null): void {
     if (!r) {
       this.aiOut.hidden = true;
       return;
     }
     this.aiOut.hidden = false;
     if (r.explanation !== undefined) {
-      this.aiOut.replaceChildren(el("p", { class: "ai-summary" }, r.explanation));
+      this.aiOut.replaceChildren(el("p", { class: "ai-summary" }, r.explanation), ...usageLine(r.usage));
       return;
     }
     if (r.fix) {
@@ -716,7 +717,7 @@ class ScriptEditor {
         this.beforeAI = null;
         this.aiOut.hidden = true;
       });
-      this.aiOut.replaceChildren(el("p", { class: "ai-summary" }, `${r.fix.summary} Not saved yet: review it, then Save.`), undo);
+      this.aiOut.replaceChildren(el("p", { class: "ai-summary" }, `${r.fix.summary} Not saved yet: review it, then Save.`), undo, ...usageLine(r.fix.usage));
     }
   }
 
@@ -753,6 +754,20 @@ export function opForPath(path: string): EditOp | null {
   if (!m) return null;
   const owner: EditOp = m[1] === "cards" ? { card: m[2] } : { background: m[2] };
   return m[4] ? { ...owner, part: m[4] } : owner;
+}
+
+/** usageLine says what an AI call used, e.g. "3 requests · 19.5K tokens · about $0.09". */
+function usageLine(u: Usage | undefined): HTMLElement[] {
+  if (!u || u.requests === 0) return [];
+  const tokens = u.inputTokens + u.cacheReadTokens + u.cacheWriteTokens + u.outputTokens;
+  const compact = new Intl.NumberFormat(undefined, { notation: "compact", maximumFractionDigits: 1 }).format(tokens);
+  let cost: string;
+  if (u.unpriced && u.costUSD === 0) cost = "cost unknown";
+  else if (u.unpriced) cost = `at least $${u.costUSD.toFixed(2)}`;
+  else if (u.costUSD < 0.005) cost = "under $0.01";
+  else cost = `about $${u.costUSD.toFixed(2)}`;
+  const title = `${u.inputTokens} input, ${u.cacheReadTokens} cache read, ${u.cacheWriteTokens} cache write, ${u.outputTokens} output tokens; estimated from list prices`;
+  return [el("p", { class: "ai-usage", title }, `${u.requests} request${u.requests === 1 ? "" : "s"} · ${compact} tokens · ${cost}`)];
 }
 
 function clamp(n: number, lo: number, hi: number): number {

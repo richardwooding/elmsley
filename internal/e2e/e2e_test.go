@@ -558,6 +558,9 @@ func TestAIPanel(t *testing.T) {
 	if got := e.text(".ai-changes li"); got != `Add button "Export" to card dashboard` {
 		t.Errorf("change = %q", got)
 	}
+	if got := e.text(".ai-usage"); got != "2 requests · 4 tokens · under $0.01" {
+		t.Errorf("usage = %q", got)
+	}
 	if s, _ := stack.Load(e.dir); part(s.Card("dashboard").Parts, "export") != nil {
 		t.Fatal("a proposal must not be saved before Apply")
 	}

@@ -549,6 +549,7 @@ body {
 .ai-bar .ai-instruction { flex: 1; }
 .ai-out { margin-top: 10px; padding: 10px 12px; border-radius: 6px; background: var(--accent-soft); font-size: 13px; }
 .ai-out .ai-summary { margin: 0; }
+.ai-usage { margin: 8px 0 0; font-size: 12px; color: var(--text-3); font-variant-numeric: tabular-nums; }
 
 /* Small screens: one column, parts in order. */
 

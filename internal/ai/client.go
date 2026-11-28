@@ -31,12 +31,17 @@ type Config struct {
 	Model   string // default DefaultModel
 	APIKey  string // optional; otherwise the SDK's usual credential lookup
 	BaseURL string // optional; for tests
+	// OnUsage, if set, is called after each feature call (feature is
+	// "author", "explain", "fix" or "ask ai") with what it used, even if
+	// it failed. It may be called concurrently.
+	OnUsage func(feature string, u Usage)
 }
 
 // Client calls Claude for Elmsley's AI features. It is safe for concurrent use.
 type Client struct {
-	api   anthropic.Client
-	model string
+	api     anthropic.Client
+	model   string
+	onUsage func(string, Usage)
 }
 
 // New returns a client.
@@ -52,16 +57,16 @@ func New(cfg Config) *Client {
 	if model == "" {
 		model = DefaultModel
 	}
-	return &Client{api: anthropic.NewClient(opts...), model: model}
+	return &Client{api: anthropic.NewClient(opts...), model: model, onUsage: cfg.OnUsage}
 }
 
 // Model returns the model the client uses.
 func (c *Client) Model() string { return c.model }
 
-// send makes one request. It fills in the model and asks for server-side
-// refusal fallbacks, so a request a safety classifier declines is re-served
-// by a fallback model instead of failing.
-func (c *Client) send(ctx context.Context, p anthropic.BetaMessageNewParams) (*anthropic.BetaMessage, error) {
+// send makes one request, adding what it used to u. It fills in the model
+// and asks for server-side refusal fallbacks, so a request a safety
+// classifier declines is re-served by a fallback model instead of failing.
+func (c *Client) send(ctx context.Context, p anthropic.BetaMessageNewParams, u *Usage) (*anthropic.BetaMessage, error) {
 	p.Model = anthropic.Model(c.model)
 	p.Betas = append(p.Betas, anthropic.AnthropicBetaServerSideFallback2026_07_01)
 	p.Fallbacks = anthropic.BetaFallbacksParamOfDefault()
@@ -69,6 +74,7 @@ func (c *Client) send(ctx context.Context, p anthropic.BetaMessageNewParams) (*a
 	if err != nil {
 		return nil, explain(err)
 	}
+	u.add(string(msg.Model), msg.Usage) // billed even if refused or cut off
 	switch msg.StopReason {
 	case anthropic.BetaStopReasonRefusal:
 		return nil, errors.New("the AI declined this request")
@@ -76,6 +82,13 @@ func (c *Client) send(ctx context.Context, p anthropic.BetaMessageNewParams) (*a
 		return nil, errors.New("the AI's answer was too long and was cut off")
 	}
 	return msg, nil
+}
+
+// report passes a feature call's usage to the OnUsage hook.
+func (c *Client) report(feature string, u *Usage) {
+	if c.onUsage != nil && u.Requests > 0 {
+		c.onUsage(feature, *u)
+	}
 }
 
 // explain turns API errors into messages fit for the UI.

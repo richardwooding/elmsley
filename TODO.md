@@ -78,7 +78,7 @@ the issues for what remains.
 - Run the live AI test — [#14](https://github.com/richardwooding/elmsley/issues/14)
 - Stream long agent turns — [#15](https://github.com/richardwooding/elmsley/issues/15)
 - Expose stacks as MCP servers — [#16](https://github.com/richardwooding/elmsley/issues/16)
-- AI usage and cost — [#17](https://github.com/richardwooding/elmsley/issues/17)
+- [x] AI usage and cost — [#17](https://github.com/richardwooding/elmsley/issues/17)
 
 ## Releases
 

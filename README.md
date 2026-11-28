@@ -69,7 +69,8 @@ and everyone viewing the stack sees them at once. One person edits at a time;
 in `elmsley.yaml`), describe what you want built and review the changes the
 assistant proposes before applying them. The script editor can explain and fix
 scripts, and scripts can call `ask ai "…" as one of ["low", "high"]` for answers
-of a given type. `--ai=false` turns this off.
+of a given type. Each AI result shows the tokens it used and an estimated cost,
+and `serve` logs the same for every call. `--ai=false` turns this off.
 
 **Connect real data.** A stack names its data sources; an `elmsley.yaml`
 workspace says how to reach them, with secrets read from the environment. When
