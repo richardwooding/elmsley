@@ -2,7 +2,7 @@
 
 This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
 
-Elmsley is a HyperCard-inspired builder for internal tools, written in Go, with its own scripting language, **Patter**. `DESIGN.md` is the design; `TODO.md` tracks milestones (M0–M5 done) and follow-ups.
+Elmsley is a HyperCard-inspired builder for internal tools, written in Go, with its own scripting language, **Patter**. `DESIGN.md` is the design; `TODO.md` records what each milestone delivered; open work is tracked in GitHub Issues (reference them in commits, e.g. `Fixes #3`).
 
 ## Commands
 
