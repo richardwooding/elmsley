@@ -286,6 +286,23 @@ func (s *Session) Event(ctx context.Context, partID, msg string) error {
 	return s.send(ctx, s.locationChain(partID), s.partObject(p), msg)
 }
 
+// ClickRow sends "click" to a table part, with the row clicked (counting
+// from 0) as its argument.
+func (s *Session) ClickRow(ctx context.Context, partID string, row int) error {
+	if err := s.sync(ctx); err != nil {
+		return err
+	}
+	p := s.part(partID)
+	if p == nil || p.Kind != "table" {
+		return fmt.Errorf("no table %q here", partID)
+	}
+	l, ok := s.partValue(p).(*interp.List)
+	if !ok || row < 0 || row >= len(l.Elems) {
+		return fmt.Errorf("table %q has no row %d", s.label(p), row+1)
+	}
+	return s.send(ctx, s.locationChain(partID), s.partObject(p), "click", l.Elems[row])
+}
+
 // Change sets a part's value from user input and sends it "change".
 func (s *Session) Change(ctx context.Context, partID string, raw any) error {
 	if err := s.sync(ctx); err != nil {

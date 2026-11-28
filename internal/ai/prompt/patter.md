@@ -85,7 +85,9 @@ email.send(to: x)             -- library calls: name(args), named args with labe
 - Record changes stay in memory until `save`. `beforeSave` can `throw` to stop a save.
 - Messages travel part → card → background → stack. Common messages: `click`,
   `change` (a field was edited), `openCard`, `closeCard`, `openStack`,
-  `beforeSave`, `afterSave`.
+  `beforeSave`, `afterSave`. Clicking a table row sends the table `click` with
+  the row as its argument; rows look clickable only when the table's own script
+  handles it: `on click row` / `go to row` / `end click` opens that record.
 - Built-in functions: `length(x)`, `text(x)`, `number(text)`, `round(n, places)`,
   `keys(record)`, `append(list, value)`.
 

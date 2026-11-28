@@ -27,6 +27,7 @@ export interface PartView {
   bind?: string;
   hasScript: boolean;
   props?: Record<string, unknown>;
+  rowClicks?: boolean; // a table whose script handles click
 }
 
 export interface NavItem {
@@ -125,7 +126,7 @@ export type ServerMsg =
 export type Direction = "next" | "previous" | "first" | "last";
 
 export type ClientMsg =
-  | { type: "click"; part: string }
+  | { type: "click"; part: string; row?: number }
   | { type: "change"; part: string; value: unknown }
   | { type: "go"; dir: Direction }
   | { type: "go"; card: string }

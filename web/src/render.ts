@@ -249,11 +249,16 @@ export class Renderer {
     const caption = el("div", { class: "table-caption" });
     const scroller = el("div", { class: "table-scroll" });
     wrap.append(caption, scroller);
+    // Rebuild only when what the table shows changes, so a focused row keeps focus.
+    let key = "";
     return {
       kind: p.kind,
       fieldKey,
       wrap,
       update: (p) => {
+        const k = JSON.stringify([p.label, p.value, p.columns, p.rowClicks]);
+        if (k === key) return;
+        key = k;
         caption.textContent = p.label;
         caption.hidden = !p.label;
         const rows = Array.isArray(p.value) ? (p.value as unknown[]) : [];
@@ -277,9 +282,24 @@ export class Renderer {
             el(
               "tbody",
               {},
-              ...rows.map((r) => {
+              ...rows.map((r, i) => {
                 const rec = r && typeof r === "object" && !Array.isArray(r) ? (r as Record<string, unknown>) : {};
-                return el("tr", {}, ...cols.map((c) => el("td", { class: numeric.has(c) ? "num" : "" }, display(rec[c]))));
+                const tr = el("tr", {}, ...cols.map((c) => el("td", { class: numeric.has(c) ? "num" : "" }, display(rec[c]))));
+                if (p.rowClicks) {
+                  // Clicking a row, or Enter on a focused one, sends the table "click" with that row.
+                  tr.className = "row-click";
+                  tr.tabIndex = 0;
+                  const click = () => this.send({ type: "click", part: p.id, row: i });
+                  tr.addEventListener("click", click);
+                  tr.addEventListener("keydown", (e) => {
+                    if (e.key === "Enter" || e.key === " ") {
+                      e.preventDefault();
+                      e.stopPropagation();
+                      click();
+                    }
+                  });
+                }
+                return tr;
               }),
             ),
           ),

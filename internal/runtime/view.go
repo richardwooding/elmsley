@@ -62,6 +62,9 @@ type PartView struct {
 	HasScript bool   `json:"hasScript"`
 	// Props are the part's kind-specific settings, e.g. a chart's type, x and y.
 	Props map[string]any `json:"props,omitempty"`
+	// RowClicks is set for a table whose own script handles click: its rows
+	// can be clicked.
+	RowClicks bool `json:"rowClicks,omitempty"`
 }
 
 // FieldView describes the field a field part shows.
@@ -140,6 +143,9 @@ func (s *Session) View(ctx context.Context) (*View, error) {
 			if d, ok := s.partValue(p).(interp.Date); ok && d.DateOnly {
 				pv.Value = interp.FormatText(d)
 			}
+		}
+		if p.Kind == "table" && p.Script != nil && pv.Enabled {
+			pv.RowClicks = s.v.scripts[p.Script].HasHandler("click")
 		}
 		if p.Kind == "table" || p.Kind == "chart" {
 			pv.Columns = tableColumns(p, s.partValue(p))

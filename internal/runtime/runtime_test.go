@@ -125,6 +125,28 @@ func TestDashboard(t *testing.T) {
 	if err := s.Event(ctx, "refresh", "click"); err != nil {
 		t.Fatal(err)
 	}
+
+	// The table's script handles click, so its rows can be clicked; clicking
+	// one opens that refund.
+	if !pending.RowClicks {
+		t.Error("pending refunds should have clickable rows")
+	}
+	if err := s.ClickRow(ctx, "pending", 3); err == nil || err.Error() != `table "Pending refunds" has no row 4` {
+		t.Errorf("clicking past the last row: %v", err)
+	}
+	if err := s.ClickRow(ctx, "refresh", 0); err == nil || err.Error() != `no table "refresh" here` {
+		t.Errorf("clicking a row of a button: %v", err)
+	}
+	if err := s.ClickRow(ctx, "pending", 1); err != nil {
+		t.Fatal(err)
+	}
+	v = view(t, s)
+	if v.Kind != "record" || v.Title != "Refund Request" || v.Position != 2 || partView(t, v, "amount").Value != 640.0 {
+		t.Errorf("after clicking refund 2: %+v", v)
+	}
+	if partView(t, v, "history").RowClicks {
+		t.Error("a table without a click handler should not have clickable rows")
+	}
 }
 
 func TestRecords(t *testing.T) {

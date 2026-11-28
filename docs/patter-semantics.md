@@ -94,6 +94,12 @@ message nobody handles is silently ignored.
 `send m to obj` dispatches along `obj`'s chain; without `to`, along the current
 card's. Inside the handler, `the target` is the object the message was sent to.
 
+Clicking a button sends it `click`. Clicking a table row (or pressing Enter on
+a focused one) sends the table `click` with that row, a record, as its
+argument, so `on click row` / `go to row` / `end click` opens the record a
+query returned. Rows are shown as clickable only when the table's own script
+handles `click`.
+
 ## 8. Loops
 
 - `repeat for each x in xs` iterates over a snapshot, so the body may change

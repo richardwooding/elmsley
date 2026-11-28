@@ -38,6 +38,7 @@ the issues for what remains.
 - [x] In-memory store from `seed/` data, SQL-like query conditions
 - [x] WebSocket server and protocol (`internal/server`), `elmsley serve`
 - [x] TypeScript client built with esbuild's Go API (`web/`), light and dark themes, deep links
+- [x] Clickable table rows — [#19](https://github.com/richardwooding/elmsley/issues/19)
 - [x] Chart and embed parts — [#3](https://github.com/richardwooding/elmsley/issues/3)
 - [x] Browser end-to-end tests — [#1](https://github.com/richardwooding/elmsley/issues/1)
 - Accessibility review — [#7](https://github.com/richardwooding/elmsley/issues/7)

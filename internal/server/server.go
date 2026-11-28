@@ -7,6 +7,7 @@
 // Browser to server:
 //
 //	{"type":"click",  "part":"approve"}
+//	{"type":"click",  "part":"pending", "row":0}   a table row, counting from 0
 //	{"type":"change", "part":"amount", "value":"150"}
 //	{"type":"go",     "dir":"next"}          next | previous | first | last
 //	{"type":"go",     "card":"dashboard"}    a card, or a bound background's ID
@@ -109,6 +110,7 @@ type inMsg struct {
 	Text        string    `json:"text,omitempty"`
 	Instruction string    `json:"instruction,omitempty"`
 	Part        string    `json:"part,omitempty"`
+	Row         *int      `json:"row,omitempty"`
 	Value       any       `json:"value,omitempty"`
 	Dir         string    `json:"dir,omitempty"`
 	Card        string    `json:"card,omitempty"`
@@ -445,6 +447,9 @@ func newID() string {
 func handle(ctx context.Context, sess *runtime.Session, m inMsg) error {
 	switch m.Type {
 	case "click":
+		if m.Row != nil {
+			return sess.ClickRow(ctx, m.Part, *m.Row)
+		}
 		return sess.Event(ctx, m.Part, "click")
 	case "change":
 		return sess.Change(ctx, m.Part, m.Value)

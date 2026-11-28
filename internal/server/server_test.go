@@ -125,6 +125,12 @@ func TestSession(t *testing.T) {
 		t.Fatalf("first view = %+v", v)
 	}
 
+	// Clicking a table row sends the table click with that row.
+	c.send(map[string]any{"type": "click", "part": "pending", "row": 2})
+	if v = c.view(); v.Kind != "record" || v.Position != 1 {
+		t.Fatalf("after clicking refund 1: %+v", v)
+	}
+
 	c.send(map[string]any{"type": "go", "card": "refund-request"})
 	v = c.view()
 	if v.Kind != "record" || v.Position != 1 {

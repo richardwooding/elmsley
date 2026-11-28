@@ -300,6 +300,18 @@ func TestBrowse(t *testing.T) {
 	// A deep link opens that card directly.
 	e.run(chromedp.Navigate(e.url + "/#dashboard"))
 	e.waitText(".title", "Dashboard")
+
+	// Clicking a pending refund opens it; so does Enter on a focused row.
+	// (Refund 1 was rejected above, leaving refunds 4 and 2.)
+	rows := `[data-part="pending"] tbody tr`
+	e.waitFor(`document.querySelectorAll('` + rows + `.row-click').length === 2`)
+	e.run(chromedp.Click(css(rows + `:nth-child(2)`)))
+	e.waitText(".title", "Refund Request")
+	e.waitText(".position", "2 of 4")
+	e.run(chromedp.Navigate(e.url + "/#dashboard"))
+	e.waitFor(`document.querySelectorAll('` + rows + `.row-click').length === 2`)
+	e.run(chromedp.Focus(css(rows+`:nth-child(1)`)), chromedp.KeyEvent(kb.Enter))
+	e.waitText(".position", "4 of 4")
 }
 
 // ---------------------------------------------------------------------------
