@@ -83,3 +83,16 @@ can back a background too. To run the example live, see
 A stack is a directory of YAML and Patter files; see
 [docs/stack-format.md](docs/stack-format.md) and the example in
 [examples/refunds](examples/refunds).
+
+## Releases
+
+Releases are built by [GoReleaser](https://goreleaser.com) (`.goreleaser.yaml`):
+pushing a `v*` tag runs `.github/workflows/release.yml`, which tests, then
+publishes binaries for Linux, macOS and Windows (amd64 and arm64) with the docs
+and examples to a GitHub release.
+
+```sh
+git tag v0.1.0 && git push origin v0.1.0
+goreleaser release --snapshot --clean   # try a release build locally, into dist/
+elmsley version
+```

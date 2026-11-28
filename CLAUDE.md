@@ -21,6 +21,8 @@ go test -race ./internal/server ./internal/edit ./internal/runtime   # packages 
 - **`-race` builds of packages importing the Anthropic SDK** (`internal/ai`, `internal/server`) take several minutes to compile; give them a long timeout.
 - **Web client:** after changing `web/src`, run `go generate ./web` (esbuild via its Go API, no Node needed). `web/dist` is committed and embedded, and `TestDistUpToDate` fails if it is stale. Type-check with `cd web && npm install && npm run check` (TypeScript, strict).
 
+Releases: `.goreleaser.yaml` (GoReleaser v2, pinned to v2.20.3 in `.github/workflows/release.yml`) builds on `v*` tags. Check changes with `goreleaser check` and `goreleaser release --snapshot --clean` (output in the ignored `dist/`). Its `go mod tidy` hook must leave the tree clean, so commit `go.mod`/`go.sum` tidied. `elmsley version` reports the `-ldflags` values set in `cmd/elmsley/main.go`, falling back to Go build info.
+
 Running things:
 
 ```sh

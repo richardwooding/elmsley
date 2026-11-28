@@ -29,6 +29,7 @@ Usage:
   elmsley fmt [-l] [-w] [path ...]
   elmsley check path ...
   elmsley serve [flags] stack-dir
+  elmsley version
   elmsley help
 
 Commands:
@@ -62,6 +63,8 @@ func Main(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io
 		return checkCmd(args[1:], stdout, stderr)
 	case "serve":
 		return serveCmd(ctx, args[1:], stdout, stderr)
+	case "version", "-version", "--version":
+		return versionCmd(stdout)
 	case "help", "-h", "-help", "--help":
 		fmt.Fprint(stdout, usage)
 		return exitOK
