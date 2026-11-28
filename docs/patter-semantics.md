@@ -2,7 +2,8 @@
 
 Version 0.1 (draft). Companion to [patter-grammar.md](patter-grammar.md). Describes
 what the interpreter (`internal/patter/interp`) does. Items marked **(decision)**
-were chosen while building the interpreter and are open to review.
+were chosen while building the interpreter and confirmed in review on
+2026-11-28 (issue #6).
 
 ## 1. Values
 
@@ -66,7 +67,8 @@ Objects stay objects in these positions:
 
 - `r.field` on a missing field is `empty`, and so is any field of `empty`
   (decision), so `r.address.city` is `empty` when there is no address. The checker
-  (M1) will catch misspelled field names statically.
+  catches misspelled field names wherever the record's background is known
+  (§13).
 - `xs[i]` is 0-based; the index must be a whole number in range, or it is an
   error. `r["key"]` reads a field by computed name.
 - `.length` works on lists and text.
@@ -120,6 +122,7 @@ handles `click`.
 
 A minimal set until the standard library exists: `length(x)`, `text(x)`,
 `number(text)`, `round(n[, places])`, `keys(record)`, `append(list, value)`.
+`append` changes the list in place and returns nothing.
 Library modules such as `email` are supplied by the host environment.
 
 ## 11. Asking the AI
@@ -140,6 +143,10 @@ involving it is `empty`, and `<`, `>`, `<=` and `>=` with it are false. Use
 `is empty` to find such records. Only `and`, `or`, `not`, comparisons,
 `contains`, `is in`, `+ - * /`, `&` and unary `-` may involve columns;
 parts of the condition that do not mention a column are ordinary Patter.
+
+This differs from the rest of Patter on purpose: outside a query, `empty + 1`
+and `empty < 1` are errors. A database cannot raise an error halfway through
+a row, so query conditions follow SQL instead, and both stores agree.
 
 ## 13. Static checks
 
@@ -168,17 +175,34 @@ current record.
 - a field the record does not have, wherever the record's background is known
   (see below)
 - a text, number or boolean literal assigned to a field of another type
+- an `if` or `repeat while` condition, or an `and`, `or` or `not` operand, that
+  is known not to be true or false, e.g. `if count then` when `count` is a
+  number (§4)
 
 **Warnings**
 
 - a bound record whose fields are set but which is never saved in the same
   handler. Passing the record to a function, `send`, `return` or another
   variable counts as handing it on and silences the warning.
+- `is` or `is not` between values of different kinds, e.g. `"1" is 1`, which is
+  always false (or always true for `is not`) since `is` never converts (§3).
+  Values that may be empty, such as fields and parameters, are not reported
+  against `""`, `[]` or `{}`, which equal `empty`.
+- using the result of a call that returns nothing: `append`, or a function
+  with no `return` that has a value.
 
 **Record types.** The checker knows a value's background when it comes from
 `the current record`, `new record in "…"`, `query "…"`, an index into a query
 result, a loop over one, or a variable assigned only from such values. A
 variable assigned values of different kinds is not checked.
+
+**Value kinds.** For the condition and `is` checks, the checker also tracks
+whether a value is a number, text, boolean, date, list or record: from
+literals, operators (`+` gives a number, `&` text, comparisons a boolean),
+`the date`, `the time`, `length`, `round`, `text`, `keys`, `query`, record
+fields of a known background, annotated parameters, and variables whose
+assignments all agree. Anything else, such as a part's value or a loop
+variable, is unknown and not checked.
 
 **Mistakes come with suggestions** where a close match exists:
 `refund-request has no field "stauts"; did you mean status?`

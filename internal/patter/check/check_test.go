@@ -111,6 +111,19 @@ func TestDiagnostics(t *testing.T) {
 
 		// The current record where there is none.
 		{"no current record", "  notify 1", nil},
+
+		// Patter never converts types, so these are always wrong.
+		{"is between kinds", `  notify "1" is 1`, []string{"2:10: warning: text is never equal to a number, so this is always false"}},
+		{"is not between kinds", "  set n to 3\n  notify n is not \"3\"", []string{"3:10: warning: a number is never equal to text, so this is always true"}},
+		{"field compared to other kind", "  set r to the current record\n  notify r.amount is \"5\"\n  notify r.paid is 1",
+			[]string{"3:10: warning: a number is never equal to text, so this is always false", "4:10: warning: a boolean is never equal to a number, so this is always false"}},
+		{"date compared to text", `  notify the date is "2026-11-28"`, []string{"2:10: warning: a date is never equal to text, so this is always false"}},
+		{"number condition", "  set count to 3\n  if count then\n    pass\n  end if", []string{"3:6: error: `if` condition must be true or false, not a number"}},
+		{"text field condition", "  set r to the current record\n  if r.status then\n    pass\n  end if", []string{"3:6: error: `if` condition must be true or false, not text"}},
+		{"list while condition", "  set xs to [1]\n  repeat while xs\n    pass\n  end repeat", []string{"3:16: error: `repeat while` condition must be true or false, not a list"}},
+		{"operands", "  notify 1 and true\n  notify not \"x\"", []string{"2:10: error: `and` operand must be true or false, not a number", "3:14: error: `not` operand must be true or false, not text"}},
+		{"append result used", "  set xs to []\n  set xs to append(xs, 1)", []string{"3:13: warning: append adds to the list in place and returns nothing; call it on its own line"}},
+		{"own function without return used", "  notify f()\n---\nfunction f\n  notify 1\nend f", []string{"2:10: warning: f returns nothing, since it has no `return` with a value"}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -141,6 +154,14 @@ func TestNoFalsePositives(t *testing.T) {
 		{"plain records unchecked", "  set r to {a: 1}\n  notify r.b"},
 		{"non-literal assignment unchecked", "  set r to the current record\n  set r.amount to field \"Amount\"\n  save r"},
 		{"variable called like a part kind", "  set field to 1\n  notify field"},
+		{"empty equals empty-like values", "  set r to the current record\n  notify r.amount is \"\"\n  notify r.status is []\n  notify \"\" is {}\n  notify 1 is empty"},
+		{"same kinds and unknowns", "  set n to 1\n  notify n is 2\n  notify field \"Amount\" is \"x\"\n  notify the target is button \"Approve\""},
+		{"conflicting assignments are unknown", "  set x to 1\n  set x to \"a\"\n  if x then\n    pass\n  end if"},
+		{"boolean conditions", "  set r to the current record\n  if r.paid and length([]) > 0 or not (r.status is \"x\") then\n    pass\n  end if"},
+		{"loop and parameter values unknown", "  repeat for each x in [1]\n    if x then\n      pass\n    end if\n  end repeat\n---\nfunction f a\n  if a then\n    return 1\n  end if\n  return 2\nend f"},
+		{"function with return used", "  notify f()\n  g()\n---\nfunction f\n  return 1\nend f\nfunction g\n  notify 1\nend g"},
+		{"append shadowed by own function", "  set xs to append([], 1)\n---\nfunction append a, b\n  return [b]\nend append"},
+		{"empty parameter compared to empty-like", "  pass\n---\nfunction f n: number\n  return n is \"\"\nend f"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

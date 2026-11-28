@@ -126,6 +126,7 @@ type checker struct {
 	// Per definition.
 	defined  map[string]bool // variables assigned so far, in source order
 	types    map[string]typ  // inferred variable types
+	kinds    map[string]kind // inferred variable kinds
 	modified map[string]token.Pos
 	saved    map[string]bool // saved, or passed somewhere that might save it
 }
@@ -227,6 +228,153 @@ func (c *checker) inferVars(d *ast.Def) {
 	}
 }
 
+// kind is what the checker knows about a value's runtime type, for the
+// checks that follow from Patter never converting between types.
+type kind struct {
+	name     string // number, text, boolean, date, list or record; "" if unknown
+	canEmpty bool   // it may be empty, or equal to it ("", [], {})
+}
+
+// kindOf returns the kind of x, using the variable kinds found so far.
+func (c *checker) kindOf(x ast.Expr) kind {
+	switch x := x.(type) {
+	case *ast.ParenExpr:
+		return c.kindOf(x.X)
+	case *ast.NumberLit:
+		return kind{name: "number"}
+	case *ast.StringLit:
+		return kind{"text", x.Value == ""}
+	case *ast.BoolLit:
+		return kind{name: "boolean"}
+	case *ast.ListLit:
+		return kind{"list", len(x.Elems) == 0}
+	case *ast.RecordLit:
+		return kind{"record", len(x.Entries) == 0}
+	case *ast.UnaryExpr:
+		if x.Op == ast.OpNot {
+			return kind{name: "boolean"}
+		}
+		return kind{name: "number"}
+	case *ast.BinaryExpr:
+		switch x.Op {
+		case ast.OpConcat:
+			return kind{"text", true}
+		case ast.OpAdd, ast.OpSub, ast.OpMul, ast.OpDiv, ast.OpMod:
+			return kind{name: "number"}
+		}
+		return kind{name: "boolean"}
+	case *ast.TypeTest, *ast.ConfirmExpr:
+		return kind{name: "boolean"}
+	case *ast.Ident:
+		return c.kinds[x.Name]
+	case *ast.BuiltIn:
+		if x.Name == ast.Date || x.Name == ast.Time {
+			return kind{name: "date"}
+		}
+	case *ast.QueryExpr:
+		return kind{"list", true}
+	case *ast.NewRecordExpr:
+		return kind{name: "record"}
+	case *ast.SelectorExpr:
+		if t := c.infer(x.X); t.kind == recordOf {
+			if f := t.bg.field(x.Name.Name); f != nil {
+				return kind{f.Type, true} // field types are kind names
+			}
+			return kind{}
+		}
+		if k := c.kindOf(x.X); x.Name.Name == "length" && (k.name == "list" || k.name == "text") {
+			return kind{name: "number"}
+		}
+	case *ast.CallExpr:
+		if fn, ok := x.Fun.(*ast.Ident); ok && !c.defined[fn.Name] && c.funcs[fn.Name] == nil {
+			switch fn.Name {
+			case "length", "round":
+				return kind{name: "number"}
+			case "text":
+				return kind{"text", true}
+			case "keys":
+				return kind{"list", true}
+			}
+		}
+	}
+	return kind{}
+}
+
+// paramKind is the kind an annotated parameter has. A missing argument is
+// empty, so it may be empty.
+func paramKind(t ast.Type) kind {
+	switch t := t.(type) {
+	case *ast.NamedType:
+		switch t.Name {
+		case "number", "text", "boolean", "date":
+			return kind{t.Name, true}
+		}
+	case *ast.ListType:
+		return kind{"list", true}
+	case *ast.ShapeType:
+		return kind{"record", true}
+	}
+	return kind{}
+}
+
+// inferKinds computes variable kinds for a definition, flow-insensitively
+// like inferVars: a variable has a kind only if every assignment agrees.
+func (c *checker) inferKinds(d *ast.Def) {
+	c.kinds = map[string]kind{}
+	conflict := map[string]bool{}
+	for _, p := range d.Params {
+		c.kinds[p.Name.Name] = paramKind(p.Type)
+	}
+	merge := func(name string, k kind) bool {
+		if conflict[name] {
+			return false
+		}
+		old, seen := c.kinds[name]
+		switch {
+		case !seen:
+			c.kinds[name] = k
+			return true
+		case old.name != k.name:
+			conflict[name] = true
+			c.kinds[name] = kind{}
+			return true
+		case k.canEmpty && !old.canEmpty:
+			old.canEmpty = true
+			c.kinds[name] = old
+			return true
+		}
+		return false
+	}
+	for changed := true; changed; {
+		changed = false
+		walkStmts(d.Body, func(s ast.Stmt) {
+			switch s := s.(type) {
+			case *ast.SetStmt:
+				if id, ok := s.Target.(*ast.Ident); ok {
+					changed = merge(id.Name, c.kindOf(s.Value)) || changed
+				}
+			case *ast.RepeatStmt:
+				if s.Var != nil {
+					changed = merge(s.Var.Name, kind{}) || changed
+				}
+			case *ast.TryStmt:
+				changed = merge(s.ErrVar.Name, kind{}) || changed
+			}
+		})
+	}
+}
+
+// noun names a kind in a message.
+func noun(name string) string {
+	switch name {
+	case "text":
+		return "text"
+	case "number", "boolean", "date", "list", "record":
+		return "a " + name
+	}
+	return name
+}
+
 // walkStmts calls fn for every statement, including nested ones.
 func walkStmts(stmts []ast.Stmt, fn func(ast.Stmt)) {
 	for _, s := range stmts {
@@ -257,6 +405,7 @@ func (c *checker) def(d *ast.Def) {
 		c.defined[p.Name.Name] = true
 	}
 	c.inferVars(d)
+	c.inferKinds(d)
 	c.stmts(d.Body)
 
 	names := make([]string, 0, len(c.modified))
@@ -285,11 +434,15 @@ func (c *checker) stmt(s ast.Stmt) {
 	case *ast.IfStmt:
 		for _, cl := range s.Clauses {
 			c.expr(cl.Cond)
+			c.condition(cl.Cond, "`if` condition")
 			c.stmts(cl.Body)
 		}
 		c.stmts(s.Else)
 	case *ast.RepeatStmt:
 		c.expr(s.X)
+		if s.Kind == ast.RepeatWhile {
+			c.condition(s.X, "`repeat while` condition")
+		}
 		if s.Var != nil {
 			c.defined[s.Var.Name] = true
 		}
@@ -326,7 +479,7 @@ func (c *checker) stmt(s ast.Stmt) {
 		c.defined[s.ErrVar.Name] = true
 		c.stmts(s.Catch)
 	case *ast.CallStmt:
-		c.expr(s.Call)
+		c.call(s.Call) // not c.expr: its result is not used
 	}
 }
 
@@ -418,9 +571,20 @@ func (c *checker) expr(x ast.Expr) {
 		}
 	case *ast.UnaryExpr:
 		c.expr(x.X)
+		if x.Op == ast.OpNot {
+			c.condition(x.X, "`not` operand")
+		}
 	case *ast.BinaryExpr:
 		c.expr(x.X)
 		c.expr(x.Y)
+		switch x.Op {
+		case ast.OpAnd, ast.OpOr:
+			what := fmt.Sprintf("`%s` operand", x.Op)
+			c.condition(x.X, what)
+			c.condition(x.Y, what)
+		case ast.OpIs, ast.OpIsNot:
+			c.equality(x)
+		}
 	case *ast.TypeTest:
 		c.expr(x.X)
 	case *ast.IndexExpr:
@@ -430,6 +594,7 @@ func (c *checker) expr(x ast.Expr) {
 		c.selector(x)
 	case *ast.CallExpr:
 		c.call(x)
+		c.noResult(x)
 	case *ast.BuiltIn:
 		if x.Name == ast.CurrentRecord && c.env.RecordKnown && c.env.Record == nil {
 			c.errorf(x.Pos(), "there is no current record here; only scripts on a background bound to a data source have one")
@@ -725,4 +890,55 @@ func contains(list []string, s string) bool {
 		}
 	}
 	return false
+}
+
+// condition reports a value that must be true or false but is known to be
+// something else: Patter has no truthiness.
+func (c *checker) condition(x ast.Expr, what string) {
+	if k := c.kindOf(x); k.name != "" && k.name != "boolean" {
+		c.errorf(x.Pos(), "%s must be true or false, not %s", what, noun(k.name))
+	}
+}
+
+// equality reports `is` or `is not` between values of different kinds:
+// `is` never converts, so the result is fixed. Values of different kinds
+// are equal only when both are empty (or "", [] or {}).
+func (c *checker) equality(x *ast.BinaryExpr) {
+	a, b := c.kindOf(x.X), c.kindOf(x.Y)
+	if a.name == "" || b.name == "" || a.name == b.name || a.canEmpty && b.canEmpty {
+		return
+	}
+	result := "false"
+	if x.Op == ast.OpIsNot {
+		result = "true"
+	}
+	c.warnf(x.Pos(), "%s is never equal to %s, so this is always %s", noun(a.name), noun(b.name), result)
+}
+
+// noResult reports using the result of a call that returns nothing.
+func (c *checker) noResult(x *ast.CallExpr) {
+	fn, ok := x.Fun.(*ast.Ident)
+	if !ok || c.defined[fn.Name] {
+		return
+	}
+	if def := c.funcs[fn.Name]; def != nil {
+		if !returnsValue(def) {
+			c.warnf(fn.Pos(), "%s returns nothing, since it has no `return` with a value", fn.Name)
+		}
+		return
+	}
+	if fn.Name == "append" {
+		c.warnf(fn.Pos(), "append adds to the list in place and returns nothing; call it on its own line")
+	}
+}
+
+// returnsValue reports whether a function has a `return` with a value.
+func returnsValue(d *ast.Def) bool {
+	found := false
+	walkStmts(d.Body, func(s ast.Stmt) {
+		if r, ok := s.(*ast.ReturnStmt); ok && r.Value != nil {
+			found = true
+		}
+	})
+	return found
 }

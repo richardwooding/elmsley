@@ -89,7 +89,8 @@ email.send(to: x)             -- library calls: name(args), named args with labe
   the row as its argument; rows look clickable only when the table's own script
   handles it: `on click row` / `go to row` / `end click` opens that record.
 - Built-in functions: `length(x)`, `text(x)`, `number(text)`, `round(n, places)`,
-  `keys(record)`, `append(list, value)`.
+  `keys(record)`, `append(list, value)`. `append` changes the list and returns
+  nothing: write `append(xs, 1)` on its own line, not `set xs to append(xs, 1)`.
 
 ## Stacks
 
