@@ -75,6 +75,9 @@ function receive(m: ServerMsg): void {
     case "script":
       editor.onScript(m.script);
       break;
+    case "aiText":
+      editor.onAIText(m.message);
+      break;
     case "aiStep":
       editor.onAIStep(m.message);
       break;

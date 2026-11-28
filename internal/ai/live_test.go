@@ -31,7 +31,7 @@ func TestLive(t *testing.T) {
 
 	dir := copyExample(t)
 	p, err := c.Author(ctx, dir, "Add a text part to the dashboard card that says how many refunds are pending, and fill it in when the card opens.",
-		Focus{Card: "dashboard"}, func(s string) { t.Log("step:", s) })
+		Focus{Card: "dashboard"}, func(s string) { t.Log("step:", s) }, nil)
 	if err != nil {
 		t.Fatalf("author: %v", err)
 	}

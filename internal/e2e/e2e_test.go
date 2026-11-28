@@ -25,6 +25,7 @@ import (
 	"github.com/chromedp/chromedp/kb"
 
 	"github.com/richardwooding/elmsley/internal/ai"
+	"github.com/richardwooding/elmsley/internal/ai/aitest"
 	"github.com/richardwooding/elmsley/internal/edit"
 	"github.com/richardwooding/elmsley/internal/patter/interp"
 	"github.com/richardwooding/elmsley/internal/runtime"
@@ -579,15 +580,14 @@ type fakeAPI struct {
 }
 
 func (f *fakeAPI) serve(w http.ResponseWriter, r *http.Request) {
-	io.ReadAll(r.Body)
+	body, _ := io.ReadAll(r.Body)
 	f.mu.Lock()
 	rep := `{"type":"error","error":{"type":"api_error","message":"no more replies"}}`
 	if len(f.replies) > 0 {
 		rep, f.replies = f.replies[0], f.replies[1:]
 	}
 	f.mu.Unlock()
-	w.Header().Set("Content-Type", "application/json")
-	w.Write([]byte(rep))
+	aitest.Reply(w, body, http.StatusOK, rep)
 }
 
 func message(stop string, content ...any) string {

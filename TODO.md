@@ -76,7 +76,7 @@ the issues for what remains.
 - [x] `ask ai … as type` via structured outputs
 - [x] Edit-mode AI panel with progress, stop, apply and discard
 - Run the live AI test — [#14](https://github.com/richardwooding/elmsley/issues/14)
-- Stream long agent turns — [#15](https://github.com/richardwooding/elmsley/issues/15)
+- [x] Stream long agent turns — [#15](https://github.com/richardwooding/elmsley/issues/15)
 - Expose stacks as MCP servers — [#16](https://github.com/richardwooding/elmsley/issues/16)
 - [x] AI usage and cost — [#17](https://github.com/richardwooding/elmsley/issues/17)
 

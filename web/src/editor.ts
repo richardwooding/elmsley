@@ -26,7 +26,8 @@ export class Editor {
   // The AI panel's state lives here, as the inspector is rebuilt often.
   private aiDraft = "";
   private aiRunning = false;
-  private aiSteps: string[] = [];
+  private aiSteps: { text: string; note: boolean }[] = []; // steps, and the agent's notes between them
+  private aiNoteEl: HTMLElement | null = null; // the note being written, updated in place
   private aiProposal: Proposal | null = null;
 
   constructor(
@@ -70,7 +71,24 @@ export class Editor {
   }
 
   onAIStep(message: string): void {
-    this.aiSteps.push(message);
+    this.aiSteps.push({ text: message, note: false });
+    this.refreshInspector();
+  }
+
+  /** onAIText adds to the agent's current note, as it writes it. */
+  onAIText(text: string): void {
+    const last = this.aiSteps[this.aiSteps.length - 1];
+    if (last?.note) {
+      last.text += text;
+      // Update in place: rebuilding the panel on every piece would take focus from Stop.
+      if (this.aiNoteEl?.isConnected) {
+        this.aiNoteEl.textContent = last.text;
+        return;
+      }
+    } else {
+      this.aiSteps.push({ text, note: true });
+    }
+    this.aiNoteEl = null;
     this.refreshInspector();
   }
 
@@ -461,7 +479,15 @@ export class Editor {
       cancel.addEventListener("click", () => this.send({ type: "aiCancel" }));
       box.append(
         el("p", { class: "ai-working" }, "Working on it…"),
-        el("ul", { class: "ai-steps" }, ...this.aiSteps.map((s) => el("li", {}, s))),
+        el(
+          "ul",
+          { class: "ai-steps" },
+          ...this.aiSteps.map((s, i) => {
+            const li = el("li", s.note ? { class: "ai-note" } : {}, s.text);
+            if (s.note && i === this.aiSteps.length - 1) this.aiNoteEl = li;
+            return li;
+          }),
+        ),
         el("div", { class: "insp-actions" }, cancel),
       );
       return [box];

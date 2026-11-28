@@ -67,13 +67,48 @@ func (c *Client) Model() string { return c.model }
 // and asks for server-side refusal fallbacks, so a request a safety
 // classifier declines is re-served by a fallback model instead of failing.
 func (c *Client) send(ctx context.Context, p anthropic.BetaMessageNewParams, u *Usage) (*anthropic.BetaMessage, error) {
-	p.Model = anthropic.Model(c.model)
-	p.Betas = append(p.Betas, anthropic.AnthropicBetaServerSideFallback2026_07_01)
-	p.Fallbacks = anthropic.BetaFallbacksParamOfDefault()
-	msg, err := c.api.Beta.Messages.New(ctx, p)
+	msg, err := c.api.Beta.Messages.New(ctx, c.prepare(p))
 	if err != nil {
 		return nil, explain(err)
 	}
+	return finish(msg, u)
+}
+
+// stream is send for a long request: the response streams, so it is not
+// limited by the SDK's timeout for non-streaming requests, and onText (if
+// set) receives the response's text as it is written.
+func (c *Client) stream(ctx context.Context, p anthropic.BetaMessageNewParams, u *Usage, onText func(string)) (*anthropic.BetaMessage, error) {
+	s := c.api.Beta.Messages.NewStreaming(ctx, c.prepare(p))
+	defer s.Close()
+	var msg anthropic.BetaMessage
+	for s.Next() {
+		ev := s.Current()
+		if err := msg.Accumulate(ev); err != nil {
+			return nil, fmt.Errorf("reading the AI's answer: %w", err)
+		}
+		if d, ok := ev.AsAny().(anthropic.BetaRawContentBlockDeltaEvent); ok && onText != nil {
+			if t, ok := d.Delta.AsAny().(anthropic.BetaTextDelta); ok {
+				onText(t.Text)
+			}
+		}
+	}
+	if err := s.Err(); err != nil {
+		return nil, explain(err)
+	}
+	return finish(&msg, u)
+}
+
+// prepare fills in the model and asks for server-side refusal fallbacks.
+func (c *Client) prepare(p anthropic.BetaMessageNewParams) anthropic.BetaMessageNewParams {
+	p.Model = anthropic.Model(c.model)
+	p.Betas = append(p.Betas, anthropic.AnthropicBetaServerSideFallback2026_07_01)
+	p.Fallbacks = anthropic.BetaFallbacksParamOfDefault()
+	return p
+}
+
+// finish counts a response's usage and turns a refusal or a cut-off answer
+// into an error.
+func finish(msg *anthropic.BetaMessage, u *Usage) (*anthropic.BetaMessage, error) {
 	u.add(string(msg.Model), msg.Usage) // billed even if refused or cut off
 	switch msg.StopReason {
 	case anthropic.BetaStopReasonRefusal:

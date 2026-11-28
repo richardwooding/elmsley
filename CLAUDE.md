@@ -78,9 +78,9 @@ go run ./cmd/elmsley serve --role manager examples/refunds     # http://localhos
 **AI** (`internal/ai`): `anthropic-sdk-go/v2` (pinned v2.9.0), beta Messages API with server-side refusal fallbacks, default model `claude-opus-5-5`.
 - **Authoring agent:** a manual tool-use loop over a `workingCopy`. A refused op is rolled back by reloading from disk and replaying the accepted ops. It returns a `Proposal`; nothing is saved until `Editor.ApplyAll`.
 - **`ask ai … as T`:** structured outputs. Types allowing records of unknown shape are requested as JSON text.
-- **Request size:** non-streaming requests must keep `MaxTokens` ≤ 16000, or the SDK refuses them.
+- **Request size:** non-streaming requests (`Client.send`: copilot, `ask ai`) must keep `MaxTokens` ≤ 16000, or the SDK refuses them. Agent turns stream (`Client.stream`, 64000 per turn) and forward the model's text as `aiText`. Their tools set `eager_input_streaming`, so the API no longer validates tool inputs; `decodeStrict` does.
 - **Usage and cost:** every request goes through `Client.send`, which adds its usage to the feature call's `ai.Usage`, priced by the model that served it (fallbacks included) from the list prices in `usage.go`. Update that table when models or prices change.
-- **Tests:** a fake HTTP Messages API. Its handler must read the whole request body, or the server never notices the client cancelling.
+- **Tests:** a fake HTTP Messages API. Its handler must read the whole request body, or the server never notices the client cancelling. It answers through `aitest.Reply`, which turns a scripted message into SSE events when the request streams.
 
 **CLI:** `cmd/elmsley` is a thin wrapper around `internal/cli.Main` (testable). `internal/console` is the terminal `Host` for `elmsley run`.
 

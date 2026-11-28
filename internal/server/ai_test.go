@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/richardwooding/elmsley/internal/ai"
+	"github.com/richardwooding/elmsley/internal/ai/aitest"
 	"github.com/richardwooding/elmsley/internal/edit"
 	"github.com/richardwooding/elmsley/internal/patter/interp"
 	"github.com/richardwooding/elmsley/internal/runtime"
@@ -44,8 +45,7 @@ func (f *fakeModel) handler(w http.ResponseWriter, r *http.Request) {
 		<-r.Context().Done()
 		return
 	}
-	w.Header().Set("Content-Type", "application/json")
-	w.Write([]byte(rep))
+	aitest.Reply(w, body, http.StatusOK, rep)
 }
 
 func msg(stop string, content ...any) string {
@@ -97,7 +97,7 @@ func startAIServer(t *testing.T, f *fakeModel) (*httptest.Server, string) {
 
 func TestAIAuthoring(t *testing.T) {
 	f := &fakeModel{replies: []string{
-		msg("tool_use", use("t1", "edit", map[string]any{"op": map[string]any{"op": "addPart", "card": "dashboard", "part": "export", "set": map[string]any{"kind": "button", "label": "Export", "row": 11}}})),
+		msg("tool_use", txt("Adding it."), use("t1", "edit", map[string]any{"op": map[string]any{"op": "addPart", "card": "dashboard", "part": "export", "set": map[string]any{"kind": "button", "label": "Export", "row": 11}}})),
 		msg("end_turn", txt("Added an Export button.")),
 		msg("end_turn", txt("Nothing to do.")),
 	}}
@@ -115,9 +115,14 @@ func TestAIAuthoring(t *testing.T) {
 	c.view()
 
 	c.send(map[string]any{"type": "aiAuthor", "request": "Add an export button", "focus": map[string]any{"card": "dashboard"}})
+	// The agent's notes stream in pieces, between its steps.
 	msgs := c.until("aiProposal")
-	if msgs[0].Type != "aiStep" || msgs[0].Message != `Add button "Export" to card dashboard` {
-		t.Errorf("step = %+v", msgs[0])
+	var progress []string
+	for _, m := range msgs[:len(msgs)-1] {
+		progress = append(progress, m.Type+":"+m.Message)
+	}
+	if got := strings.Join(progress, "|"); got != `aiText:Addin|aiText:g it.|aiStep:Add button "Export" to card dashboard|aiText:Added an Ex|aiText:port button.` {
+		t.Errorf("progress = %s", got)
 	}
 	p := msgs[len(msgs)-1].Proposal
 	if p == nil || p.Summary != "Added an Export button." || len(p.Ops) != 1 {

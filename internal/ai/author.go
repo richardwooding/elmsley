@@ -1,6 +1,7 @@
 package ai
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -64,9 +65,10 @@ The edit tool takes one operation at a time:
 
 ` + "# Patter reference\n\n"
 
-// Author runs the authoring agent on the stack in dir. onStep, if set, is
-// called with a short description of each step, for progress display.
-func (c *Client) Author(ctx context.Context, dir, request string, focus Focus, onStep func(string)) (*Proposal, error) {
+// Author runs the authoring agent on the stack in dir. For progress
+// display, onStep (if set) is called with a short description of each step,
+// and onText with the agent's notes as it writes them.
+func (c *Client) Author(ctx context.Context, dir, request string, focus Focus, onStep, onText func(string)) (*Proposal, error) {
 	w, err := newWorkingCopy(dir)
 	if err != nil {
 		return nil, err
@@ -92,8 +94,8 @@ func (c *Client) Author(ctx context.Context, dir, request string, focus Focus, o
 	))}
 
 	for turn := 0; turn < maxTurns; turn++ {
-		msg, err := c.send(ctx, anthropic.BetaMessageNewParams{
-			MaxTokens: 16000, // per turn; non-streaming requests must stay under the SDK's timeout
+		msg, err := c.stream(ctx, anthropic.BetaMessageNewParams{
+			MaxTokens: 64000, // per turn
 			System: []anthropic.BetaTextBlockParam{{
 				Text:         authorSystem + patterReference,
 				CacheControl: anthropic.NewBetaCacheControlEphemeralParam(),
@@ -101,7 +103,7 @@ func (c *Client) Author(ctx context.Context, dir, request string, focus Focus, o
 			Tools:        authorTools,
 			Messages:     messages,
 			OutputConfig: anthropic.BetaOutputConfigParam{Effort: anthropic.BetaOutputConfigEffortHigh},
-		}, &usage)
+		}, &usage, onText)
 		if err != nil {
 			return nil, err
 		}
@@ -178,7 +180,7 @@ func (w *workingCopy) run(name string, input []byte, step func(string)) (string,
 
 	case "read_script":
 		var in edit.Op
-		if err := json.Unmarshal(input, &in); err != nil {
+		if err := decodeStrict(input, &in); err != nil {
 			return fail("bad input: %v", err)
 		}
 		step("Reading " + edit.ScriptName(in))
@@ -202,13 +204,16 @@ func (w *workingCopy) run(name string, input []byte, step func(string)) (string,
 
 	case "edit":
 		var in struct {
-			Op edit.Op `json:"op"`
+			Op *edit.Op `json:"op"`
 		}
-		if err := json.Unmarshal(input, &in); err != nil {
+		if err := decodeStrict(input, &in); err != nil {
 			return fail("bad input: %v", err)
 		}
-		step(edit.Describe(in.Op))
-		res, err := w.apply(in.Op)
+		if in.Op == nil || in.Op.Op == "" {
+			return fail("bad input: op is required")
+		}
+		step(edit.Describe(*in.Op))
+		res, err := w.apply(*in.Op)
 		if err != nil {
 			return fail("edit refused: %v", err)
 		}
@@ -284,6 +289,9 @@ func tool(name, desc string, props map[string]any, required ...string) anthropic
 		Name:        name,
 		Description: anthropic.String(desc),
 		Strict:      anthropic.Bool(true),
+		// Stream tool inputs (a whole script, say) as they are written. The
+		// API then no longer validates them first, so run decodes strictly.
+		EagerInputStreaming: anthropic.Bool(true),
 		InputSchema: anthropic.BetaToolInputSchemaParam{
 			Properties:  props,
 			Required:    required,
@@ -349,4 +357,19 @@ func describeOps(ops []edit.Op) []string {
 		out[i] = edit.Describe(op)
 	}
 	return out
+}
+
+// decodeStrict decodes a tool's input, refusing unknown fields and trailing
+// data: with eager input streaming the API does not check inputs against
+// the tool's schema, so this does.
+func decodeStrict(input []byte, v any) error {
+	dec := json.NewDecoder(bytes.NewReader(input))
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(v); err != nil {
+		return err
+	}
+	if dec.More() {
+		return errors.New("unexpected data after the input")
+	}
+	return nil
 }

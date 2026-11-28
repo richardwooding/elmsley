@@ -37,6 +37,7 @@
 //	{"type":"edited", "outcome":{…}}        see edit.Outcome
 //	{"type":"script", "script":{"path":"…", "text":"…"}}
 //	{"type":"aiStep", "message":"Add button \"Export\" to card dashboard"}   progress
+//	{"type":"aiText", "message":"I'll add"}  the agent's notes as it writes them, in pieces
 //	{"type":"aiProposal", "proposal":{…}}   see ai.Proposal; null once applied or discarded
 //	{"type":"aiResult", "explanation":"…", "usage":{…}} or {"type":"aiResult", "fix":{"script":"…", "summary":"…", "usage":{…}}}
 //	                                        usage: see ai.Usage (also in aiProposal)
@@ -327,6 +328,8 @@ func (s *Server) handleAI(ctx context.Context, c *conn, m inMsg) error {
 		}
 		p, err := model.Author(actx, ed.Dir(), m.Request, focus, func(step string) {
 			c.send(ctx, outMsg{Type: "aiStep", Message: step})
+		}, func(text string) {
+			c.send(ctx, outMsg{Type: "aiText", Message: text})
 		})
 		if err != nil {
 			if errors.Is(err, context.Canceled) && ctx.Err() == nil {

@@ -79,7 +79,14 @@ export function mountChart(wrap: HTMLElement): (p: PartView) => void {
     toggle.textContent = showTable ? "Chart" : "Table";
     if (last) draw(last);
   });
-  new ResizeObserver(() => last && !showTable && draw(last)).observe(plot);
+  // Redraw when the plot's size changes (not on every observation).
+  let size = "";
+  new ResizeObserver(() => {
+    const now = `${plot.clientWidth}x${plot.clientHeight}`;
+    if (now === size) return;
+    size = now;
+    if (last && !showTable) draw(last);
+  }).observe(plot);
 
   function showTip(target: SVGElement, pt: Point, spec: ChartSpec, cx: number, cy: number) {
     tip.replaceChildren(el("div", { class: "chart-tip-x" }, pt.x || "—"), el("div", {}, `${humanize(spec.y)}: `, el("strong", {}, full.format(pt.y))));
@@ -101,7 +108,10 @@ export function mountChart(wrap: HTMLElement): (p: PartView) => void {
     plot.hidden = showTable;
     table.hidden = !showTable;
     tip.hidden = true;
-    plot.querySelector("svg")?.remove();
+    // A redraw keeps keyboard focus on the same mark.
+    const old = plot.querySelector("svg");
+    const focused = old ? [...old.querySelectorAll(".chart-mark")].indexOf(document.activeElement as Element) : -1;
+    old?.remove();
     plot.querySelector(".table-empty")?.remove();
     if (!spec || spec.points.length === 0) {
       table.replaceChildren(el("div", { class: "table-empty" }, "No data"));
@@ -191,6 +201,7 @@ export function mountChart(wrap: HTMLElement): (p: PartView) => void {
       root.append(g);
     });
     plot.prepend(root);
+    if (focused >= 0) root.querySelectorAll<SVGGElement>(".chart-mark")[focused]?.focus();
   }
 
   // Redraw only when what the chart shows changes, so a view that leaves it

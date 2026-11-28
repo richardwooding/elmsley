@@ -138,6 +138,7 @@ export type ServerMsg =
   | { type: "edited"; outcome: Outcome }
   | { type: "script"; script: { path: string; text: string } }
   | { type: "aiStep"; message: string }
+  | { type: "aiText"; message: string }
   | { type: "aiProposal"; proposal: Proposal | null }
   | ({ type: "aiResult" } & AIResult);
 

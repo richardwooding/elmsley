@@ -13,6 +13,7 @@ import (
 	"sync"
 	"testing"
 
+	"github.com/richardwooding/elmsley/internal/ai/aitest"
 	"github.com/richardwooding/elmsley/internal/edit"
 	"github.com/richardwooding/elmsley/internal/patter/ast"
 	"github.com/richardwooding/elmsley/internal/patter/interp"
@@ -68,9 +69,7 @@ func (f *fakeAPI) start(t *testing.T) *Client {
 			rep = reply{500, `{"type":"error","error":{"type":"api_error","message":"no more scripted replies"}}`}
 		}
 		f.mu.Unlock()
-		w.Header().Set("Content-Type", "application/json")
-		w.WriteHeader(rep.status)
-		w.Write([]byte(rep.body))
+		aitest.Reply(w, body, rep.status, rep.body)
 	}))
 	t.Cleanup(ts.Close)
 	return New(Config{APIKey: "test-key", BaseURL: ts.URL})
@@ -234,7 +233,8 @@ func TestAuthor(t *testing.T) {
 	c := f.start(t)
 
 	var steps []string
-	p, err := c.Author(ctx, dir, "Add an export button", Focus{Card: "dashboard"}, func(s string) { steps = append(steps, s) })
+	var notes string
+	p, err := c.Author(ctx, dir, "Add an export button", Focus{Card: "dashboard"}, func(s string) { steps = append(steps, s) }, func(s string) { notes += s })
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -256,6 +256,18 @@ func TestAuthor(t *testing.T) {
 		"Change part export on card dashboard: position or size|Write the script of part export on card dashboard|Looking at the stack"
 	if strings.Join(steps, "|") != wantSteps {
 		t.Errorf("steps = %q", strings.Join(steps, "|"))
+	}
+	// Turns stream; the agent's text arrives as it is written.
+	if notes != "I'll add an export button."+p.Summary {
+		t.Errorf("notes = %q", notes)
+	}
+	if f.requests[0]["stream"] != true || f.requests[0]["max_tokens"] != 64000.0 {
+		t.Errorf("stream = %v, max_tokens = %v", f.requests[0]["stream"], f.requests[0]["max_tokens"])
+	}
+	for _, tl := range f.requests[0]["tools"].([]any) {
+		if tool := tl.(map[string]any); tool["eager_input_streaming"] != true || tool["strict"] != true {
+			t.Errorf("tool %v: eager_input_streaming %v, strict %v", tool["name"], tool["eager_input_streaming"], tool["strict"])
+		}
 	}
 
 	// What the model was told.
@@ -312,6 +324,29 @@ func exists(dir, rel string) bool {
 	return err == nil
 }
 
+// With eager input streaming the API does not check tool inputs, so the
+// agent's tools refuse inputs the schema would not allow.
+func TestAuthorStrictToolInput(t *testing.T) {
+	dir := copyExample(t)
+	f := &fakeAPI{replies: []reply{
+		message("tool_use",
+			toolUse("t1", "edit", map[string]any{"op": map[string]any{"op": "addCard", "name": "X", "colour": "red"}}),
+			toolUse("t2", "edit", map[string]any{}),
+		),
+		message("end_turn", textBlock("Gave up.")),
+	}}
+	p, err := f.start(t).Author(ctx, dir, "x", Focus{}, nil, nil)
+	if err != nil || len(p.Ops) != 0 {
+		t.Fatalf("proposal %+v, %v", p, err)
+	}
+	results := jsonOf(f.requests[1]["messages"])
+	for _, want := range []string{`bad input: json: unknown field \"colour\"`, `bad input: op is required`} {
+		if !strings.Contains(results, want) {
+			t.Errorf("tool results lack %s:\n%s", want, results)
+		}
+	}
+}
+
 func TestAuthorLimits(t *testing.T) {
 	dir := copyExample(t)
 	var replies []reply
@@ -319,14 +354,14 @@ func TestAuthorLimits(t *testing.T) {
 		replies = append(replies, message("tool_use", toolUse("t", "describe_stack", map[string]any{})))
 	}
 	f := &fakeAPI{replies: replies}
-	if _, err := f.start(t).Author(ctx, dir, "loop forever", Focus{}, nil); err == nil || !strings.Contains(err.Error(), "too many steps") {
+	if _, err := f.start(t).Author(ctx, dir, "loop forever", Focus{}, nil, nil); err == nil || !strings.Contains(err.Error(), "too many steps") {
 		t.Errorf("got %v", err)
 	}
 
 	// A broken stack is refused before any request.
 	os.WriteFile(filepath.Join(dir, "stack.yaml"), []byte("nom: x\n"), 0o644)
 	f = &fakeAPI{}
-	if _, err := f.start(t).Author(ctx, dir, "x", Focus{}, nil); err == nil || len(f.requests) != 0 {
+	if _, err := f.start(t).Author(ctx, dir, "x", Focus{}, nil, nil); err == nil || len(f.requests) != 0 {
 		t.Errorf("broken stack: %v, %d requests", err, len(f.requests))
 	}
 }
