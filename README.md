@@ -1,114 +1,120 @@
 # Elmsley
 
-A HyperCard-inspired builder for internal tools, scripted in **Patter**.
+A HyperCard-inspired builder for internal tools. Build cards from fields,
+buttons and tables, bind them to Postgres or a REST API, and script them in
+**Patter**, a small English-like language:
 
-Early design stage — see [DESIGN.md](DESIGN.md) and [TODO.md](TODO.md).
-The language is specified in [docs/patter-grammar.md](docs/patter-grammar.md)
-and [docs/patter-semantics.md](docs/patter-semantics.md).
-
-## Try Patter
-
-Requires Go 1.27+.
-
-```sh
-go run ./cmd/elmsley run examples/hello.pat
-go run ./cmd/elmsley run examples/fizzbuzz.pat fizzbuzz 15
-go run ./cmd/elmsley run examples/invoices.pat total 0.2
+```patter
+on click
+  set refund to the current record
+  if refund.amount > 500 and the user.role is not "manager" then
+    notify "Refunds over 500 need a manager"
+    return
+  end if
+  set refund.status to "approved"
+  save refund
+end click
 ```
 
-`elmsley run file.pat [name [args...]]` sends the message `name` (default
-`run`) to the script, or calls the function `name` and prints its result.
-In the terminal, `notify` prints and `ask`/`confirm` read from stdin; features
-that need a stack (parts, records, data sources, AI) report "not supported here".
-
-`elmsley fmt [-l] [-w] [path ...]` formats Patter source in its one canonical
-style, like `gofmt`.
-
-`elmsley check path ...` finds mistakes without running anything: unknown
-variables, functions, parts, backgrounds and record fields, and more. Paths are
-stack directories or single `.pat` files.
-
-```sh
-go run ./cmd/elmsley check examples/refunds
-```
-
-## Run a stack in the browser
-
-```sh
-go run ./cmd/elmsley serve examples/refunds
-# Serving Refunds at http://localhost:8080 (seed data in memory)
-```
-
-Scripts run on the server; the browser draws cards and sends clicks and edits
-over a WebSocket. Without a workspace, bound backgrounds use the records in the
-stack's `seed/` folder, held in memory. `--role manager`
-sets `the user.role`, which the example's approval rule checks.
-
-The client lives in [web/](web): TypeScript built with esbuild's Go API and
-embedded in the binary. After changing `web/src`, run `go generate ./web`;
-`cd web && npm install && npm run check` type-checks it (optional, needs Node).
-
-## Edit a stack
-
-Click **Edit** in the top bar (or open `http://localhost:8080/?edit`). Drag
-parts to move them, drag the corner to resize, or use the arrow keys (Shift to
-resize, Delete to remove). The inspector changes a part's label, kind, field and
-visibility, adds parts and cards, and opens scripts; the checker's findings
-appear as you go. Every change is saved straight to the stack's files, so it
-shows up in `git diff`, and everyone viewing the stack sees it at once. One
-person edits at a time. Use `--edit=false` to serve a stack read-only.
-
-## AI
-
-With Anthropic credentials available (`ANTHROPIC_API_KEY`, or `ai.api_key` in
-`elmsley.yaml`), edit mode gains **Ask AI**: describe what you want built or
-changed, watch the agent work, then review its proposed changes and apply or
-discard them; nothing is saved until you apply. The script editor gains
-**Explain** and **Fix with AI**, and scripts can use `ask ai "…" with data as
-type` for answers constrained to a Patter type. The default model is
-`claude-opus-5-5`; set `ai.model` to change it, or `--ai=false` to turn the AI
-features off.
-
-## Live data
-
-Stacks name their data sources; an `elmsley.yaml` workspace says how to reach
-them, with secrets taken from environment variables. When `elmsley.yaml`
-exists, `elmsley serve` uses it (force either way with `--data live|seed`).
-Postgres sources store records and run `sql`; REST sources run `request` and
-can back a background too. To run the example live, see
-[examples/refunds/elmsley.example.yaml](examples/refunds/elmsley.example.yaml).
-
-## Stacks
-
-A stack is a directory of YAML and Patter files; see
-[docs/stack-format.md](docs/stack-format.md) and the example in
-[examples/refunds](examples/refunds).
+Elmsley is a single Go binary: it serves your tools to the browser, lets you
+edit them there (with an AI assistant if you like), and keeps every stack as
+plain files you can review in git.
 
 ## Install
 
 ```sh
-brew install richardwooding/tap/elmsley          # macOS and Linux
-docker run --rm -p 8080:8080 -v "$PWD/my-stack:/stack" \
-  ghcr.io/richardwooding/elmsley serve --addr :8080 /stack
+brew install richardwooding/tap/elmsley                    # macOS and Linux
+go install github.com/richardwooding/elmsley/cmd/elmsley@latest
+docker pull ghcr.io/richardwooding/elmsley
 ```
 
 Binaries for Linux, macOS and Windows are on the
-[releases page](https://github.com/richardwooding/elmsley/releases). The
-image runs as a non-root user, so the mounted stack must be writable by it for
-edits to be saved; add `--edit=false` to serve a stack read-only.
+[releases page](https://github.com/richardwooding/elmsley/releases).
 
-## Releases
+## Quick start
 
-Releases are built by [GoReleaser](https://goreleaser.com) (`.goreleaser.yaml`):
-pushing a `v*` tag runs `.github/workflows/release.yml`, which tests, then
-publishes binaries for Linux, macOS and Windows (amd64 and arm64) with the docs
-and examples to a GitHub release, a multi-arch image built with
-[ko](https://ko.build) to `ghcr.io/richardwooding/elmsley`, and a cask to
-[richardwooding/homebrew-tap](https://github.com/richardwooding/homebrew-tap)
-(pushed with a deploy key, secret `HOMEBREW_TAP_DEPLOY_KEY`).
+The repository includes an example stack for approving refunds:
 
 ```sh
-git tag v0.1.0 && git push origin v0.1.0
-HOMEBREW_TAP_DEPLOY_KEY=x goreleaser release --snapshot --clean   # try it locally, into dist/
-elmsley version
+git clone https://github.com/richardwooding/elmsley && cd elmsley
+elmsley serve --role manager examples/refunds
 ```
+
+Open http://localhost:8080. The example runs on sample data from its `seed/`
+folder, held in memory, so there is nothing else to set up. `--role` sets
+`the user.role`, which the example's approval rule checks.
+
+With Docker, mount a stack and listen on all interfaces:
+
+```sh
+docker run --rm -p 8080:8080 -v "$PWD/examples/refunds:/stack" \
+  ghcr.io/richardwooding/elmsley serve --addr :8080 /stack
+```
+
+The image runs as a non-root user, so edits are saved only if it can write to
+the mounted folder; add `--edit=false` to serve a stack read-only.
+
+## What you can do
+
+**Use tools in the browser.** Scripts run on the server; the browser draws the
+cards. Records of a bound background are cards you page through, edit and save.
+
+**Edit in place.** Click **Edit** (or open `/?edit`) to drag and resize parts,
+change them in the inspector, add parts and cards, and write scripts with the
+checker's findings alongside. Changes are saved straight to the stack's files
+and everyone viewing the stack sees them at once. One person edits at a time;
+`--edit=false` turns editing off.
+
+**Ask the AI.** With Anthropic credentials (`ANTHROPIC_API_KEY`, or `ai.api_key`
+in `elmsley.yaml`), describe what you want built and review the changes the
+assistant proposes before applying them. The script editor can explain and fix
+scripts, and scripts can call `ask ai "…" as one of ["low", "high"]` for answers
+of a given type. `--ai=false` turns this off.
+
+**Connect real data.** A stack names its data sources; an `elmsley.yaml`
+workspace says how to reach them, with secrets read from the environment. When
+the file exists, `elmsley serve` uses it (`--data live|seed` to choose). Postgres
+sources store records and run `sql`; REST sources run `request` and can back a
+background. To run the example live, see
+[examples/refunds/elmsley.example.yaml](examples/refunds/elmsley.example.yaml).
+
+**Work with Patter from the terminal.**
+
+```sh
+elmsley run examples/fizzbuzz.pat fizzbuzz 15   # run a script; notify prints, ask reads stdin
+elmsley check examples/refunds                  # find mistakes without running anything
+elmsley fmt -l -w examples                      # format in the one canonical style
+```
+
+## Documentation
+
+- [docs/stack-format.md](docs/stack-format.md): how a stack is laid out on disk
+- [docs/patter-grammar.md](docs/patter-grammar.md): the Patter language
+- [docs/patter-semantics.md](docs/patter-semantics.md): what Patter programs mean, and what the checker reports
+- [DESIGN.md](DESIGN.md): the design; [TODO.md](TODO.md): what is done and what is next
+
+## Development
+
+Requires Go 1.27 or later.
+
+```sh
+go build ./... && go vet ./...
+go test ./...
+go run ./cmd/elmsley serve examples/refunds
+```
+
+The browser client is TypeScript in [web/src](web/src), built by esbuild's Go
+API into `web/dist` (committed and embedded in the binary). After changing it,
+run `go generate ./web`; `cd web && npm install && npm run check` type-checks it.
+[CLAUDE.md](CLAUDE.md) describes the architecture, the optional Postgres and
+live-AI tests, and other details.
+
+Pushing a `v*` tag releases with [GoReleaser](https://goreleaser.com): binaries
+on GitHub, a [ko](https://ko.build) image on `ghcr.io`, and a Homebrew cask in
+[richardwooding/homebrew-tap](https://github.com/richardwooding/homebrew-tap).
+Try a release build locally with
+`HOMEBREW_TAP_DEPLOY_KEY=x goreleaser release --snapshot --clean`.
+
+## License
+
+[Apache 2.0](LICENSE)
