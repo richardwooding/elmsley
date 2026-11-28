@@ -65,6 +65,7 @@ the issues for what remains.
 - [x] Script editor with the checker's findings, jump to line
 - [x] Undo and redo — [#4](https://github.com/richardwooding/elmsley/issues/4)
 - Edit background schemas and data sources — [#12](https://github.com/richardwooding/elmsley/issues/12)
+- Saving rewrites hand-written files (seed dates, key order, comments) — [#18](https://github.com/richardwooding/elmsley/issues/18)
 - Syntax highlighting and inline error markers — [#13](https://github.com/richardwooding/elmsley/issues/13)
 
 ## M5 — AI
