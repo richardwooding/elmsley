@@ -1,25 +1,32 @@
 package cli
 
 import (
+	"context"
 	"errors"
 	"flag"
 	"fmt"
 	"io"
 	"os"
+	"time"
 
+	"github.com/richardwooding/elmsley/internal/data"
 	"github.com/richardwooding/elmsley/internal/patter/check"
 	"github.com/richardwooding/elmsley/internal/patter/interp"
 	"github.com/richardwooding/elmsley/internal/patter/parser"
 	"github.com/richardwooding/elmsley/internal/stack"
 	"github.com/richardwooding/elmsley/internal/stackcheck"
+	"github.com/richardwooding/elmsley/internal/workspace"
 )
 
-func checkCmd(args []string, stdout, stderr io.Writer) int {
+func checkCmd(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	fset := flag.NewFlagSet("check", flag.ContinueOnError)
 	fset.SetOutput(stderr)
+	live := fset.Bool("live", false, "also compare stacks with their live databases (connects using the workspace)")
+	wsPath := fset.String("workspace", "elmsley.yaml", "workspace file, for --live")
 	fset.Usage = func() {
-		fmt.Fprintln(stderr, "Usage: elmsley check path ...")
+		fmt.Fprintln(stderr, "Usage: elmsley check [flags] path ...")
 		fmt.Fprintln(stderr, "Each path is a stack directory or a single .pat file.")
+		fset.PrintDefaults()
 	}
 	if err := fset.Parse(args); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
@@ -41,7 +48,7 @@ func checkCmd(args []string, stdout, stderr io.Writer) int {
 			continue
 		}
 		if info.IsDir() {
-			failed = checkStack(path, stdout, stderr) || failed
+			failed = checkStack(ctx, path, *live, *wsPath, stdout, stderr) || failed
 		} else {
 			failed = checkScript(path, stdout, stderr) || failed
 		}
@@ -53,7 +60,8 @@ func checkCmd(args []string, stdout, stderr io.Writer) int {
 }
 
 // checkStack checks a stack directory and reports whether it has errors.
-func checkStack(dir string, stdout, stderr io.Writer) bool {
+// With live, it also compares the stack with its databases.
+func checkStack(ctx context.Context, dir string, live bool, wsPath string, stdout, stderr io.Writer) bool {
 	s, err := stack.Load(dir)
 	if err != nil {
 		var errs stack.Errors
@@ -71,7 +79,28 @@ func checkStack(dir string, stdout, stderr io.Writer) bool {
 		fmt.Fprintln(stdout, d)
 		failed = failed || d.Severity == check.Error
 	}
-	return failed
+	if !live {
+		return failed
+	}
+	ws, err := workspace.Load(wsPath, nil)
+	if err != nil {
+		fmt.Fprintf(stderr, "elmsley check: %v\n", err)
+		return true
+	}
+	connectCtx, cancel := context.WithTimeout(ctx, 15*time.Second)
+	conns, err := data.Connect(connectCtx, s, ws)
+	cancel()
+	if err != nil {
+		fmt.Fprintf(stderr, "elmsley check: %v\n", err)
+		return true
+	}
+	defer conns.Close()
+	schemaFailed, err := reportSchemas(ctx, s, conns, stdout)
+	if err != nil {
+		fmt.Fprintf(stderr, "elmsley check: %v\n", err)
+		return true
+	}
+	return failed || schemaFailed
 }
 
 // checkScript checks a lone .pat file, which knows nothing of parts or

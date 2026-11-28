@@ -105,6 +105,15 @@ func serveCmd(ctx context.Context, args []string, stdout, stderr io.Writer) int 
 			return exitError
 		}
 		defer conns.Close()
+		failed, err := reportSchemas(ctx, s, conns, stdout)
+		if err != nil {
+			fmt.Fprintf(stderr, "elmsley serve: %v\n", err)
+			return exitError
+		}
+		if failed {
+			fmt.Fprintln(stderr, "elmsley serve: the stack does not match its database; fix the errors above first")
+			return exitError
+		}
 		store, sources, dataNote = conns, conns, "live data from "+*wsPath
 	default:
 		fmt.Fprintf(stderr, "elmsley serve: --data must be seed, live or auto\n")

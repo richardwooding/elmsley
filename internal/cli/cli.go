@@ -27,7 +27,7 @@ const usage = `Elmsley — a HyperCard-inspired builder for internal tools.
 Usage:
   elmsley run [flags] file.pat [name [args...]]
   elmsley fmt [-l] [-w] [path ...]
-  elmsley check path ...
+  elmsley check [--live] path ...
   elmsley serve [flags] stack-dir
   elmsley version
   elmsley help
@@ -42,7 +42,8 @@ Commands:
          -l lists files whose formatting differs; -w rewrites them in place.
   check  Check stacks and scripts for errors without running them: unknown
          variables, functions, parts, backgrounds and record fields, and more.
-         Each path is a stack directory or a single .pat file.
+         Each path is a stack directory or a single .pat file. --live also
+         compares stacks with their databases, using elmsley.yaml.
   serve  Serve a stack to browsers at http://localhost:8080. Records come
          from the data sources in elmsley.yaml if it exists, otherwise from
          the stack's seed/ files, held in memory (see --data).
@@ -60,7 +61,7 @@ func Main(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io
 	case "fmt":
 		return fmtCmd(args[1:], stdin, stdout, stderr)
 	case "check":
-		return checkCmd(args[1:], stdout, stderr)
+		return checkCmd(ctx, args[1:], stdout, stderr)
 	case "serve":
 		return serveCmd(ctx, args[1:], stdout, stderr)
 	case "version", "-version", "--version":

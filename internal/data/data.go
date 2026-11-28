@@ -110,6 +110,33 @@ func (c *Connections) Delete(ctx context.Context, bg *stack.Background, key inte
 	return st.Delete(ctx, bg, key)
 }
 
+// SchemaProblem is a mismatch between a background and its table.
+type SchemaProblem struct {
+	Background string // the background's ID
+	Warning    bool
+	Msg        string
+}
+
+// CheckSchemas compares every background bound to a postgres source with its
+// table. REST sources have no schema to compare.
+func (c *Connections) CheckSchemas(ctx context.Context, s *stack.Stack) ([]SchemaProblem, error) {
+	var out []SchemaProblem
+	for _, bg := range s.Backgrounds {
+		db := c.pg[bg.Source]
+		if db == nil {
+			continue
+		}
+		problems, err := db.CheckSchema(ctx, bg)
+		if err != nil {
+			return nil, fmt.Errorf("checking background %s: %w", bg.ID, err)
+		}
+		for _, p := range problems {
+			out = append(out, SchemaProblem{Background: bg.ID, Warning: p.Warning, Msg: p.Msg})
+		}
+	}
+	return out, nil
+}
+
 // ErrWrongKind is returned for `sql` on a rest source or `request` on a
 // postgres one (the checker reports these before a script runs).
 var ErrWrongKind = errors.New("wrong kind of source")

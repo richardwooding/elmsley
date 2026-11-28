@@ -334,3 +334,82 @@ func TestRecordsRoundTrip(t *testing.T) {
 		t.Error("putting text into an integer column should fail")
 	}
 }
+
+func TestCheckSchema(t *testing.T) {
+	db := testDB(t)
+	ctx := context.Background()
+	for _, stmt := range []string{
+		`DROP VIEW IF EXISTS elmsley_schema_view`,
+		`DROP TABLE IF EXISTS elmsley_schema_test`,
+		`CREATE TABLE elmsley_schema_test (id serial PRIMARY KEY, name text, age text, createdat date, token uuid, active boolean)`,
+		`CREATE VIEW elmsley_schema_view AS SELECT * FROM elmsley_schema_test`,
+	} {
+		if _, err := db.pool.Exec(ctx, stmt); err != nil {
+			t.Fatal(err)
+		}
+	}
+	bg := func(table string, fields ...*stack.Field) *stack.Background {
+		return &stack.Background{ID: "b", Source: "db", Table: table, Key: "id", Fields: append([]*stack.Field{{Name: "id", Type: stack.Number}}, fields...)}
+	}
+	render := func(ps []SchemaProblem) string {
+		var out []string
+		for _, p := range ps {
+			sev := "error"
+			if p.Warning {
+				sev = "warning"
+			}
+			out = append(out, sev+": "+p.Msg)
+		}
+		return strings.Join(out, "\n")
+	}
+
+	// A matching background has no problems, including through a schema-qualified name.
+	for _, table := range []string{"elmsley_schema_test", "public.elmsley_schema_test"} {
+		ps, err := db.CheckSchema(ctx, bg(table, &stack.Field{Name: "name", Type: stack.Text}, &stack.Field{Name: "createdat", Type: stack.Date}, &stack.Field{Name: "active", Type: stack.Boolean}))
+		if err != nil || len(ps) != 0 {
+			t.Errorf("%s: %s %v", table, render(ps), err)
+		}
+	}
+
+	ps, err := db.CheckSchema(ctx, bg("elmsley_schema_test",
+		&stack.Field{Name: "age", Type: stack.Number},
+		&stack.Field{Name: "createdAt", Type: stack.Date},
+		&stack.Field{Name: "missing", Type: stack.Text},
+		&stack.Field{Name: "token", Type: stack.Text},
+	))
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := `error: field age is number, but column elmsley_schema_test.age is text
+error: table elmsley_schema_test has no column "createdAt" for field createdAt; it has "createdat" - Postgres folds unquoted names to lower case, so create the column as "createdAt"
+error: table elmsley_schema_test has no column "missing" for field missing
+error: field token is text, but column elmsley_schema_test.token is uuid`
+	if got := render(ps); got != want {
+		t.Errorf("got:\n%s\nwant:\n%s", got, want)
+	}
+
+	// A view has no unique index on the key: a warning, not an error.
+	ps, _ = db.CheckSchema(ctx, bg("elmsley_schema_view"))
+	if got := render(ps); got != "warning: key id is not a primary key or unique column of elmsley_schema_view, so saving a record could change more than one row" {
+		t.Errorf("view: %s", got)
+	}
+	ps, _ = db.CheckSchema(ctx, bg("nope"))
+	if got := render(ps); got != "error: table nope does not exist in db (or has no columns)" {
+		t.Errorf("missing table: %s", got)
+	}
+}
+
+func TestFits(t *testing.T) {
+	for _, tt := range []struct {
+		field, column string
+		want          bool
+	}{
+		{stack.Number, "integer", true}, {stack.Number, "numeric", true}, {stack.Number, "text", false},
+		{stack.Text, "character varying", true}, {stack.Text, "USER-DEFINED", true}, {stack.Text, "uuid", false}, {stack.Text, "jsonb", false},
+		{stack.Boolean, "boolean", true}, {stack.Date, "timestamp with time zone", true}, {stack.Date, "text", false},
+	} {
+		if got := fits(tt.field, tt.column); got != tt.want {
+			t.Errorf("fits(%s, %s) = %v", tt.field, tt.column, got)
+		}
+	}
+}

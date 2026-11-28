@@ -153,3 +153,17 @@ each with its file (and line, for YAML syntax and unknown keys):
   fields, wrong types, or missing or repeated keys
 
 Scripts are not parsed by the loader; `elmsley check` does that.
+
+**Live data.** With a workspace, `elmsley check --live` and `elmsley serve`
+(on live data) also compare each background bound to a postgres source with its
+table: the table must exist, each field must have a column of the same name
+(case matters: create camelCase columns quoted) and of a fitting type, and the
+key should be a primary key or unique column. `serve` will not start while
+there are errors.
+
+| Field type | Column types |
+|---|---|
+| `number` | `smallint`, `integer`, `bigint`, `numeric`, `real`, `double precision` |
+| `text` | `text`, `varchar`, `char`, `name`, enums and other user-defined types such as `citext` |
+| `boolean` | `boolean` |
+| `date` | `date`, `timestamp`, `timestamptz` |

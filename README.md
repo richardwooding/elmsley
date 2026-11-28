@@ -75,7 +75,8 @@ of a given type. `--ai=false` turns this off.
 workspace says how to reach them, with secrets read from the environment. When
 the file exists, `elmsley serve` uses it (`--data live|seed` to choose). Postgres
 sources store records and run `sql`; REST sources run `request` and can back a
-background. To run the example live, see
+background. `elmsley check --live` compares each background with its table, and
+`serve` refuses to start on a mismatch. To run the example live, see
 [examples/refunds/elmsley.example.yaml](examples/refunds/elmsley.example.yaml).
 
 **Work with Patter from the terminal.**
