@@ -537,7 +537,8 @@ func TestSchemaEditing(t *testing.T) {
 
 	// Add a data source.
 	e.typeInto(`.inspector .source-add input`, "crm")
-	e.run(chromedp.SetValue(css(`.inspector .source-add select`), "rest"))
+	// Choose as a person would, so the change event fires.
+	eval[bool](e, `(() => { const s = document.querySelector(".inspector .source-add select"); s.value = "rest"; s.dispatchEvent(new Event("change", {bubbles: true})); return true })()`)
 	eval[bool](e, `(() => { [...document.querySelectorAll(".inspector .source-add button")][0].click(); return true })()`)
 	e.eventually("the new source", func(s *stack.Stack) bool { return s.Sources["crm"] != nil && s.Sources["crm"].Kind == "rest" })
 }

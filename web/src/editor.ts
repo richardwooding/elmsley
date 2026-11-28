@@ -24,6 +24,7 @@ export class Editor {
   private openField = ""; // "background.field" open in the inspector, kept across rebuilds
   private afterOwnEdit = false; // set from this tab's edit until the next view is drawn
   private renamedFields = new Map<string, string>(); // "background.old" → new name, renamed by this tab
+  private drafts = new Map<string, string>(); // values entered but not yet submitted, by control
   private undoLabel = ""; // what undo would undo; "" for nothing
   private redoLabel = "";
 
@@ -357,28 +358,62 @@ export class Editor {
     // so it is rebuilt and focus put back on the control in the same place.
     const active = side.contains(document.activeElement) ? (document.activeElement as HTMLElement) : null;
     if (about === this.inspectorFor && active && !this.afterOwnEdit) return;
-    const controls = () => [...side.querySelectorAll<HTMLElement>("input, select, textarea, button, summary")];
-    const at = active ? controls().indexOf(active) : -1;
+    const at = active ? locate(side, active) : null;
     // Text typed but not yet committed (no change event yet), and the
     // selection, move to the new control.
     const typing = active instanceof HTMLInputElement || active instanceof HTMLTextAreaElement ? active : null;
     const pending = typing ? { dirty: typing.value !== typing.defaultValue, value: typing.value, start: typing.selectionStart, end: typing.selectionEnd } : null;
     this.inspectorKey = key;
     this.inspectorFor = about;
-    side.replaceChildren(...(p ? this.partPanel(p, v) : this.cardPanel(v)), ...this.diagnosticsPanel());
-    // Remember what each box showed, to tell typing from a fresh value later.
-    for (const c of side.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>("input, textarea")) c.defaultValue = c.value;
-    if (at < 0) return;
-    const target = controls()[at];
-    target?.focus({ preventScroll: true });
-    if (pending && (target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement) && target.tagName === typing!.tagName) {
-      if (pending.dirty) target.value = pending.value;
-      try {
-        target.setSelectionRange(pending.start, pending.end);
-      } catch {
-        // number inputs have no selection
+    // Removing the focused control makes Chrome fire its change event while
+    // it is still in the page, which would commit what was half typed (a
+    // field renamed to "m"). The typed text moves to the new control instead.
+    rebuilding = true;
+    try {
+      side.replaceChildren(...(p ? this.partPanel(p, v) : this.cardPanel(v)), ...this.diagnosticsPanel());
+      // Remember what each box showed, to tell typing from a fresh value later.
+      for (const c of side.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>("input, textarea")) c.defaultValue = c.value;
+      if (!at) return;
+      const target = this.find(side, at);
+      target?.focus({ preventScroll: true });
+      if (pending && (target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement) && target.tagName === typing!.tagName) {
+        if (pending.dirty) target.value = pending.value;
+        try {
+          target.setSelectionRange(pending.start, pending.end);
+        } catch {
+          // number inputs have no selection
+        }
       }
+    } finally {
+      rebuilding = false;
     }
+  }
+
+  /** find returns the control a rebuilt panel has where locate found one,
+   *  following a field this tab renamed. */
+  private find(side: HTMLElement, at: Location): HTMLElement | undefined {
+    let key = at.key;
+    if (key.startsWith("field:") && !side.querySelector(`[data-key="${CSS.escape(key)}"]`)) {
+      const renamed = this.renamedFields.get(key.slice("field:".length));
+      if (renamed) key = `field:${key.slice("field:".length, key.lastIndexOf(".") + 1)}${renamed}`;
+    }
+    const scope = key ? side.querySelector<HTMLElement>(`[data-key="${CSS.escape(key)}"]`) : side;
+    return scope ? controlsIn(side, scope)[at.index] : undefined;
+  }
+
+  /** draft keeps what was entered in a control that waits for a button
+   *  (Add, Save binding) across rebuilds of the inspector. */
+  private draft<T extends HTMLInputElement | HTMLSelectElement>(c: T, id: string): T {
+    const saved = this.drafts.get(id);
+    if (saved !== undefined) c.value = saved;
+    const keep = () => this.drafts.set(id, c.value);
+    c.addEventListener("input", keep);
+    c.addEventListener("change", keep);
+    return c;
+  }
+
+  private clearDrafts(prefix: string): void {
+    for (const id of [...this.drafts.keys()]) if (id.startsWith(prefix)) this.drafts.delete(id);
   }
 
   private partPanel(p: PartView, v: View): HTMLElement[] {
@@ -482,7 +517,7 @@ export class Editor {
 
   private aiPanel(v: View): HTMLElement[] {
     if (!this.state.ai) return [];
-    const box = el("section", { class: "ai-panel" }, el("h3", { class: "insp-sub ai-title" }, "✦ Ask AI"));
+    const box = el("section", { class: "ai-panel", "data-key": "ai" }, el("h3", { class: "insp-sub ai-title" }, "✦ Ask AI"));
     if (this.aiProposal) {
       const p = this.aiProposal;
       const apply = el("button", { type: "button", class: "btn btn-primary" }, "Apply");
@@ -617,9 +652,10 @@ export class Editor {
     out.push(row("Name", text(info.name, (name) => this.edit({ op: "updateBackground", background, backgroundSet: { name } }))));
 
     // The binding changes as a whole: source, table or path, and key are checked together.
-    const source = select(info.source ?? "", [["", "None (a template for cards)"], ...sources.map((s): [string, string] => [s.name, `${s.name} (${s.kind})`])]);
-    const where = text(info.table || info.path || "", () => {}, { placeholder: "table, or /path for rest" });
-    const key = select(info.key ?? "", [["", "—"], ...fields.map((f): [string, string] => [f.name, f.name])]);
+    const drafts = `binding:${background}:`;
+    const source = this.draft(select(info.source ?? "", [["", "None (a template for cards)"], ...sources.map((s): [string, string] => [s.name, `${s.name} (${s.kind})`])]), drafts + "source");
+    const where = this.draft(text(info.table || info.path || "", () => {}, { placeholder: "table, or /path for rest" }), drafts + "where");
+    const key = this.draft(select(info.key ?? "", [["", "—"], ...fields.map((f): [string, string] => [f.name, f.name])]), drafts + "key");
     const kindOf = () => sources.find((s) => s.name === source.value)?.kind;
     const whereRow = row(kindOf() === "rest" ? "Path" : "Table", where);
     const keyRow = row("Key field", key);
@@ -631,6 +667,7 @@ export class Editor {
     sync();
     const bind = el("button", { type: "button", class: "btn" }, "Save binding");
     bind.addEventListener("click", () => {
+      this.clearDrafts(drafts);
       const rest = kindOf() === "rest";
       const bound = source.value !== "";
       this.edit({
@@ -698,17 +735,20 @@ export class Editor {
       const open = this.openField === `${background}.${f.name}`;
       const item = el(
         "details",
-        open ? { class: "field-item", open: "" } : { class: "field-item" },
+        { class: "field-item", "data-key": `field:${background}.${f.name}`, ...(open ? { open: "" } : {}) },
         el("summary", {}, el("span", { class: "field-name" }, f.name), el("span", { class: "field-type" }, f.name === info.key ? `${f.type} · key` : f.type)),
         ...body,
       );
       item.addEventListener("toggle", () => {
+        // Toggle events are queued, so one may arrive from a section that a
+        // rebuild has replaced, carrying the field's old name.
+        if (!item.isConnected) return;
         if (item.open) this.openField = `${background}.${f.name}`;
         else if (this.openField === `${background}.${f.name}`) this.openField = "";
       });
       out.push(item);
     }
-    const addField = el("button", { type: "button", class: "btn" }, "Add field");
+    const addField = el("button", { type: "button", class: "btn", "data-key": "add-field" }, "Add field");
     addField.addEventListener("click", async () => {
       const r = await dialog("ask", "Name of the new field (letters, digits and _)");
       const name = r.value?.trim();
@@ -728,20 +768,25 @@ export class Editor {
     if (sources.length === 0) out.push(el("p", { class: "insp-note" }, "None yet. Connection details go in elmsley.yaml."));
     const list = el("ul", { class: "source-list" });
     for (const s of sources) {
-      const del = el("button", { type: "button", class: "btn btn-link", "aria-label": `Remove source ${s.name}` }, "Remove");
+      const del = el("button", { type: "button", class: "btn btn-link", "aria-label": `Remove source ${s.name}`, "data-key": `source:${s.name}` }, "Remove");
       del.addEventListener("click", () => {
         if (window.confirm(`Remove the source "${s.name}"?`)) this.edit({ op: "setSource", name: s.name });
       });
       list.append(el("li", {}, el("span", { class: "field-name" }, s.name), el("span", { class: "field-type" }, s.kind), del));
     }
     if (sources.length > 0) out.push(list);
-    const name = el("input", { class: "input", type: "text", placeholder: "billing-db", "aria-label": "New source name" });
-    const kind = el("select", { class: "input", "aria-label": "New source kind" }, el("option", { value: "postgres" }, "postgres"), el("option", { value: "rest" }, "rest"));
+    const name = this.draft(el("input", { class: "input", type: "text", placeholder: "billing-db", "aria-label": "New source name" }), "source-add:name");
+    const kind = this.draft(
+      el("select", { class: "input", "aria-label": "New source kind" }, el("option", { value: "postgres" }, "postgres"), el("option", { value: "rest" }, "rest")),
+      "source-add:kind",
+    );
     const add = el("button", { type: "button", class: "btn" }, "Add");
     add.addEventListener("click", () => {
-      if (name.value.trim()) this.edit({ op: "setSource", name: name.value.trim(), kind: kind.value });
+      if (!name.value.trim()) return;
+      this.edit({ op: "setSource", name: name.value.trim(), kind: kind.value });
+      this.clearDrafts("source-add:");
     });
-    out.push(el("div", { class: "source-add" }, name, kind, add));
+    out.push(el("div", { class: "source-add", "data-key": "source-add" }, name, kind, add));
     return out;
   }
 
@@ -968,9 +1013,51 @@ export function opForPath(path: string): EditOp | null {
  * fires change with whatever was half typed, which the new control has
  * taken over.
  */
+const CONTROLS = "input, select, textarea, button, summary";
+
+/** Location names a control in the inspector so it can be found again
+ *  after a rebuild: by the data-key of the part of the panel it is in (a
+ *  field, the AI panel, the add-source form) and its position there, so
+ *  parts that grow or shrink do not move it. Controls outside any keyed
+ *  part are numbered among themselves. */
+interface Location {
+  key: string;
+  index: number;
+}
+
+function controlsIn(side: HTMLElement, scope: HTMLElement): HTMLElement[] {
+  const all = [...scope.querySelectorAll<HTMLElement>(CONTROLS)];
+  if (scope.matches(CONTROLS)) all.unshift(scope);
+  return scope === side ? all.filter((c) => !c.closest("[data-key]")) : all;
+}
+
+function locate(side: HTMLElement, control: HTMLElement): Location | null {
+  const keyed = control.closest<HTMLElement>("[data-key]");
+  const scope = keyed && side.contains(keyed) ? keyed : side;
+  const index = controlsIn(side, scope).indexOf(control);
+  return index < 0 ? null : { key: scope === side ? "" : scope.dataset.key!, index };
+}
+
+// rebuilding is true while the inspector replaces its controls.
+let rebuilding = false;
+
 function onCommit(control: HTMLElement, fn: () => void): void {
-  control.addEventListener("change", () => {
-    if (control.isConnected) fn();
+  const commit = () => {
+    if (control.isConnected && !rebuilding) fn();
+  };
+  control.addEventListener("change", commit);
+  // Text moved into a rebuilt box by renderInspector was set by code, so
+  // leaving the box fires no change event. Commit it on blur if it differs
+  // from what the box was built with or last committed; normally change has
+  // fired first and there is nothing new.
+  if (!(control instanceof HTMLTextAreaElement || (control instanceof HTMLInputElement && control.type !== "checkbox"))) return;
+  const box = control;
+  let committed: string | null = null;
+  box.addEventListener("change", () => (committed = box.value));
+  box.addEventListener("blur", () => {
+    if (box.value === (committed ?? box.defaultValue)) return;
+    committed = box.value;
+    commit();
   });
 }
 
