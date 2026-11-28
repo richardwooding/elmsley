@@ -46,16 +46,17 @@ type CardSummary struct {
 
 // PartSummary describes one part.
 type PartSummary struct {
-	ID        string `json:"id"`
-	Kind      string `json:"kind"`
-	Label     string `json:"label,omitempty"`
-	Bind      string `json:"bind,omitempty"`
-	Row       int    `json:"row"`
-	Col       int    `json:"col"`
-	Span      int    `json:"span"`
-	Height    int    `json:"height"`
-	Hidden    bool   `json:"hidden,omitempty"`
-	HasScript bool   `json:"hasScript"`
+	ID        string         `json:"id"`
+	Kind      string         `json:"kind"`
+	Label     string         `json:"label,omitempty"`
+	Bind      string         `json:"bind,omitempty"`
+	Row       int            `json:"row"`
+	Col       int            `json:"col"`
+	Span      int            `json:"span"`
+	Height    int            `json:"height"`
+	Hidden    bool           `json:"hidden,omitempty"`
+	HasScript bool           `json:"hasScript"`
+	Props     map[string]any `json:"props,omitempty"`
 }
 
 // Describe summarises a stack for the model.
@@ -91,7 +92,7 @@ func parts(ps []*stack.Part) []PartSummary {
 		out = append(out, PartSummary{
 			ID: p.ID, Kind: p.Kind, Label: p.Label, Bind: p.Bind,
 			Row: p.Row, Col: one(p.Col), Span: one(p.Span), Height: one(p.Height),
-			Hidden: p.Visible != nil && !*p.Visible, HasScript: p.Script != nil,
+			Hidden: p.Visible != nil && !*p.Visible, HasScript: p.Script != nil, Props: p.Props,
 		})
 	}
 	return out

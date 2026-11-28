@@ -317,6 +317,18 @@ var authorTools = []anthropic.BetaToolUnionParam{
 						"height":  map[string]any{"type": "integer"},
 						"visible": map[string]any{"type": "boolean"},
 						"enabled": map[string]any{"type": "boolean"},
+						"props": map[string]any{
+							"type":                 "object",
+							"additionalProperties": false,
+							"description":          "Replaces all of the part's settings.",
+							"properties": map[string]any{
+								"type":    map[string]any{"type": "string", "enum": []string{"bar", "line"}},
+								"x":       map[string]any{"type": "string"},
+								"y":       map[string]any{"type": "string"},
+								"url":     map[string]any{"type": "string"},
+								"columns": map[string]any{"type": "array", "items": map[string]any{"type": "string"}},
+							},
+						},
 					},
 				},
 			},
@@ -384,6 +396,9 @@ func describeOp(op edit.Op) string {
 			}
 			if s.Enabled != nil {
 				what = append(what, fmt.Sprintf("enabled to %v", *s.Enabled))
+			}
+			if s.Props != nil {
+				what = append(what, "settings")
 			}
 		}
 		if len(what) == 0 {

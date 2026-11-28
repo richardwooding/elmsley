@@ -169,6 +169,9 @@ func TestValidation(t *testing.T) {
 		{"negative columns", bg("name: B\nlayout:\n  columns: -1\n"), "layout columns must be positive"},
 
 		{"bad part kind", bg("name: B\nparts:\n  - id: x\n    kind: slider\n    row: 1\n"), `part "x": kind must be one of`},
+		{"bad chart type", bg("name: B\nparts:\n  - id: c\n    kind: chart\n    row: 1\n    props: {type: pie}\n"), `part "c": chart type must be bar or line`},
+		{"chart axis not text", bg("name: B\nparts:\n  - id: c\n    kind: chart\n    row: 1\n    props: {x: 3}\n"), `part "c": x must be text`},
+		{"embed not http", bg("name: B\nparts:\n  - id: e\n    kind: embed\n    row: 1\n    props: {url: \"javascript:alert(1)\"}\n"), `part "e": url must start with http:// or https://`},
 		{"bad part ID", bg("name: B\nparts:\n  - id: Save\n    kind: button\n    row: 1\n"), `part ID "Save" must be lower-case kebab-case`},
 		{"bind on button", bg("name: B\nfields:\n  - name: a\n    type: text\nparts:\n  - id: x\n    kind: button\n    bind: a\n    row: 1\n"), `part "x": only field parts can bind`},
 		{"bind to unknown field", bg("name: B\nparts:\n  - id: x\n    kind: field\n    bind: nope\n    row: 1\n"), `part "x": bind "nope" is not a field of the background`},

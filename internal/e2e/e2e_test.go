@@ -18,6 +18,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/chromedp/cdproto/emulation"
 	"github.com/chromedp/cdproto/input"
 	"github.com/chromedp/cdproto/page"
 	"github.com/chromedp/chromedp"
@@ -78,6 +79,10 @@ func start(t *testing.T, replies ...string) *env {
 		if strings.Contains(err.Error(), "executable file not found") || strings.Contains(err.Error(), "no such file") {
 			t.Skipf("Chrome is not available: %v", err)
 		}
+		t.Fatal(err)
+	}
+	// A background tab gets no focus events unless they are emulated.
+	if _, err := chromedp.Call(ctx, emulation.SetFocusEmulationEnabled, emulation.SetFocusEmulationEnabledParams{Enabled: true}); err != nil {
 		t.Fatal(err)
 	}
 	// Accept window.confirm dialogs (deleting a part or record asks first).
@@ -346,6 +351,113 @@ func TestEditMode(t *testing.T) {
 	e.click("Done")
 	e.waitText(".topbar-actions button", "Edit")
 	e.waitFor(`document.querySelector(".inspector").hidden && document.querySelectorAll(".guide").length === 0`)
+}
+
+func TestChart(t *testing.T) {
+	e := start(t)
+	e.run(chromedp.Navigate(e.url + "/#dashboard"))
+
+	// The dashboard's refresh script gives the chart the pending refunds.
+	chart := `[data-part="pending-amounts"]`
+	e.waitFor(`document.querySelectorAll('` + chart + ` .chart-bar').length === 3`)
+	if got := eval[string](e, `document.querySelector('`+chart+` svg').getAttribute("aria-label")`); got != "Pending amounts: Amount by Customer email, 3 values" {
+		t.Errorf("aria-label = %q", got)
+	}
+	e.colorScheme("light")
+	e.screenshot(chart, "chart-light")
+	e.colorScheme("dark")
+	e.screenshot(chart, "chart-dark")
+
+	// Focusing a bar shows its tooltip.
+	e.run(chromedp.Focus(css(chart + ` .chart-mark`)))
+	e.waitFor(`!document.querySelector('` + chart + ` .chart-tip').hidden`)
+	if got := e.text(chart + ` .chart-tip strong`); got == "" {
+		t.Error("tooltip shows no value")
+	}
+
+	// The table view lists the same values.
+	e.run(chromedp.Click(css(chart + ` .chart-toggle`)))
+	e.waitFor(`document.querySelectorAll('` + chart + ` .chart-table tbody tr').length === 3`)
+	e.run(chromedp.Click(css(chart + ` .chart-toggle`)))
+	e.waitFor(`document.querySelectorAll('` + chart + ` .chart-bar').length === 3`)
+
+	// In edit mode, the inspector switches it to a line chart.
+	e.run(chromedp.Navigate(e.url + "/?edit#dashboard"))
+	e.waitText(".topbar-actions button", "Done")
+	e.run(chromedp.Click(css(chart + ` .edit-overlay`)))
+	e.waitFor(`[...document.querySelectorAll(".inspector .insp-row span")].some(s => s.textContent === "Chart type")`)
+	eval[bool](e, `(() => {
+		const row = [...document.querySelectorAll(".inspector .insp-row")].find(r => r.querySelector("span").textContent === "Chart type");
+		const s = row.querySelector("select");
+		s.value = "line";
+		s.dispatchEvent(new Event("change"));
+		return true;
+	})()`)
+	e.eventually("the line chart on disk", func(s *stack.Stack) bool {
+		return part(s.Card("dashboard").Parts, "pending-amounts").Props["type"] == "line"
+	})
+	e.waitFor(`!!document.querySelector('` + chart + ` .chart-line')`)
+	e.screenshot(chart, "chart-line")
+}
+
+func TestEmbed(t *testing.T) {
+	page := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		fmt.Fprint(w, "<!doctype html><title>Status</title><p>All systems normal</p>")
+	}))
+	t.Cleanup(page.Close)
+	e := start(t)
+	e.run(chromedp.Navigate(e.url + "/?edit#dashboard"))
+	e.waitText(".topbar-actions button", "Done")
+
+	// Add an embed from the palette and give it an address.
+	e.click("embed")
+	e.eventually("the new embed on disk", func(s *stack.Stack) bool { return part(s.Card("dashboard").Parts, "embed") != nil })
+	e.waitFor(`!!document.querySelector('.inspector input[type="url"]')`)
+	e.typeInto(`.inspector input[type="url"]`, page.URL)
+	e.eventually("the address on disk", func(s *stack.Stack) bool {
+		return part(s.Card("dashboard").Parts, "embed").Props["url"] == page.URL
+	})
+
+	// The page shows in a sandboxed frame that cannot reach Elmsley's page.
+	frame := `[data-part="embed"] iframe`
+	e.waitFor(`document.querySelector('` + frame + `')?.getAttribute("src") === "` + page.URL + `"`)
+	if got := eval[string](e, `document.querySelector('`+frame+`').getAttribute("sandbox")`); got != "allow-scripts allow-forms allow-popups" {
+		t.Errorf("sandbox = %q", got)
+	}
+
+	// An address that is not http(s) is refused and nothing changes.
+	e.typeInto(`.inspector input[type="url"]`, "javascript:alert(1)")
+	e.waitFor(`[...document.querySelectorAll(".toast")].some(t => t.textContent.includes("http"))`)
+	if s, _ := stack.Load(e.dir); part(s.Card("dashboard").Parts, "embed").Props["url"] != page.URL {
+		t.Error("a javascript: address was saved")
+	}
+}
+
+// colorScheme makes the page see prefers-color-scheme as scheme.
+func (e *env) colorScheme(scheme string) {
+	e.t.Helper()
+	if _, err := chromedp.Call(e.ctx, emulation.SetEmulatedMedia, emulation.SetEmulatedMediaParams{
+		Features: []*emulation.MediaFeature{{Name: "prefers-color-scheme", Value: scheme}},
+	}); err != nil {
+		e.t.Fatal(err)
+	}
+}
+
+// screenshot saves an element's picture to $ELMSLEY_E2E_SCREENSHOTS/name.png
+// when that is set, for looking at the result.
+func (e *env) screenshot(sel, name string) {
+	e.t.Helper()
+	dir := os.Getenv("ELMSLEY_E2E_SCREENSHOTS")
+	if dir == "" {
+		return
+	}
+	png, err := chromedp.Run(e.ctx, chromedp.Screenshot(css(sel)))
+	if err != nil {
+		e.t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, name+".png"), png, 0o644); err != nil {
+		e.t.Fatal(err)
+	}
 }
 
 func TestScriptEditor(t *testing.T) {

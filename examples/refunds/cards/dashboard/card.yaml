@@ -7,8 +7,19 @@ parts:
     kind: table
     label: Pending refunds
     row: 2
-    span: 12
+    span: 8
     height: 8
+  - id: pending-amounts
+    kind: chart
+    label: Pending amounts
+    row: 2
+    col: 9
+    span: 4
+    height: 8
+    props:
+      type: bar
+      x: customerEmail
+      y: amount
   - id: refresh
     kind: button
     label: Refresh

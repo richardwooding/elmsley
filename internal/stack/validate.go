@@ -5,6 +5,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"slices"
+	"strings"
 	"time"
 )
 
@@ -223,6 +224,7 @@ func (v *validator) parts(file string, parts []*Part, columns int, bg *Backgroun
 				v.errorf(file, "%s: bind %q is not a field of the background", what, p.Bind)
 			}
 		}
+		v.props(file, what, p)
 		col, span := orDefault(p.Col, 1), orDefault(p.Span, 1)
 		switch {
 		case p.Row < 1:
@@ -231,6 +233,33 @@ func (v *validator) parts(file string, parts []*Part, columns int, bg *Backgroun
 			v.errorf(file, "%s: col, span and height must be positive", what)
 		case col+span-1 > columns:
 			v.errorf(file, "%s: columns %d–%d fall outside the %d-column grid", what, col, col+span-1, columns)
+		}
+	}
+}
+
+// props checks the settings of the parts that have them.
+func (v *validator) props(file, what string, p *Part) {
+	str := func(key string) (string, bool) {
+		val, ok := p.Props[key]
+		if !ok {
+			return "", true
+		}
+		s, isStr := val.(string)
+		if !isStr {
+			v.errorf(file, "%s: %s must be text", what, key)
+		}
+		return s, isStr
+	}
+	switch p.Kind {
+	case "chart":
+		if t, ok := str("type"); ok && t != "" && t != "bar" && t != "line" {
+			v.errorf(file, "%s: chart type must be bar or line", what)
+		}
+		str("x")
+		str("y")
+	case "embed":
+		if u, ok := str("url"); ok && u != "" && !strings.HasPrefix(u, "https://") && !strings.HasPrefix(u, "http://") {
+			v.errorf(file, "%s: url must start with http:// or https://", what)
 		}
 	}
 }

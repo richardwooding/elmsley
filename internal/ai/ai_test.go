@@ -345,7 +345,7 @@ func TestApplyAllIsAtomic(t *testing.T) {
 	if err == nil || !strings.Contains(err.Error(), "change 2 of 2 (deletePart)") {
 		t.Fatalf("got %v", err)
 	}
-	if c, _ := stack.Load(dir); len(c.Card("dashboard").Parts) != 2 {
+	if c, _ := stack.Load(dir); findPart(c.Card("dashboard").Parts, "ok") != nil {
 		t.Error("a failed batch must change nothing")
 	}
 	if _, err := ed.ApplyAll("b", nil); err == nil {

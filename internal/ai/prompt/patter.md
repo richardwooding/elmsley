@@ -98,3 +98,10 @@ unbound background is a template for standalone cards. Parts sit on a grid
 (default 12 columns): `row`, `col`, `span` (width), `height`, all 1-based.
 A `field` part may `bind` to a background field. Scripts belong to the stack, a
 background, a card, or a part.
+
+Part settings (`props`; an update replaces them all): a `table` may list
+`columns`. A `chart` draws its value, a list of records, as one series: `type`
+`bar` (default) or `line`, `x` the column across, `y` the numeric column up
+(defaults: the first text and first number columns); fill it with
+`set chart "Label" to rows`. An `embed` shows a web page: its `url` setting, or
+its value if set; http(s) only.

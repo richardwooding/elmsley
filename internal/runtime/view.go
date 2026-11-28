@@ -54,12 +54,14 @@ type PartView struct {
 	Enabled bool       `json:"enabled"`
 	Value   any        `json:"value"`
 	Field   *FieldView `json:"field,omitempty"`   // field parts bound to a background field
-	Columns []string   `json:"columns,omitempty"` // table parts
+	Columns []string   `json:"columns,omitempty"` // table and chart parts
 	// For editing: whether the part belongs to the card or the background,
 	// what it is bound to, and whether it has a script.
 	Owner     string `json:"owner"`
 	Bind      string `json:"bind,omitempty"`
 	HasScript bool   `json:"hasScript"`
+	// Props are the part's kind-specific settings, e.g. a chart's type, x and y.
+	Props map[string]any `json:"props,omitempty"`
 }
 
 // FieldView describes the field a field part shows.
@@ -131,6 +133,7 @@ func (s *Session) View(ctx context.Context) (*View, error) {
 			Owner:     s.partOwner(p),
 			Bind:      p.Bind,
 			HasScript: p.Script != nil,
+			Props:     p.Props,
 		}
 		if f := s.boundField(p); f != nil {
 			pv.Field = &FieldView{Type: f.Type, Enum: f.Enum, Multiline: f.Multiline, Required: f.Required}
@@ -138,7 +141,7 @@ func (s *Session) View(ctx context.Context) (*View, error) {
 				pv.Value = interp.FormatText(d)
 			}
 		}
-		if p.Kind == "table" {
+		if p.Kind == "table" || p.Kind == "chart" {
 			pv.Columns = tableColumns(p, s.partValue(p))
 		}
 		v.Parts = append(v.Parts, pv)

@@ -68,7 +68,7 @@ func TestApply(t *testing.T) {
 	if res.Part != "button" {
 		t.Errorf("new part ID = %q", res.Part)
 	}
-	p := s.Card("dashboard").Parts[2]
+	p := findPart(s.Card("dashboard").Parts, "button")
 	if p.ID != "button" || p.Row != 11 || p.Label != "Export" {
 		t.Errorf("new part = %+v (row should be below the others)", p)
 	}
@@ -109,7 +109,7 @@ func TestApply(t *testing.T) {
 		t.Error("blank script should remove it")
 	}
 
-	if _, err := Apply(s, Op{Op: "deletePart", Card: "dashboard", Part: "button-2"}); err != nil || len(s.Card("dashboard").Parts) != 3 {
+	if _, err := Apply(s, Op{Op: "deletePart", Card: "dashboard", Part: "button-2"}); err != nil || findPart(s.Card("dashboard").Parts, "button-2") != nil {
 		t.Errorf("delete: %v, %d parts", err, len(s.Card("dashboard").Parts))
 	}
 
@@ -216,8 +216,8 @@ func TestEditor(t *testing.T) {
 		t.Fatalf("addPart: %+v %v", out, err)
 	}
 	// Saved to disk...
-	if c := load(t, dir).Card("dashboard"); len(c.Parts) != 3 || c.Parts[2].Label != "Hello" {
-		t.Errorf("on disk: %+v", c.Parts)
+	if p := findPart(load(t, dir).Card("dashboard").Parts, "text"); p == nil || p.Label != "Hello" {
+		t.Errorf("on disk: %+v", p)
 	}
 	// ...and the open session sees it at its next event.
 	v, err := sess.View(ctx)

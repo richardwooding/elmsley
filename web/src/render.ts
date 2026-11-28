@@ -1,6 +1,7 @@
 // Draws a View. Parts are kept by ID between views and updated in place, so
 // a field being typed in keeps its focus and text when a new view arrives.
 
+import { mountChart } from "./chart";
 import type { ClientMsg, Direction, NavItem, PartView, View } from "./protocol";
 import { el } from "./ui";
 
@@ -173,6 +174,10 @@ export class Renderer {
         return this.mountText(p, wrap, fieldKey);
       case "image":
         return this.mountImage(p, wrap, fieldKey);
+      case "chart":
+        return { kind: p.kind, fieldKey, wrap, update: mountChart(wrap) };
+      case "embed":
+        return this.mountEmbed(p, wrap, fieldKey);
     }
     wrap.append(el("div", { class: "placeholder" }, `${p.kind} parts are not available yet`));
     return { kind: p.kind, fieldKey, wrap, update: () => {} };
@@ -296,6 +301,25 @@ export class Renderer {
     };
   }
 
+  private mountEmbed(p: PartView, wrap: HTMLElement, fieldKey: string): Mounted {
+    // No allow-same-origin: the embedded page cannot reach this one.
+    const frame = el("iframe", { class: "embed", sandbox: "allow-scripts allow-forms allow-popups", referrerpolicy: "no-referrer", loading: "lazy" });
+    const empty = el("div", { class: "placeholder" }, "Nothing to show yet");
+    wrap.append(frame, empty);
+    return {
+      kind: p.kind,
+      fieldKey,
+      wrap,
+      update: (p) => {
+        const url = embedURL(p);
+        frame.title = p.label || "Embedded page";
+        frame.hidden = url === "";
+        empty.hidden = url !== "";
+        if (url && frame.getAttribute("src") !== url) frame.src = url;
+      },
+    };
+  }
+
   private mountImage(p: PartView, wrap: HTMLElement, fieldKey: string): Mounted {
     const img = el("img", { class: "image", alt: "" });
     wrap.append(img);
@@ -312,6 +336,12 @@ export class Renderer {
       },
     };
   }
+}
+
+/** embedURL returns the address an embed part shows: its value, or else its url setting; http(s) only. */
+export function embedURL(p: PartView): string {
+  const v = typeof p.value === "string" && p.value !== "" ? p.value : p.props?.url;
+  return typeof v === "string" && /^https?:\/\//i.test(v) ? v : "";
 }
 
 /** display turns a value into text for a cell or input. */

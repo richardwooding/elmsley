@@ -38,8 +38,8 @@ the issues for what remains.
 - [x] In-memory store from `seed/` data, SQL-like query conditions
 - [x] WebSocket server and protocol (`internal/server`), `elmsley serve`
 - [x] TypeScript client built with esbuild's Go API (`web/`), light and dark themes, deep links
-- Chart and embed parts — [#3](https://github.com/richardwooding/elmsley/issues/3)
-- Browser end-to-end tests — [#1](https://github.com/richardwooding/elmsley/issues/1)
+- [x] Chart and embed parts — [#3](https://github.com/richardwooding/elmsley/issues/3)
+- [x] Browser end-to-end tests — [#1](https://github.com/richardwooding/elmsley/issues/1)
 - Accessibility review — [#7](https://github.com/richardwooding/elmsley/issues/7)
 
 ## M3 — Data
@@ -50,7 +50,7 @@ the issues for what remains.
 - [x] REST `request` and REST-backed backgrounds (`internal/data/rest`)
 - [x] `elmsley serve --data seed|live|auto --workspace …`
 - [x] Live end-to-end test of the refunds example (Postgres + fake payments API)
-- Check backgrounds against their Postgres tables — [#2](https://github.com/richardwooding/elmsley/issues/2)
+- [x] Check backgrounds against their Postgres tables — [#2](https://github.com/richardwooding/elmsley/issues/2)
 - Encrypted secret store — [#8](https://github.com/richardwooding/elmsley/issues/8)
 - Environments — [#9](https://github.com/richardwooding/elmsley/issues/9)
 - REST pagination and server-side filtering — [#10](https://github.com/richardwooding/elmsley/issues/10)

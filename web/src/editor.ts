@@ -329,6 +329,28 @@ export class Editor {
       const fields = ["", ...(v.fields ?? []).map((f) => f.name)];
       rows.push(row("Shows field", select(p.bind ?? "", fields, (b) => this.update(p, { bind: b }))));
     }
+    // Settings in props; an empty choice removes the setting.
+    const prop = (k: string) => (typeof p.props?.[k] === "string" ? (p.props[k] as string) : "");
+    const setProp = (k: string, value: string) => {
+      const props: Record<string, unknown> = { ...p.props };
+      if (value) props[k] = value;
+      else delete props[k];
+      this.update(p, { props });
+    };
+    if (p.kind === "chart") {
+      const cols = [...new Set(["", ...(p.columns ?? []), prop("x"), prop("y")])];
+      rows.push(
+        row("Chart type", select(prop("type") || "bar", ["bar", "line"], (t) => setProp("type", t))),
+        row("Across (x)", select(prop("x"), cols, (c) => setProp("x", c))),
+        row("Up (y)", select(prop("y"), cols, (c) => setProp("y", c))),
+      );
+    }
+    if (p.kind === "embed") {
+      const url = text(prop("url"), (s) => setProp("url", s.trim()));
+      url.type = "url";
+      url.placeholder = "https://…";
+      rows.push(row("Address", url));
+    }
     rows.push(
       el(
         "div",

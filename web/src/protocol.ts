@@ -26,6 +26,7 @@ export interface PartView {
   owner: "card" | "background";
   bind?: string;
   hasScript: boolean;
+  props?: Record<string, unknown>;
 }
 
 export interface NavItem {
@@ -74,6 +75,7 @@ export interface Outcome {
 }
 
 export interface PartChanges {
+  props?: Record<string, unknown>;
   kind?: string;
   label?: string;
   bind?: string;

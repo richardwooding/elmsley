@@ -90,8 +90,23 @@ parts:
     height: 1                       # rows tall; default 1
     visible: true                   # default true
     enabled: true                   # default true
-    props: {}                       # kind-specific settings, e.g. table columns
+    props: {}                       # kind-specific settings, below
 ```
+
+Part settings (`props`) by kind; anything else is kept but ignored:
+
+| Kind | Setting | Meaning |
+|------|---------|---------|
+| table | `columns` | list of the fields to show, in order; default: the first row's fields |
+| chart | `type` | `bar` (default) or `line` |
+| chart | `x` | the field across the bottom; default: the first text field |
+| chart | `y` | the numeric field plotted; default: the first number field |
+| embed | `url` | the page to show; must start with `http://` or `https://` |
+
+A chart's value is a list of records (`set chart "Sales" to rows`) drawn as
+one series, with a table view of the same values. An embed shows its value if
+it has one, otherwise its `url`, in a sandboxed frame that cannot reach the
+Elmsley page.
 
 ## 4. card.yaml
 
