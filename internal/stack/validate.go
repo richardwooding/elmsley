@@ -82,6 +82,12 @@ func (v *validator) background(b *Background) {
 		if src != nil && src.Kind == REST && b.Table != "" {
 			v.errorf(file, "table is only for postgres sources; use path")
 		}
+		if b.REST != nil {
+			if src != nil && src.Kind != REST {
+				v.errorf(file, "rest settings are only for rest sources")
+			}
+			v.rest(file, b)
+		}
 		if b.Key == "" {
 			v.errorf(file, "key is required for a bound background")
 		} else if b.Field(b.Key) == nil {
@@ -91,7 +97,7 @@ func (v *validator) background(b *Background) {
 		for _, kv := range []struct {
 			name string
 			set  bool
-		}{{"table", b.Table != ""}, {"path", b.Path != ""}, {"key", b.Key != ""}} {
+		}{{"table", b.Table != ""}, {"path", b.Path != ""}, {"rest", b.REST != nil}, {"key", b.Key != ""}} {
 			if kv.set {
 				v.errorf(file, "%s needs a source", kv.name)
 			}
@@ -124,6 +130,46 @@ func (v *validator) background(b *Background) {
 	v.parts(file, b.Parts, b.Layout.ColumnCount(), b)
 	v.unique(file, b.Parts)
 	v.seed(b)
+}
+
+// rest checks a background's rest settings.
+func (v *validator) rest(file string, b *Background) {
+	r := b.REST
+	paging := r.Paging
+	if paging == "" {
+		paging = "none"
+	}
+	if !slices.Contains(PagingStyles, paging) {
+		v.errorf(file, "rest paging must be one of none, link, cursor, page")
+	}
+	if paging == "cursor" && r.Cursor == "" {
+		v.errorf(file, "rest paging cursor needs cursor: where the next cursor is in a reply")
+	}
+	for _, kv := range []struct {
+		name, needs string
+		set         bool
+	}{
+		{"cursor", "cursor", r.Cursor != ""},
+		{"cursor_param", "cursor", r.CursorParam != ""},
+		{"page_param", "page", r.PageParam != ""},
+		{"page_size", "page", r.PageSize != 0},
+		{"page_size_param", "page", r.PageSizeParam != ""},
+	} {
+		if kv.set && paging != kv.needs {
+			v.errorf(file, "rest %s is only for paging %s", kv.name, kv.needs)
+		}
+	}
+	if r.PageSizeParam != "" && r.PageSize == 0 {
+		v.errorf(file, "rest page_size_param needs page_size")
+	}
+	if r.PageSize < 0 || r.MaxPages < 0 {
+		v.errorf(file, "rest page_size and max_pages must be positive")
+	}
+	for _, f := range r.Filters {
+		if b.Field(f) == nil {
+			v.errorf(file, "rest filter %q is not a field", f)
+		}
+	}
 }
 
 // seed checks a background's sample records against its schema.

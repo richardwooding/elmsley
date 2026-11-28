@@ -40,14 +40,15 @@ type Script struct {
 type Background struct {
 	ID string `yaml:"-"` // directory name
 
-	Name   string   `yaml:"name"`
-	Source string   `yaml:"source,omitempty"`
-	Table  string   `yaml:"table,omitempty"`
-	Path   string   `yaml:"path,omitempty"`
-	Key    string   `yaml:"key,omitempty"`
-	Fields []*Field `yaml:"fields,omitempty"`
-	Layout Layout   `yaml:"layout,omitempty"`
-	Parts  []*Part  `yaml:"parts,omitempty"`
+	Name   string       `yaml:"name"`
+	Source string       `yaml:"source,omitempty"`
+	Table  string       `yaml:"table,omitempty"`
+	Path   string       `yaml:"path,omitempty"`
+	REST   *RESTOptions `yaml:"rest,omitempty"` // rest sources: how the API pages and filters
+	Key    string       `yaml:"key,omitempty"`
+	Fields []*Field     `yaml:"fields,omitempty"`
+	Layout Layout       `yaml:"layout,omitempty"`
+	Parts  []*Part      `yaml:"parts,omitempty"`
 
 	Script *Script `yaml:"-"` // background.pat; nil if absent
 
@@ -55,6 +56,24 @@ type Background struct {
 	// when no real data source is connected. Bound backgrounds only.
 	Seed []map[string]any `yaml:"-"`
 }
+
+// RESTOptions describe how a rest API returns a background's collection: where
+// the records are in a reply, how it pages, and which fields it can filter
+// by. The zero value is one request returning a JSON array.
+type RESTOptions struct {
+	Items         string   `yaml:"items,omitempty"`           // dotted path to the array in a reply; default the reply itself
+	Paging        string   `yaml:"paging,omitempty"`          // none (default) | link | cursor | page
+	Cursor        string   `yaml:"cursor,omitempty"`          // paging cursor: dotted path to the next cursor in a reply
+	CursorParam   string   `yaml:"cursor_param,omitempty"`    // paging cursor: query parameter to send it in; default cursor
+	PageParam     string   `yaml:"page_param,omitempty"`      // paging page: page number parameter, from 1; default page
+	PageSize      int      `yaml:"page_size,omitempty"`       // paging page: records per page, if the API takes it
+	PageSizeParam string   `yaml:"page_size_param,omitempty"` // paging page: parameter for page_size; default page_size
+	MaxPages      int      `yaml:"max_pages,omitempty"`       // a query fetching more pages fails; default 100
+	Filters       []string `yaml:"filters,omitempty,flow"`    // fields the API filters by equality, as ?field=value
+}
+
+// Paging styles of a rest API.
+var PagingStyles = []string{"none", "link", "cursor", "page"}
 
 // IsBound reports whether the background's cards are records of a data source.
 func (b *Background) IsBound() bool { return b.Source != "" }

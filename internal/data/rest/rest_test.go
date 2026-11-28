@@ -3,9 +3,11 @@ package rest
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -13,6 +15,7 @@ import (
 
 	"github.com/richardwooding/elmsley/internal/patter/ast"
 	"github.com/richardwooding/elmsley/internal/patter/interp"
+	"github.com/richardwooding/elmsley/internal/patter/parser"
 	"github.com/richardwooding/elmsley/internal/runtime"
 	"github.com/richardwooding/elmsley/internal/stack"
 	"github.com/richardwooding/elmsley/internal/workspace"
@@ -233,4 +236,160 @@ func TestStore(t *testing.T) {
 	if _, err := c.List(ctx, bad, nil); err == nil {
 		t.Error("list of a missing path should fail")
 	}
+}
+
+// pagedAPI serves 5 items, two per page, in each paging style, and logs
+// the query of every request.
+func pagedAPI(t *testing.T) (*httptest.Server, *[]string) {
+	t.Helper()
+	var mu sync.Mutex
+	var log []string
+	items := func(from, to int) string {
+		var out []string
+		for i := from; i < to && i < 5; i++ {
+			out = append(out, fmt.Sprintf(`{"id":%d,"title":"t%d","status":%q}`, i+1, i+1, []string{"open", "done"}[i%2]))
+		}
+		return "[" + strings.Join(out, ",") + "]"
+	}
+	var ts *httptest.Server
+	ts = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		log = append(log, r.URL.Path+"?"+r.URL.RawQuery)
+		mu.Unlock()
+		q := r.URL.Query()
+		switch r.URL.Path {
+		case "/api/linked":
+			page, _ := strconv.Atoi(q.Get("p"))
+			if page == 0 {
+				page = 1
+			}
+			if page < 3 {
+				w.Header().Set("Link", fmt.Sprintf(`<%s/api/linked?p=%d>; rel="next", <%s/api/linked?p=3>; rel="last"`, ts.URL, page+1, ts.URL))
+			}
+			w.Write([]byte(items((page-1)*2, page*2)))
+		case "/api/escape":
+			w.Header().Set("Link", `<https://elsewhere.example/steal>; rel="next"`)
+			w.Write([]byte(items(0, 2)))
+		case "/api/cursored":
+			from, _ := strconv.Atoi(q.Get("after"))
+			next := "null"
+			if from+2 < 5 {
+				next = fmt.Sprintf(`"%d"`, from+2)
+			}
+			fmt.Fprintf(w, `{"data":%s,"meta":{"next":%s}}`, items(from, from+2), next)
+		case "/api/paged":
+			page, _ := strconv.Atoi(q.Get("page"))
+			size, _ := strconv.Atoi(q.Get("per_page"))
+			w.Write([]byte(items((page-1)*size, page*size)))
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	t.Cleanup(ts.Close)
+	return ts, &log
+}
+
+func TestPaging(t *testing.T) {
+	ts, log := pagedAPI(t)
+	c := client(t, ts.URL+"/api", 0)
+	fields := []*stack.Field{{Name: "id", Type: stack.Number}, {Name: "title", Type: stack.Text}, {Name: "status", Type: stack.Text}}
+	bg := func(path string, opts *stack.RESTOptions) *stack.Background {
+		return &stack.Background{ID: "items", Source: "shop", Path: path, REST: opts, Key: "id", Fields: fields}
+	}
+	ids := func(l *interp.List) string {
+		var out []string
+		for _, e := range l.Elems {
+			out = append(out, interp.FormatText(e.(*interp.Record).Get("id")))
+		}
+		return strings.Join(out, ",")
+	}
+	tests := []struct {
+		name     string
+		bg       *stack.Background
+		q        *interp.Query
+		ids      string
+		requests string
+	}{
+		{"link", bg("/linked", &stack.RESTOptions{Paging: "link"}), nil, "1,2,3,4,5", "/api/linked?|/api/linked?p=2|/api/linked?p=3"},
+		{"cursor", bg("/cursored", &stack.RESTOptions{Items: "data", Paging: "cursor", Cursor: "meta.next", CursorParam: "after"}), nil, "1,2,3,4,5",
+			"/api/cursored?|/api/cursored?after=2|/api/cursored?after=4"},
+		{"page", bg("/paged", &stack.RESTOptions{Paging: "page", PageSize: 2, PageSizeParam: "per_page"}), nil, "1,2,3,4,5",
+			"/api/paged?page=1&per_page=2|/api/paged?page=2&per_page=2|/api/paged?page=3&per_page=2"},
+		{"filters sent and applied", bg("/linked", &stack.RESTOptions{Paging: "link", Filters: []string{"status"}}), where(`status is "done" and title is "t4"`), "4",
+			"/api/linked?status=done|/api/linked?p=2|/api/linked?p=3"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			*log = nil
+			rows, err := c.List(ctx, tt.bg, tt.q)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := ids(rows); got != tt.ids {
+				t.Errorf("ids = %s, want %s", got, tt.ids)
+			}
+			if got := strings.Join(*log, "|"); got != tt.requests {
+				t.Errorf("requests = %s\nwant       %s", got, tt.requests)
+			}
+		})
+	}
+
+	// Too many pages is an error, not a silently short list.
+	if _, err := c.List(ctx, bg("/linked", &stack.RESTOptions{Paging: "link", MaxPages: 2}), nil); err == nil || !strings.Contains(err.Error(), "more than 2 pages") {
+		t.Errorf("max pages: %v", err)
+	}
+	// A next link to another site is not followed.
+	if _, err := c.List(ctx, bg("/escape", &stack.RESTOptions{Paging: "link"}), nil); err == nil || !strings.Contains(err.Error(), "outside the source's URL") {
+		t.Errorf("escaping link: %v", err)
+	}
+	// The array must be where items says.
+	if _, err := c.List(ctx, bg("/cursored", &stack.RESTOptions{Items: "rows"}), nil); err == nil || !strings.Contains(err.Error(), `should return a JSON array at "rows", got empty`) {
+		t.Errorf("wrong items path: %v", err)
+	}
+}
+
+func TestFilterParams(t *testing.T) {
+	bg := &stack.Background{Fields: []*stack.Field{{Name: "status", Type: stack.Text}, {Name: "n", Type: stack.Number}, {Name: "title", Type: stack.Text}}}
+	opts := &stack.RESTOptions{Filters: []string{"status", "n"}}
+	tests := []struct{ where, want string }{
+		{`status is "open"`, "status=open"},
+		{`status is "open" and (n is 3 and title is "x")`, "n=3&status=open"},
+		{`status is "open" or n is 3`, ""},              // not a plain and
+		{`title is "x"`, ""},                            // not a filter field
+		{`status is not "open"`, ""},                    // not equality
+		{`n is limitValue`, "n=7"},                      // a script variable
+		{`status is title`, ""},                         // a field, not a value
+		{`n is f(1)`, ""},                               // a call could have side effects
+		{`status is "a" and status is "b"`, "status=b"}, // the in-memory pass still applies both
+	}
+	for _, tt := range tests {
+		p, err := filterParams(bg, opts, where(tt.where))
+		if err != nil {
+			t.Fatalf("%s: %v", tt.where, err)
+		}
+		if got := p.Encode(); got != tt.want {
+			t.Errorf("%s: got %q, want %q", tt.where, got, tt.want)
+		}
+	}
+}
+
+// where parses a query condition; its script values are limitValue (7)
+// and literals.
+func where(src string) *interp.Query {
+	f, errs := parser.ParseFile([]byte("on x\n  set q to query \"items\" where " + src + "\nend x\n"))
+	if len(errs) > 0 {
+		panic(errs[0])
+	}
+	qe := f.Defs[0].Body[0].(*ast.SetStmt).Value.(*ast.QueryExpr)
+	return &interp.Query{Where: qe.Where, Limit: interp.Empty{}, Offset: interp.Empty{}, Eval: func(e ast.Expr) (interp.Value, error) {
+		switch e := e.(type) {
+		case *ast.StringLit:
+			return interp.Text(e.Value), nil
+		case *ast.NumberLit:
+			return interp.Number(e.Value), nil
+		case *ast.Ident:
+			return interp.Number(7), nil
+		}
+		return nil, fmt.Errorf("unexpected %T", e)
+	}}
 }

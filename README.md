@@ -78,7 +78,7 @@ the file exists, `elmsley serve` uses it (`--data live|seed` to choose), and
 its `environments:` section lets one stack run against staging or production
 sources with `--env staging` (or `ELMSLEY_ENV`). Postgres
 sources store records and run `sql`; REST sources run `request` and can back a
-background. `elmsley check --live` compares each background with its table, and
+background, following the API's paging and passing simple filters to it. `elmsley check --live` compares each background with its table, and
 `serve` refuses to start on a mismatch. To run the example live, see
 [examples/refunds/elmsley.example.yaml](examples/refunds/elmsley.example.yaml).
 

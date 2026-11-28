@@ -425,6 +425,10 @@ func contains(a, b interp.Value) (interp.Bool, error) {
 	return false, fmt.Errorf("`contains` needs text or a list, got %s", a.TypeName())
 }
 
+// MentionsField reports whether x refers to a field of bg as a bare
+// identifier, as a query condition does; other names are script values.
+func MentionsField(x ast.Expr, bg *stack.Background) bool { return mentionsColumn(x, bg) }
+
 // mentionsColumn reports whether x refers to a field of bg as a bare identifier.
 func mentionsColumn(x ast.Expr, bg *stack.Background) bool {
 	switch x := x.(type) {

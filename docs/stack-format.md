@@ -113,6 +113,36 @@ one series, with a table view of the same values. An embed shows its value if
 it has one, otherwise its `url`, in a sandboxed frame that cannot reach the
 Elmsley page.
 
+### REST collections
+
+A background bound to a rest source lists its records with `GET path`, reads
+one with `GET path/<key>`, creates with `POST path`, saves with
+`PUT path/<key>` and deletes with `DELETE path/<key>`. By default the list is
+one request whose reply is a JSON array. A `rest:` block describes APIs that
+wrap or page their results, or that filter:
+
+```yaml
+rest:
+  items: data                       # dotted path to the array in a reply
+  paging: cursor                    # none (default) | link | cursor | page
+  cursor: meta.next_cursor          # cursor: where the next cursor is; none ends
+  cursor_param: after               # cursor: query parameter for it; default cursor
+  # paging: link                    # follow the Link header's rel="next" URL
+  # paging: page                    # ?page=1, 2, … until a short or empty page
+  # page_param: page                #   default page
+  # page_size: 100                  #   sent as page_size_param (default page_size)
+  # page_size_param: per_page
+  max_pages: 100                    # default 100; a query needing more fails
+  filters: [status, customerId]     # fields the API filters by equality
+```
+
+Paging follows only links inside the source's URL. When a query's condition
+is an `and` of `field is value` terms, the terms on `filters` fields are also
+sent as query parameters (`?status=pending`) so the API returns less. The
+whole condition, ordering and limits are still applied in memory, so results
+match the other stores. A value is sent only when it is a literal or a plain
+script value, since it is evaluated twice.
+
 ## 4. card.yaml
 
 ```yaml

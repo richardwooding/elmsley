@@ -54,7 +54,7 @@ the issues for what remains.
 - [x] Check backgrounds against their Postgres tables — [#2](https://github.com/richardwooding/elmsley/issues/2)
 - Encrypted secret store — [#8](https://github.com/richardwooding/elmsley/issues/8)
 - [x] Environments — [#9](https://github.com/richardwooding/elmsley/issues/9)
-- REST pagination and server-side filtering — [#10](https://github.com/richardwooding/elmsley/issues/10)
+- [x] REST pagination and server-side filtering — [#10](https://github.com/richardwooding/elmsley/issues/10)
 - Standard library, starting with `email` — [#11](https://github.com/richardwooding/elmsley/issues/11)
 
 ## M4 — Edit mode
