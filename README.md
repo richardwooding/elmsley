@@ -84,15 +84,31 @@ A stack is a directory of YAML and Patter files; see
 [docs/stack-format.md](docs/stack-format.md) and the example in
 [examples/refunds](examples/refunds).
 
+## Install
+
+```sh
+brew install richardwooding/tap/elmsley          # macOS and Linux
+docker run --rm -p 8080:8080 -v "$PWD/my-stack:/stack" \
+  ghcr.io/richardwooding/elmsley serve --addr :8080 /stack
+```
+
+Binaries for Linux, macOS and Windows are on the
+[releases page](https://github.com/richardwooding/elmsley/releases). The
+image runs as a non-root user, so the mounted stack must be writable by it for
+edits to be saved; add `--edit=false` to serve a stack read-only.
+
 ## Releases
 
 Releases are built by [GoReleaser](https://goreleaser.com) (`.goreleaser.yaml`):
 pushing a `v*` tag runs `.github/workflows/release.yml`, which tests, then
 publishes binaries for Linux, macOS and Windows (amd64 and arm64) with the docs
-and examples to a GitHub release.
+and examples to a GitHub release, a multi-arch image built with
+[ko](https://ko.build) to `ghcr.io/richardwooding/elmsley`, and a cask to
+[richardwooding/homebrew-tap](https://github.com/richardwooding/homebrew-tap)
+(pushed with a deploy key, secret `HOMEBREW_TAP_DEPLOY_KEY`).
 
 ```sh
 git tag v0.1.0 && git push origin v0.1.0
-goreleaser release --snapshot --clean   # try a release build locally, into dist/
+HOMEBREW_TAP_DEPLOY_KEY=x goreleaser release --snapshot --clean   # try it locally, into dist/
 elmsley version
 ```

@@ -1,5 +1,7 @@
 # yaml-language-server: $schema=https://goreleaser.com/static/schema.json
-# Releases are built by .github/workflows/release.yml when a v* tag is pushed.
+# Releases are built by .github/workflows/release.yml when a v* tag is pushed:
+# binaries and archives on the GitHub release, a container image on ghcr.io
+# (ko), and a Homebrew cask in richardwooding/homebrew-tap.
 # Try it locally with: goreleaser release --snapshot --clean
 version: 2
 
@@ -51,6 +53,59 @@ changelog:
   filters:
     exclude:
       - "^Merge "
+
+# Container image, built with ko (bundled into GoReleaser). The image's
+# entrypoint is the elmsley binary; see the README for running a stack in it.
+kos:
+  - id: elmsley
+    build: elmsley
+    base_image: cgr.dev/chainguard/static
+    repositories:
+      - ghcr.io/richardwooding/elmsley
+    platforms:
+      - linux/amd64
+      - linux/arm64
+    tags:
+      - "{{ .Version }}"
+      - latest
+    sbom: spdx
+    bare: true
+    preserve_import_paths: false
+    labels:
+      org.opencontainers.image.source: https://github.com/richardwooding/elmsley
+      org.opencontainers.image.description: A HyperCard-inspired builder for internal tools, scripted in Patter
+      org.opencontainers.image.licenses: Apache-2.0
+      org.opencontainers.image.version: "{{ .Version }}"
+      org.opencontainers.image.revision: "{{ .FullCommit }}"
+
+# Homebrew cask in the tap, pushed over SSH with a deploy key that can write
+# to homebrew-tap only (secret HOMEBREW_TAP_DEPLOY_KEY on this repo).
+homebrew_casks:
+  - name: elmsley
+    binaries:
+      - elmsley
+    directory: Casks
+    homepage: https://github.com/richardwooding/elmsley
+    description: HyperCard-inspired builder for internal tools, scripted in Patter
+    license: Apache-2.0
+    commit_author:
+      name: Richard Wooding
+      email: richard.wooding@gmail.com
+    commit_msg_template: "elmsley {{ .Tag }}"
+    # The binary is not notarized, so clear macOS's quarantine flag on install.
+    hooks:
+      post:
+        install_steps: |
+          on_macos do
+            run "/usr/bin/xattr", args: ["-dr", "com.apple.quarantine", "{{ .StagedPath }}/elmsley"]
+          end
+    repository:
+      owner: richardwooding
+      name: homebrew-tap
+      branch: main
+      git:
+        url: git@github.com:richardwooding/homebrew-tap.git
+        private_key: "{{ .Env.HOMEBREW_TAP_DEPLOY_KEY }}"
 
 release:
   prerelease: auto

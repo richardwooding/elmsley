@@ -21,7 +21,7 @@ go test -race ./internal/server ./internal/edit ./internal/runtime   # packages 
 - **`-race` builds of packages importing the Anthropic SDK** (`internal/ai`, `internal/server`) take several minutes to compile; give them a long timeout.
 - **Web client:** after changing `web/src`, run `go generate ./web` (esbuild via its Go API, no Node needed). `web/dist` is committed and embedded, and `TestDistUpToDate` fails if it is stale. Type-check with `cd web && npm install && npm run check` (TypeScript, strict).
 
-Releases: `.goreleaser.yaml` (GoReleaser v2, pinned to v2.20.3 in `.github/workflows/release.yml`) builds on `v*` tags. Check changes with `goreleaser check` and `goreleaser release --snapshot --clean` (output in the ignored `dist/`). Its `go mod tidy` hook must leave the tree clean, so commit `go.mod`/`go.sum` tidied. `elmsley version` reports the `-ldflags` values set in `cmd/elmsley/main.go`, falling back to Go build info.
+Releases: `.goreleaser.yaml` (GoReleaser v2, pinned to v2.20.3 in `.github/workflows/release.yml`) builds on `v*` tags. It also builds a ko image to `ghcr.io/richardwooding/elmsley` and pushes a cask to `richardwooding/homebrew-tap` over SSH with a deploy key (secret `HOMEBREW_TAP_DEPLOY_KEY`; set any value locally). Check changes with `goreleaser check` and `HOMEBREW_TAP_DEPLOY_KEY=x goreleaser release --snapshot --clean` (output in the ignored `dist/`). Its `go mod tidy` hook must leave the tree clean, so commit `go.mod`/`go.sum` tidied. `elmsley version` reports the `-ldflags` values set in `cmd/elmsley/main.go`, falling back to Go build info.
 
 Running things:
 
@@ -91,3 +91,4 @@ go run ./cmd/elmsley serve --role manager examples/refunds     # http://localhos
 - **User-facing errors** are plain English, positioned as `path:line:col: message`, with "did you mean" suggestions where the checker has candidates.
 - **New dependencies** are pinned to a release at least two weeks old.
 - **Secrets** live only in `elmsley.yaml` as `${ENV}` references, never in stacks.
+- **Commits** use `Richard Wooding <richard.wooding@gmail.com>` (set in this repo's git config).
