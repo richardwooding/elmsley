@@ -509,6 +509,11 @@ func TestScriptEditor(t *testing.T) {
 	if got := e.text("dialog[open] .script-path"); got != "cards/dashboard/card.pat" {
 		t.Errorf("script path = %q", got)
 	}
+	// The text is highlighted behind the textarea.
+	e.waitFor(`document.querySelector("dialog[open] .code-hl .tok-kw")?.textContent === "on"`)
+	if got := e.text(`dialog[open] .code-hl .tok-name`); got != "openCard" {
+		t.Errorf("handler name token = %q", got)
+	}
 
 	// Save a script with a mistake: it is saved, and the problem is listed.
 	e.run(chromedp.SetValue(css(`dialog[open] textarea.code`), "on openCard\n  notify nope\nend openCard\n"))
@@ -517,6 +522,12 @@ func TestScriptEditor(t *testing.T) {
 		return strings.Contains(string(s.Card("dashboard").Script.Source), "notify nope")
 	})
 	e.waitFor(`[...document.querySelectorAll("dialog[open] .diag")].some(d => d.textContent.includes("nope is not set"))`)
+	// The line is marked in the gutter and the word underlined.
+	e.waitFor(`document.querySelectorAll("dialog[open] .code-gutter div")[1].classList.contains("line-error")`)
+	if got := e.text(`dialog[open] .code-hl .mark-error`); got != "nope" {
+		t.Errorf("underlined = %q", got)
+	}
+	e.screenshot(`dialog[open]`, "script-editor")
 
 	// Clicking a problem puts the cursor on its line.
 	e.run(chromedp.Click(css(`dialog[open] .diag`)))

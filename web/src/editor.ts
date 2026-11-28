@@ -3,6 +3,7 @@
 // operation sent to the server, which validates it, saves it to the stack's
 // files and sends everyone a fresh view.
 
+import { type Mark, renderCode } from "./highlight";
 import type { ClientMsg, Diagnostic, EditOp, EditorState, Outcome, PartChanges, PartView, Proposal, View } from "./protocol";
 import type { Renderer } from "./render";
 import { dialog, el, toast } from "./ui";
@@ -565,6 +566,9 @@ type AskScript = (mode: "explain" | "fix", text: string, instruction: string) =>
 class ScriptEditor {
   private readonly d: HTMLDialogElement;
   private readonly text: HTMLTextAreaElement;
+  private readonly hl = el("pre", { class: "code-hl", "aria-hidden": "true" });
+  private readonly gutter = el("div", { class: "code-gutter", "aria-hidden": "true" });
+  private marks: Mark[] = [];
   private readonly list = el("ul", { class: "diagnostics" });
   private readonly aiOut = el("div", { class: "ai-out", hidden: "" });
   private beforeAI: string | null = null; // text before an AI fix, for undo
@@ -577,8 +581,16 @@ class ScriptEditor {
     onClose: () => void,
     ask: AskScript | null,
   ) {
-    this.text = el("textarea", { class: "code", spellcheck: "false", "aria-label": title });
+    // The textarea's text is transparent over a highlighted copy, kept in
+    // step on every input and scroll.
+    this.text = el("textarea", { class: "code", spellcheck: "false", wrap: "off", "aria-label": title });
     this.text.value = source;
+    this.text.addEventListener("input", () => this.paint());
+    this.text.addEventListener("scroll", () => {
+      this.hl.scrollTop = this.text.scrollTop;
+      this.hl.scrollLeft = this.text.scrollLeft;
+      this.gutter.scrollTop = this.text.scrollTop;
+    });
     this.text.addEventListener("keydown", (e) => {
       if (e.key === "Tab" && !e.shiftKey) {
         e.preventDefault();
@@ -618,7 +630,7 @@ class ScriptEditor {
       { class: "dialog script-dialog" },
       el("div", { class: "script-head" }, el("strong", {}, title), el("span", { class: "script-path" }, path)),
       ...aiBar,
-      this.text,
+      el("div", { class: "code-wrap" }, this.gutter, el("div", { class: "code-area" }, this.hl, this.text)),
       this.aiOut,
       this.list,
       el("div", { class: "dialog-actions" }, el("span", { class: "script-hint" }, "⌘S to save · Tab indents"), closeBtn, saveBtn),
@@ -628,8 +640,31 @@ class ScriptEditor {
       onClose();
     });
     document.body.append(this.d);
+    this.paint();
     this.d.showModal();
     this.text.focus();
+  }
+
+  /** setText replaces the script text, as an AI fix or its undo does. */
+  private setText(text: string): void {
+    this.text.value = text;
+    this.paint();
+  }
+
+  /** paint redraws the highlighted copy and the gutter's line numbers and markers. */
+  private paint(): void {
+    this.hl.replaceChildren(...renderCode(this.text.value, this.marks));
+    const lines = this.text.value.split("\n").length;
+    const rows: HTMLElement[] = [];
+    for (let n = 1; n <= lines; n++) {
+      const here = this.marks.filter((m) => m.line === n);
+      const sev = here.some((m) => m.severity === "error") ? "error" : here.length ? "warning" : "";
+      const row = el("div", sev ? { class: `line-${sev}`, title: here.map((m) => m.message).join("\n") } : {}, String(n));
+      rows.push(row);
+    }
+    this.gutter.replaceChildren(...rows);
+    this.hl.scrollTop = this.text.scrollTop;
+    this.gutter.scrollTop = this.text.scrollTop;
   }
 
   close(): void {
@@ -654,10 +689,10 @@ class ScriptEditor {
     }
     if (r.fix) {
       this.beforeAI = this.text.value;
-      this.text.value = r.fix.script;
+      this.setText(r.fix.script);
       const undo = el("button", { type: "button", class: "btn btn-link" }, "Undo AI change");
       undo.addEventListener("click", () => {
-        if (this.beforeAI !== null) this.text.value = this.beforeAI;
+        if (this.beforeAI !== null) this.setText(this.beforeAI);
         this.beforeAI = null;
         this.aiOut.hidden = true;
       });
@@ -667,6 +702,8 @@ class ScriptEditor {
 
   showDiagnostics(all: Diagnostic[]): void {
     const mine = all.filter((d) => d.file === this.path);
+    this.marks = mine;
+    this.paint();
     this.list.replaceChildren(
       ...mine.map((d) => {
         const li = el("li", { class: `diag diag-${d.severity} clickable` }, el("span", { class: "diag-where" }, `line ${d.line}`), el("span", {}, d.message));
