@@ -54,6 +54,9 @@ func (v *validator) stack() {
 			v.errorf(file, "source %q: kind must be postgres or rest", name)
 		}
 	}
+	if m := v.s.MCP; m != nil && m.Records != "" && m.Records != RecordsNone && m.Records != RecordsRead {
+		v.errorf(file, "mcp: records must be none or read, not %q", m.Records)
+	}
 	if v.s.Start != "" && v.s.Card(v.s.Start) == nil && v.s.Background(v.s.Start) == nil {
 		v.errorf(file, "start %q is not a card or background", v.s.Start)
 	}

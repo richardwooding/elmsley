@@ -56,7 +56,14 @@ sources:                            # references only; connections and secrets
     kind: postgres                  # postgres | rest
   payments:
     kind: rest
+mcp:                                # optional; what agents may use over MCP
+  records: read                     # none (default) | read
 ```
+
+**mcp.** Without this section the stack offers nothing over MCP. With
+`records: read`, `elmsley mcp` offers tools to describe the stack and to list
+and read the records of each bound background. Agents act as the user the
+server was started with, so scripts see them as `the user`.
 
 ## 3. background.yaml
 
@@ -197,6 +204,7 @@ each with its file (and line, for YAML syntax and unknown keys):
 - grid placement outside `1 … columns`, or non-positive sizes
 - `start` or a card's `background` naming nothing, or a card on a bound
   background
+- `mcp.records` other than `none` or `read`
 - card `values` for unknown fields, or of the wrong type
 - part scripts with no matching part
 - seed files for unknown or unbound backgrounds; seed records with unknown

@@ -6,3 +6,5 @@ sources:
     kind: postgres
   payments:
     kind: rest
+mcp:
+  records: read

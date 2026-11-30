@@ -14,16 +14,11 @@ import (
 	"time"
 
 	"github.com/richardwooding/elmsley/internal/ai"
-	"github.com/richardwooding/elmsley/internal/data"
 	"github.com/richardwooding/elmsley/internal/edit"
 	"github.com/richardwooding/elmsley/internal/email"
-	"github.com/richardwooding/elmsley/internal/patter/check"
 	"github.com/richardwooding/elmsley/internal/patter/interp"
 	"github.com/richardwooding/elmsley/internal/runtime"
 	"github.com/richardwooding/elmsley/internal/server"
-	"github.com/richardwooding/elmsley/internal/stack"
-	"github.com/richardwooding/elmsley/internal/stackcheck"
-	"github.com/richardwooding/elmsley/internal/workspace"
 	"github.com/richardwooding/elmsley/web"
 )
 
@@ -56,76 +51,12 @@ func serveCmd(ctx context.Context, args []string, stdout, stderr io.Writer) int 
 	}
 	dir := fset.Arg(0)
 
-	s, err := stack.Load(dir)
-	if err != nil {
-		var errs stack.Errors
-		if errors.As(err, &errs) {
-			for _, e := range errs {
-				fmt.Fprintf(stdout, "%s: error: %s\n", e.File, e.Msg)
-			}
-		} else {
-			fmt.Fprintf(stderr, "elmsley serve: %v\n", err)
-		}
-		return exitError
+	o, code := openStack(ctx, "serve", dir, *wsPath, *dataMode, *env, stdout, stderr)
+	if o == nil {
+		return code
 	}
-	failed := false
-	for _, d := range stackcheck.Stack(s) {
-		fmt.Fprintln(stdout, d)
-		failed = failed || d.Severity == check.Error
-	}
-	if failed {
-		fmt.Fprintln(stderr, "elmsley serve: fix the errors above first")
-		return exitError
-	}
-
-	// The workspace, if there is one, configures data sources and AI.
-	var ws *workspace.Workspace
-	if _, err := os.Stat(*wsPath); err == nil || *dataMode == "live" || *env != "" {
-		if ws, err = workspace.Load(*wsPath, *env, nil); err != nil {
-			fmt.Fprintf(stderr, "elmsley serve: %v\n", err)
-			return exitError
-		}
-	}
-	mode := *dataMode
-	if mode == "auto" {
-		mode = "seed"
-		if ws != nil {
-			mode = "live"
-		}
-	}
-	var store runtime.Store
-	var sources runtime.Sources
-	var dataNote string
-	switch mode {
-	case "seed":
-		store, dataNote = runtime.NewMemStore(s), "seed data in memory"
-	case "live":
-		connectCtx, cancel := context.WithTimeout(ctx, 15*time.Second)
-		conns, err := data.Connect(connectCtx, s, ws)
-		cancel()
-		if err != nil {
-			fmt.Fprintf(stderr, "elmsley serve: %v\n", err)
-			return exitError
-		}
-		defer conns.Close()
-		failed, err := reportSchemas(ctx, s, conns, stdout)
-		if err != nil {
-			fmt.Fprintf(stderr, "elmsley serve: %v\n", err)
-			return exitError
-		}
-		if failed {
-			fmt.Fprintln(stderr, "elmsley serve: the stack does not match its database; fix the errors above first")
-			return exitError
-		}
-		dataNote = "live data from " + *wsPath
-		if ws.Env != "" {
-			dataNote += ", environment " + ws.Env
-		}
-		store, sources = conns, conns
-	default:
-		fmt.Fprintf(stderr, "elmsley serve: --data must be seed, live or auto\n")
-		return exitUsage
-	}
+	defer o.close()
+	s, ws, store, sources, dataNote := o.stack, o.ws, o.store, o.sources, o.note
 
 	rt, err := runtime.New(s, store)
 	if err != nil {

@@ -1,0 +1,104 @@
+{
+  "describe_stack": {
+    "additionalProperties": false,
+    "properties": {},
+    "type": "object"
+  },
+  "get_refund_request": {
+    "additionalProperties": false,
+    "properties": {
+      "key": {
+        "type": "number"
+      }
+    },
+    "required": [
+      "key"
+    ],
+    "type": "object"
+  },
+  "list_refund_request": {
+    "additionalProperties": false,
+    "properties": {
+      "descending": {
+        "description": "Sort from highest to lowest",
+        "type": "boolean"
+      },
+      "limit": {
+        "description": "At most this many records; default 20",
+        "maximum": 100,
+        "minimum": 1,
+        "type": "integer"
+      },
+      "offset": {
+        "description": "Skip this many records first",
+        "minimum": 0,
+        "type": "integer"
+      },
+      "order_by": {
+        "description": "Field to sort by; default id",
+        "enum": [
+          "id",
+          "customerId",
+          "customerEmail",
+          "orderId",
+          "amount",
+          "status",
+          "reason",
+          "paymentRef",
+          "approvedBy",
+          "createdAt"
+        ],
+        "type": "string"
+      },
+      "where": {
+        "additionalProperties": false,
+        "description": "Field values that must all match exactly.",
+        "properties": {
+          "amount": {
+            "type": "number"
+          },
+          "approvedBy": {
+            "description": "Approved by",
+            "type": "string"
+          },
+          "createdAt": {
+            "description": "Created (YYYY-MM-DD)",
+            "format": "date",
+            "type": "string"
+          },
+          "customerEmail": {
+            "description": "Customer email",
+            "type": "string"
+          },
+          "customerId": {
+            "type": "number"
+          },
+          "id": {
+            "type": "number"
+          },
+          "orderId": {
+            "description": "Order",
+            "type": "number"
+          },
+          "paymentRef": {
+            "description": "Payment reference",
+            "type": "string"
+          },
+          "reason": {
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "pending",
+              "approved",
+              "rejected"
+            ],
+            "type": "string"
+          }
+        },
+        "type": "object"
+      }
+    },
+    "type": "object"
+  }
+}

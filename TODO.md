@@ -78,6 +78,9 @@ the issues for what remains.
 - [x] Run the live AI test — [#14](https://github.com/richardwooding/elmsley/issues/14)
 - [x] Stream long agent turns — [#15](https://github.com/richardwooding/elmsley/issues/15)
 - Expose stacks as MCP servers — [#16](https://github.com/richardwooding/elmsley/issues/16)
+  - [x] Phase 1: `elmsley mcp` over stdio, read-only tools (`describe_stack`, `list_*`, `get_*`), `mcp: records: read`
+  - Phase 2: writes and button actions through a session
+  - Phase 3: `/mcp` on `serve` with token auth
 - [x] AI usage and cost — [#17](https://github.com/richardwooding/elmsley/issues/17)
 
 ## Releases

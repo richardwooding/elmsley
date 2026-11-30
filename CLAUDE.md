@@ -31,9 +31,10 @@ go run ./cmd/elmsley run examples/hello.pat [name [args...]]   # Patter in the t
 go run ./cmd/elmsley fmt -l -w <paths>                         # gofmt-style formatter
 go run ./cmd/elmsley check examples/refunds                    # static checks for a stack or .pat files
 go run ./cmd/elmsley serve --role manager examples/refunds     # http://localhost:8080, ?edit opens edit mode
+go run ./cmd/elmsley mcp examples/refunds                      # MCP server on stdio (stack.yaml's mcp: section)
 ```
 
-`serve` uses live sources if `elmsley.yaml` exists (otherwise in-memory `seed/` data), saves edits straight into the stack directory, and enables AI unless `--ai=false`. Flags: `--data seed|live|auto`, `--workspace`, `--env` (an `environments:` entry in `elmsley.yaml` that replaces sources by name; default `$ELMSLEY_ENV`), `--edit`.
+`serve` and `mcp` share `openStack` (`internal/cli/open.go`) for loading, checking and connecting data. `serve` uses live sources if `elmsley.yaml` exists (otherwise in-memory `seed/` data), saves edits straight into the stack directory, and enables AI unless `--ai=false`. Flags: `--data seed|live|auto`, `--workspace`, `--env` (an `environments:` entry in `elmsley.yaml` that replaces sources by name; default `$ELMSLEY_ENV`), `--edit`.
 
 ## Architecture
 
@@ -83,6 +84,10 @@ go run ./cmd/elmsley serve --role manager examples/refunds     # http://localhos
 - **Tests:** a fake HTTP Messages API. Its handler must read the whole request body, or the server never notices the client cancelling. It answers through `aitest.Reply`, which turns a scripted message into SSE events when the request streams.
 
 **Standard library** (`internal/patter/stdlib`, documented in `docs/patter-semantics.md` §10): the `text`, `date`, `format` and `email` modules, passed to the interpreter as `interp.Options.Modules`, with their names given to the checker via `stdlib.Names()`. `email.send` hands a `stdlib.Message` to a `Mailer`: `internal/email.SMTP` when `elmsley.yaml` has an `email:` section, otherwise `email.Log`. The sender address comes from the workspace, never from scripts. Keep the AI reference's module list in step.
+
+**MCP** (`internal/mcp`, go-sdk v1.8.0, imported as `sdk`): `elmsley mcp` serves one stack over stdio as its `stack.yaml` `mcp:` section allows. Tools are generated from the stack (`describe_stack`, `list_<bg>`, `get_<bg>`, IDs with `-` as `_`), added with `Server.AddTool` and hand-written schemas, so arguments are decoded strictly by the package itself. List filters become a `query … where` whose values are identifiers that cannot be field names, resolved by the query's `Eval`, so every store treats them as script values. `testdata/schemas.json` fixes the generated schemas (`UPDATE_GOLDEN=1` to refresh). On stdio, stdout carries only the protocol; logs and diagnostics go to stderr. The plan for writes, actions and HTTP is on issue #16.
+
+**Calendar days** (`interp.Date` with `DateOnly`) are held at UTC midnight everywhere (data, `the date`, `date.parse`), because dates compare as instants.
 
 **CLI:** `cmd/elmsley` is a thin wrapper around `internal/cli.Main` (testable). `internal/console` is the terminal `Host` for `elmsley run`.
 

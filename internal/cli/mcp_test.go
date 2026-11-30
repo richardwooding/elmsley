@@ -1,0 +1,97 @@
+package cli
+
+import (
+	"bufio"
+	"bytes"
+	"context"
+	"encoding/json"
+	"io"
+	"strings"
+	"testing"
+)
+
+func TestMCP(t *testing.T) {
+	requests := []string{
+		`{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"test","version":"1"}}}`,
+		`{"jsonrpc":"2.0","method":"notifications/initialized"}`,
+		`{"jsonrpc":"2.0","id":2,"method":"tools/list"}`,
+		`{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"get_refund_request","arguments":{"key":1}}}`,
+	}
+	// Like a real client, keep stdin open until the last reply arrives.
+	inR, inW := io.Pipe()
+	outR, outW := io.Pipe()
+	var stderr syncBuffer
+	done := make(chan int, 1)
+	go func() {
+		done <- Main(context.Background(), []string{"mcp", "../../examples/refunds"}, inR, outW, &stderr)
+		outW.Close()
+	}()
+	go func() {
+		for _, r := range requests {
+			io.WriteString(inW, r+"\n")
+		}
+	}()
+	var stdout strings.Builder
+	sc := bufio.NewScanner(outR)
+	sc.Buffer(make([]byte, 1<<20), 1<<20)
+	for sc.Scan() {
+		stdout.WriteString(sc.Text() + "\n")
+		if strings.Contains(sc.Text(), `"id":3`) {
+			break
+		}
+	}
+	inW.Close()
+	go io.Copy(io.Discard, outR)
+	if code := <-done; code != exitOK {
+		t.Fatalf("exit %d\nstderr:\n%s", code, stderr.String())
+	}
+	// stdout carries only protocol messages.
+	replies := map[float64]map[string]any{}
+	for _, line := range strings.Split(strings.TrimSpace(stdout.String()), "\n") {
+		var m map[string]any
+		if err := json.Unmarshal([]byte(line), &m); err != nil {
+			t.Fatalf("stdout line is not JSON: %q", line)
+		}
+		if id, ok := m["id"].(float64); ok {
+			replies[id] = m
+		}
+	}
+	if len(replies) != 3 {
+		t.Fatalf("replies = %v", replies)
+	}
+	tools := replies[2]["result"].(map[string]any)["tools"].([]any)
+	if len(tools) != 3 {
+		t.Errorf("tools = %v", tools)
+	}
+	got, _ := json.Marshal(replies[3]["result"].(map[string]any)["structuredContent"])
+	if !strings.Contains(string(got), `"customerEmail":"ada@example.com"`) {
+		t.Errorf("get_refund_request = %s", got)
+	}
+	log := stderr.String()
+	if !strings.Contains(log, "elmsley mcp: serving Refunds over stdio (seed data in memory)") ||
+		!strings.Contains(log, `mcp: get_refund_request {"key":1} → ok`) {
+		t.Errorf("stderr:\n%s", log)
+	}
+}
+
+func TestMCPErrors(t *testing.T) {
+	tests := []struct {
+		args []string
+		code int
+		want string
+	}{
+		{[]string{"mcp"}, exitUsage, "Usage: elmsley mcp [flags] stack-dir"},
+		{[]string{"mcp", "--data", "cloud", "../../examples/refunds"}, exitUsage, "elmsley mcp: --data must be seed, live or auto"},
+		{[]string{"mcp", "../../examples/nope"}, exitError, "elmsley mcp:"},
+	}
+	for _, tt := range tests {
+		var stdout, stderr bytes.Buffer
+		code := Main(context.Background(), tt.args, strings.NewReader(""), &stdout, &stderr)
+		if code != tt.code || !strings.Contains(stderr.String()+stdout.String(), tt.want) {
+			t.Errorf("%v: exit %d, output:\n%s%s", tt.args, code, stdout.String(), stderr.String())
+		}
+		if tt.code != exitUsage && stdout.Len() > 0 {
+			t.Errorf("%v: wrote to stdout: %s", tt.args, stdout.String())
+		}
+	}
+}

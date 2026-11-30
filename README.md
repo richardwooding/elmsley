@@ -82,6 +82,22 @@ background, following the API's paging and passing simple filters to it. `elmsle
 `serve` refuses to start on a mismatch. To run the example live, see
 [examples/refunds/elmsley.example.yaml](examples/refunds/elmsley.example.yaml).
 
+**Send email and format values.** Scripts call library modules: `text`,
+`date` and `format` for working with values, and
+`email.send(to:, subject:, body:)`, which sends through any SMTP relay set up
+in the `email:` section of `elmsley.yaml`. Without that section, `serve` logs
+the messages instead of sending them.
+
+**Let AI agents use a stack.** `elmsley mcp examples/refunds` serves a stack to
+an AI agent over [MCP](https://modelcontextprotocol.io) on stdin and stdout,
+with data from the same places as `serve`. A stack opts in from its
+`stack.yaml` (`mcp: {records: read}`), and the agent can then describe the
+stack and list and read its records. For example, in Claude Code:
+
+```sh
+claude mcp add refunds -- elmsley mcp "$PWD/examples/refunds"
+```
+
 **Work with Patter from the terminal.**
 
 ```sh

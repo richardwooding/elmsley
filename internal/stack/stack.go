@@ -12,6 +12,7 @@ type Stack struct {
 	Description string             `yaml:"description,omitempty"`
 	Start       string             `yaml:"start,omitempty"`
 	Sources     map[string]*Source `yaml:"sources,omitempty"`
+	MCP         *MCP               `yaml:"mcp,omitempty"` // nil: not exposed over MCP
 
 	Script      *Script       `yaml:"-"` // stack.pat; nil if absent
 	Backgrounds []*Background `yaml:"-"` // sorted by ID
@@ -22,6 +23,25 @@ type Stack struct {
 // workspace, not the stack.
 type Source struct {
 	Kind string `yaml:"kind"` // postgres | rest
+}
+
+// MCP says what of a stack external agents may use over MCP.
+type MCP struct {
+	Records string `yaml:"records,omitempty"` // RecordsNone (default) or RecordsRead
+}
+
+// MCP record access.
+const (
+	RecordsNone = "none"
+	RecordsRead = "read"
+)
+
+// MCPRecords returns the stack's record access over MCP.
+func (s *Stack) MCPRecords() string {
+	if s.MCP == nil || s.MCP.Records == "" {
+		return RecordsNone
+	}
+	return s.MCP.Records
 }
 
 // Source kinds.

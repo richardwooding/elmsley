@@ -101,7 +101,7 @@ func TestRoundTrip(t *testing.T) {
 		}
 	}
 	got, _ := os.ReadFile(filepath.Join(dir, "stack.yaml"))
-	want := "name: Refunds\ndescription: Approve and track customer refunds.\nstart: dashboard\nsources:\n  billing-db:\n    kind: postgres\n  payments:\n    kind: rest\n"
+	want := "name: Refunds\ndescription: Approve and track customer refunds.\nstart: dashboard\nsources:\n  billing-db:\n    kind: postgres\n  payments:\n    kind: rest\nmcp:\n  records: read\n"
 	if string(got) != want {
 		t.Errorf("stack.yaml =\n%s\nwant\n%s", got, want)
 	}
@@ -222,6 +222,8 @@ func TestValidation(t *testing.T) {
 		{"bad source kind", map[string]string{"stack.yaml": "name: S\nsources:\n  db:\n    kind: mysql\n"}, `source "db": kind must be postgres or rest`},
 		{"bad source name", map[string]string{"stack.yaml": "name: S\nsources:\n  My_DB:\n    kind: rest\n"}, `source "My_DB": names must be lower-case kebab-case`},
 		{"bad start", map[string]string{"stack.yaml": "name: S\nstart: nowhere\n"}, `start "nowhere" is not a card or background`},
+		{"bad mcp records", map[string]string{"stack.yaml": "name: S\nmcp:\n  records: write\n"}, `stack.yaml: mcp: records must be none or read, not "write"`},
+		{"unknown mcp key", map[string]string{"stack.yaml": "name: S\nmcp:\n  tools: all\n"}, "stack.yaml: line 3: field tools not found"},
 
 		{"missing background.yaml", map[string]string{"stack.yaml": "name: S\n", "backgrounds/b/notes.txt": "x"}, "backgrounds/b/background.yaml: missing"},
 		{"bad background ID", map[string]string{"stack.yaml": "name: S\n", "backgrounds/Big_One/background.yaml": "name: B\n"}, `background ID "Big_One" must be lower-case kebab-case`},

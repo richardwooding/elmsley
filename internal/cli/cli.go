@@ -31,6 +31,7 @@ Usage:
   elmsley fmt [-l] [-w] [path ...]
   elmsley check [--live] path ...
   elmsley serve [flags] stack-dir
+  elmsley mcp [flags] stack-dir
   elmsley version
   elmsley help
 
@@ -49,6 +50,9 @@ Commands:
   serve  Serve a stack to browsers at http://localhost:8080. Records come
          from the data sources in elmsley.yaml if it exists, otherwise from
          the stack's seed/ files, held in memory (see --data).
+  mcp    Serve a stack to one AI agent over MCP on stdin and stdout, as its
+         stack.yaml's mcp section allows: tools to describe the stack and to
+         list and read records. Data comes as for serve.
 `
 
 // Main runs the command line and returns the process exit code.
@@ -66,6 +70,8 @@ func Main(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io
 		return checkCmd(ctx, args[1:], stdout, stderr)
 	case "serve":
 		return serveCmd(ctx, args[1:], stdout, stderr)
+	case "mcp":
+		return mcpCmd(ctx, args[1:], stdin, stdout, stderr)
 	case "version", "-version", "--version":
 		return versionCmd(stdout)
 	case "help", "-h", "-help", "--help":
