@@ -77,10 +77,11 @@ the issues for what remains.
 - [x] Edit-mode AI panel with progress, stop, apply and discard
 - [x] Run the live AI test — [#14](https://github.com/richardwooding/elmsley/issues/14)
 - [x] Stream long agent turns — [#15](https://github.com/richardwooding/elmsley/issues/15)
-- Expose stacks as MCP servers — [#16](https://github.com/richardwooding/elmsley/issues/16)
+- [x] Expose stacks as MCP servers — [#16](https://github.com/richardwooding/elmsley/issues/16)
   - [x] Phase 1: `elmsley mcp` over stdio, read-only tools (`describe_stack`, `list_*`, `get_*`), `mcp: records: read`
   - [x] Phase 2: writes (`records: write`) and button actions (`mcp.actions`) through a session, with `confirm`/`answers`
-  - Phase 3: `/mcp` on `serve` with token auth
+  - [x] Phase 3: `/mcp` on `serve` over HTTP, with bearer tokens per agent, following edits
+  - Edit MCP settings in the editor and AI agent — [#22](https://github.com/richardwooding/elmsley/issues/22)
 - [x] AI usage and cost — [#17](https://github.com/richardwooding/elmsley/issues/17)
 
 ## Releases

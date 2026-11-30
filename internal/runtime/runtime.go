@@ -12,6 +12,7 @@ import (
 	"errors"
 	"fmt"
 	"sort"
+	"sync"
 	"sync/atomic"
 
 	"github.com/richardwooding/elmsley/internal/patter/ast"
@@ -33,6 +34,17 @@ type Runtime struct {
 	Mailer stdlib.Mailer
 
 	cur atomic.Pointer[version]
+
+	watchMu  sync.Mutex
+	watchers []func(*stack.Stack)
+}
+
+// OnReload registers f to be called with each new version of the stack,
+// after Reload has published it. f runs on the goroutine that reloaded.
+func (rt *Runtime) OnReload(f func(*stack.Stack)) {
+	rt.watchMu.Lock()
+	defer rt.watchMu.Unlock()
+	rt.watchers = append(rt.watchers, f)
 }
 
 // version is one immutable snapshot of a stack and its parsed scripts.
@@ -88,7 +100,16 @@ func (rt *Runtime) Reload(s *stack.Stack) error {
 		}
 		v.scripts[sc] = interp.NewScript(sc.Path, f)
 	}
+	first := rt.cur.Load() == nil
 	rt.cur.Store(v)
+	if !first {
+		rt.watchMu.Lock()
+		watchers := append([]func(*stack.Stack){}, rt.watchers...)
+		rt.watchMu.Unlock()
+		for _, f := range watchers {
+			f(s)
+		}
+	}
 	return nil
 }
 

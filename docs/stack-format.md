@@ -73,8 +73,12 @@ then offers:
   or `owner/part` (a card or background ID, then the part) where the ID alone
   is used in more than one place.
 
-Agents act as the user the server was started with (`--role`, `--name`,
-`--email`), so scripts see them as `the user` and their role checks apply. An
+The tools are served over stdio by `elmsley mcp`, and over HTTP at `/mcp` by
+`elmsley serve` to the agents with tokens in the workspace's `mcp:` section.
+Over HTTP they follow edits to the stack as they're made. Agents act as a
+user: over stdio the one `elmsley mcp` was started with (`--role`, `--name`,
+`--email`), over HTTP their token's. Scripts see them as `the user`, so role
+checks apply. An
 agent cannot press a button that is hidden or disabled, any more than a person
 can. When a script asks for confirmation, the agent must pass `confirm: true`;
 otherwise the confirmation is cancelled and the call fails with the question.

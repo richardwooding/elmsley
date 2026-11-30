@@ -185,3 +185,49 @@ func TestEmailProblems(t *testing.T) {
 		}
 	}
 }
+
+func TestMCPTokens(t *testing.T) {
+	secret := strings.Repeat("a1", 16)
+	p := write(t, `sources: {}
+mcp:
+  tokens:
+    - name: ops-agent
+      token: ${OPS_TOKEN}
+      email: ops@example.com
+    - name: reviewer
+      token: ${REVIEW_TOKEN}
+      role: manager
+`)
+	ws, err := Load(p, "", env(map[string]string{"OPS_TOKEN": secret, "REVIEW_TOKEN": strings.Repeat("b2", 16)}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := *ws.MCP.Tokens[0]; got != (Token{Name: "ops-agent", Token: secret, Role: "user", Email: "ops@example.com"}) {
+		t.Errorf("token 1 = %+v", got)
+	}
+	if ws.MCP.Tokens[1].Role != "manager" {
+		t.Errorf("token 2 = %+v", *ws.MCP.Tokens[1])
+	}
+}
+
+func TestMCPTokenProblems(t *testing.T) {
+	long := strings.Repeat("x", 32)
+	vars := env(map[string]string{"LONG": long, "SHORT": "abc", "LONG2": long})
+	tests := []struct{ yaml, want string }{
+		{"mcp:\n  tokens:\n    - token: ${LONG}\n", "mcp: token 1: name is required"},
+		{"mcp:\n  tokens:\n    - name: Ops Agent\n      token: ${LONG}\n", `mcp: token "Ops Agent": names must be lower-case kebab-case`},
+		{"mcp:\n  tokens:\n    - name: a\n", `mcp: token "a": token is required`},
+		{"mcp:\n  tokens:\n    - name: a\n      token: " + long + "\n", `mcp: token "a": write the token as ${NAME}, read from the environment, not in the file`},
+		{"mcp:\n  tokens:\n    - name: a\n      token: ${SHORT}\n", `mcp: token "a": the token must be at least 32 characters; make one with: openssl rand -hex 32`},
+		{"mcp:\n  tokens:\n    - name: a\n      token: ${MISSING}\n", `mcp: token "a": token uses ${MISSING}, which is not set`},
+		{"mcp:\n  tokens:\n    - name: a\n      token: ${LONG}\n    - name: a\n      token: ${SHORT}x${LONG}\n", `mcp: token "a" is listed twice`},
+		{"mcp:\n  tokens:\n    - name: a\n      token: ${LONG}\n    - name: b\n      token: ${LONG2}\n", `mcp: token "b": two agents have the same token`},
+		{"mcp:\n  tokens:\n    - name: a\n      token: ${LONG}\n      scope: all\n", "field scope not found"},
+	}
+	for _, tt := range tests {
+		_, err := Load(write(t, tt.yaml), "", vars)
+		if err == nil || !strings.Contains(err.Error(), tt.want) {
+			t.Errorf("%q: got %v, want %s", tt.yaml, err, tt.want)
+		}
+	}
+}

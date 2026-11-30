@@ -380,6 +380,7 @@ environments, more data sources, WASM extensions, real-time collaboration.
 | Concurrent editing | Single-editor lock per stack | CRDTs are expensive; git covers async collaboration. |
 | Workspace storage | SQLite, with a storage interface for Postgres later | Zero-config single binary now, HA path later. |
 | License | Apache-2.0 | Permissive with patent grant; friendly to company adoption. |
+| MCP exposure | Tools generated from the stack (records and listed buttons), off unless `stack.yaml` opts in; stdio (`elmsley mcp`) and HTTP (`/mcp` on serve, a bearer token per agent); agents act through a session like a person and must confirm what a person would | Agents get the same rules and scripts as people; nothing is exposed by accident; spending actions are opted in one by one (#16). |
 
 Further language-level decisions (case sensitivity, no `=`, library calls,
 `request`, 0-based indexing, contextual keywords) are recorded in

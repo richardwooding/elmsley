@@ -1,4 +1,6 @@
-// Package server serves a running stack to browsers.
+// Package server serves a running stack to browsers, and to AI agents at
+// /mcp when Options.MCP is set (see package mcp; agents authenticate with
+// bearer tokens, and nothing below applies to them).
 //
 // The page and its assets are static; everything else happens over one
 // WebSocket per browser tab, which gets its own runtime.Session. Messages are
@@ -80,6 +82,8 @@ type Options struct {
 	Editor *edit.Editor
 	// AI, if set (with Editor), offers the authoring agent and script copilot.
 	AI *ai.Client
+	// MCP, if set, serves agents at /mcp (see mcp.NewHTTPHandler).
+	MCP http.Handler
 }
 
 // Server serves one stack.
@@ -96,6 +100,11 @@ type Server struct {
 func New(rt *runtime.Runtime, opts Options) *Server {
 	s := &Server{rt: rt, opts: opts, mux: http.NewServeMux(), conns: map[*conn]bool{}}
 	s.mux.HandleFunc("GET /ws", s.serveWS)
+	if opts.MCP != nil {
+		for _, method := range []string{"GET", "POST", "DELETE"} {
+			s.mux.Handle(method+" /mcp", opts.MCP)
+		}
+	}
 	s.mux.Handle("GET /", http.FileServerFS(opts.Assets))
 	return s
 }

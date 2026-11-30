@@ -8,6 +8,7 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/modelcontextprotocol/go-sdk/auth"
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"github.com/richardwooding/elmsley/internal/patter/interp"
@@ -21,17 +22,44 @@ type agent struct {
 	mu     sync.Mutex
 	sess   *runtime.Session
 	client *callClient
+	user   *interp.Record
 }
 
-func (h *handlers) agentFor(req *sdk.CallToolRequest) *agent {
+// agentFor returns the connection's agent, starting one for a new
+// connection. It goes when the connection closes.
+func (h *handlers) agentFor(req *sdk.CallToolRequest) (*agent, error) {
 	h.agentsMu.Lock()
 	defer h.agentsMu.Unlock()
-	a := h.agents[req.Session]
-	if a == nil {
-		a = &agent{client: &callClient{}}
-		h.agents[req.Session] = a
+	if a := h.agents[req.Session]; a != nil {
+		return a, nil
 	}
-	return a
+	user := h.user
+	if h.users != nil {
+		t := tokenInfo(req)
+		if t == nil || h.users[t.UserID] == nil {
+			return nil, errors.New("this connection is not signed in")
+		}
+		user = h.users[t.UserID]
+	}
+	a := &agent{client: &callClient{}, user: user}
+	h.agents[req.Session] = a
+	if ss := req.Session; ss != nil {
+		go func() {
+			ss.Wait()
+			h.agentsMu.Lock()
+			delete(h.agents, ss)
+			h.agentsMu.Unlock()
+		}()
+	}
+	return a, nil
+}
+
+// tokenInfo is the authenticated token a request came with, if any.
+func tokenInfo(req *sdk.CallToolRequest) *auth.TokenInfo {
+	if req.Extra == nil {
+		return nil
+	}
+	return req.Extra.TokenInfo
 }
 
 // callClient stands in for the person at the screen during one tool call.
@@ -110,18 +138,21 @@ var dialogProps = map[string]any{
 // reports what happened. A refused confirmation or unanswered question
 // makes the call fail with what to send next.
 func (h *handlers) act(ctx context.Context, req *sdk.CallToolRequest, d dialogArgs, f func(*runtime.Session) error) (*actionResult, error) {
-	a := h.agentFor(req)
+	a, err := h.agentFor(req)
+	if err != nil {
+		return nil, err
+	}
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	a.client.reset(d.Confirm, d.Answers)
 	if a.sess == nil {
-		s, err := h.rt.NewSession(ctx, a.client, h.user)
+		s, err := h.rt.NewSession(ctx, a.client, a.user)
 		if s == nil {
 			return nil, err
 		}
 		a.sess = s // a failing openStack or openCard handler does not end the visit
 	}
-	err := f(a.sess)
+	err = f(a.sess)
 	c := a.client
 	said := ""
 	if len(c.notes) > 0 {

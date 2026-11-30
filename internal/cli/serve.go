@@ -10,12 +10,14 @@ import (
 	"net/http"
 	"os"
 	"os/user"
+	"strings"
 	"sync"
 	"time"
 
 	"github.com/richardwooding/elmsley/internal/ai"
 	"github.com/richardwooding/elmsley/internal/edit"
 	"github.com/richardwooding/elmsley/internal/email"
+	"github.com/richardwooding/elmsley/internal/mcp"
 	"github.com/richardwooding/elmsley/internal/patter/interp"
 	"github.com/richardwooding/elmsley/internal/runtime"
 	"github.com/richardwooding/elmsley/internal/server"
@@ -95,10 +97,31 @@ func serveCmd(ctx context.Context, args []string, stdout, stderr io.Writer) int 
 	if *editable {
 		editor = edit.NewEditor(dir, rt)
 	}
+	mcpNote := "MCP off"
+	var agents http.Handler
+	if ws != nil && ws.MCP != nil && len(ws.MCP.Tokens) > 0 {
+		var tokens []mcp.Token
+		var names []string
+		for _, t := range ws.MCP.Tokens {
+			u := interp.NewRecord().Set("name", interp.Text(t.Name)).Set("role", interp.Text(t.Role))
+			if t.Email != "" {
+				u.Set("email", interp.Text(t.Email))
+			}
+			tokens = append(tokens, mcp.Token{Name: t.Name, Secret: t.Token, User: u})
+			names = append(names, t.Name)
+		}
+		agents, err = mcp.NewHTTPHandler(rt, mcp.Options{Version: Build.Version, Log: stderr}, tokens)
+		if err != nil {
+			fmt.Fprintf(stderr, "elmsley serve: %v\n", err)
+			return exitError
+		}
+		mcpNote = "MCP at /mcp for " + strings.Join(names, ", ")
+	}
 	srv := server.New(rt, server.Options{
 		Assets: web.Assets(),
 		Editor: editor,
 		AI:     model,
+		MCP:    agents,
 		User: func(*http.Request) *interp.Record {
 			return interp.NewRecord().Set("name", interp.Text(name)).Set("role", interp.Text(*role))
 		},
@@ -114,7 +137,7 @@ func serveCmd(ctx context.Context, args []string, stdout, stderr io.Writer) int 
 	if model != nil {
 		aiNote = "AI: " + model.Model()
 	}
-	fmt.Fprintf(stdout, "Serving %s at http://%s (%s; %s; %s)\n", s.Name, ln.Addr(), dataNote, aiNote, emailNote)
+	fmt.Fprintf(stdout, "Serving %s at http://%s (%s; %s; %s; %s)\n", s.Name, ln.Addr(), dataNote, aiNote, emailNote, mcpNote)
 
 	errc := make(chan error, 1)
 	go func() { errc <- hs.Serve(ln) }()

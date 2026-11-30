@@ -45,6 +45,13 @@ type Options struct {
 	Version string         // reported to clients
 	Log     io.Writer      // one line per tool call; nil for none
 	User    *interp.Record // what scripts see as `the user`; nil for an empty record
+	// Users, if set, gives `the user` by the authenticated token's UserID
+	// (see NewHTTPHandler) instead of User.
+	Users map[string]*interp.Record
+	// Live follows the runtime: after each reload the tools are rebuilt, and
+	// clients are told the list changed. A live server may start with a
+	// stack that offers nothing yet.
+	Live bool
 }
 
 // ErrNotExposed is returned for a stack that offers nothing over MCP.
@@ -52,15 +59,23 @@ var ErrNotExposed = errors.New("offers nothing over MCP; add an mcp section to i
 
 // NewServer returns an MCP server for rt's stack.
 func NewServer(rt *runtime.Runtime, opts Options) (*sdk.Server, error) {
+	h, err := newHandlers(rt, opts)
+	if err != nil {
+		return nil, err
+	}
+	return h.srv, nil
+}
+
+func newHandlers(rt *runtime.Runtime, opts Options) (*handlers, error) {
 	s := rt.Stack()
-	if s.MCPRecords() == stack.RecordsNone && len(s.MCPActions()) == 0 {
+	if !opts.Live && s.MCPRecords() == stack.RecordsNone && len(s.MCPActions()) == 0 {
 		return nil, fmt.Errorf("stack %q %w", s.Name, ErrNotExposed)
 	}
 	user := opts.User
 	if user == nil {
 		user = interp.NewRecord()
 	}
-	h := &handlers{rt: rt, log: opts.Log, user: user, agents: map[*sdk.ServerSession]*agent{}}
+	h := &handlers{rt: rt, log: opts.Log, user: user, users: opts.Users, agents: map[*sdk.ServerSession]*agent{}}
 	instructions := fmt.Sprintf("Tools for %s, an internal tool built with Elmsley.", s.Name)
 	if s.Description != "" {
 		instructions += " " + s.Description
@@ -72,24 +87,67 @@ func NewServer(rt *runtime.Runtime, opts Options) (*sdk.Server, error) {
 	case stack.RecordsWrite:
 		instructions += " Changes are saved as soon as a tool succeeds, and the tool's checks (beforeSave) apply."
 	}
-	if len(s.MCPActions()) > 0 {
+	if opts.Live || len(s.MCPActions()) > 0 {
 		instructions += " Action tools press a button as a person would. If its script asks for confirmation, the call fails" +
 			" with the question unless you pass confirm: true; pass answers for questions it asks."
 	}
-	srv := sdk.NewServer(&sdk.Implementation{Name: "elmsley-" + toolID(s.Name), Title: s.Name, Version: opts.Version},
-		&sdk.ServerOptions{Instructions: instructions})
+	if opts.Live {
+		instructions += " The tool is being edited while it runs, so its tools may change; describe_stack always says what they are now."
+	}
+	h.srv = sdk.NewServer(&sdk.Implementation{Name: "elmsley-" + toolID(s.Name), Title: s.Name, Version: opts.Version},
+		&sdk.ServerOptions{Instructions: instructions, HasTools: true})
+	if err := h.install(); err != nil {
+		return nil, err
+	}
+	if opts.Live {
+		// Reloads happen under the editor's lock; telling clients the list
+		// changed must not hold edits up, so the tools are rebuilt apart. Each
+		// rebuild reads the latest stack, so the last one wins.
+		rt.OnReload(func(*stack.Stack) {
+			go func() {
+				if err := h.install(); err != nil {
+					h.logf("tools not updated: %v", err)
+				}
+			}()
+		})
+	}
+	return h, nil
+}
+
+// agentCount is how many connections have a session, for tests.
+func (h *handlers) agentCount() int {
+	h.agentsMu.Lock()
+	defer h.agentsMu.Unlock()
+	return len(h.agents)
+}
+
+// install generates the tools for the current stack and replaces the
+// server's, removing ones that went away. It changes nothing if two tools
+// would have one name.
+func (h *handlers) install() error {
+	h.installMu.Lock()
+	defer h.installMu.Unlock()
 	tools := h.tools()
 	seen := map[string]bool{}
 	for _, t := range tools {
 		if seen[t.tool.Name] {
-			return nil, fmt.Errorf("stack %q: two MCP tools would be called %s; rename a card, background or button", s.Name, t.tool.Name)
+			return fmt.Errorf("stack %q: two MCP tools would be called %s; rename a card, background or button", h.rt.Stack().Name, t.tool.Name)
 		}
 		seen[t.tool.Name] = true
 	}
-	for _, t := range tools {
-		srv.AddTool(t.tool, t.run)
+	var gone []string
+	for name := range h.installed {
+		if !seen[name] {
+			gone = append(gone, name)
+		}
 	}
-	return srv, nil
+	sort.Strings(gone)
+	h.srv.RemoveTools(gone...)
+	for _, t := range tools {
+		h.srv.AddTool(t.tool, t.run)
+	}
+	h.installed = seen
+	return nil
 }
 
 type handlers struct {
@@ -97,6 +155,11 @@ type handlers struct {
 	log   io.Writer
 	logMu sync.Mutex
 	user  *interp.Record
+	users map[string]*interp.Record
+
+	srv       *sdk.Server
+	installMu sync.Mutex
+	installed map[string]bool // tool names
 
 	agentsMu sync.Mutex
 	agents   map[*sdk.ServerSession]*agent
@@ -194,7 +257,11 @@ func (h *handlers) wrap(name string, f func(context.Context, *sdk.CallToolReques
 		}
 		start := time.Now()
 		v, err := f(ctx, req, args)
-		h.logf("%s %s → %s (%s)", name, compact(args), outcome(v, err), time.Since(start).Round(time.Millisecond))
+		who := ""
+		if t := tokenInfo(req); t != nil {
+			who = t.UserID + ": "
+		}
+		h.logf("%s%s %s → %s (%s)", who, name, compact(args), outcome(v, err), time.Since(start).Round(time.Millisecond))
 		if err != nil {
 			res := &sdk.CallToolResult{}
 			res.SetError(err)

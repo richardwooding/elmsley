@@ -102,6 +102,16 @@ person would be asked to confirm. For example, in Claude Code:
 claude mcp add refunds -- elmsley mcp "$PWD/examples/refunds"
 ```
 
+`elmsley serve` also offers the stack at `/mcp` (MCP over HTTP) to the agents
+listed in the `mcp:` section of `elmsley.yaml`. Each agent has its own bearer
+token, read from the environment, and its own role. Tools follow edits as
+they're made, and requests from other web origins are refused:
+
+```sh
+claude mcp add --transport http refunds http://localhost:8080/mcp \
+  --header "Authorization: Bearer $OPS_AGENT_TOKEN"
+```
+
 **Work with Patter from the terminal.**
 
 ```sh

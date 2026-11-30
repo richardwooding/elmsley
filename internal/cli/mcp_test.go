@@ -6,8 +6,15 @@ import (
 	"context"
 	"encoding/json"
 	"io"
+	"net"
+	"net/http"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
+	"time"
+
+	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
 func TestMCP(t *testing.T) {
@@ -99,4 +106,76 @@ func TestMCPErrors(t *testing.T) {
 			t.Errorf("%v: wrote to stdout: %s", tt.args, stdout.String())
 		}
 	}
+}
+
+// serve offers /mcp to the agents in the workspace's mcp section.
+func TestServeMCP(t *testing.T) {
+	secret := strings.Repeat("e5", 16)
+	t.Setenv("CI_AGENT_TOKEN", secret)
+	ws := filepath.Join(t.TempDir(), "elmsley.yaml")
+	yaml := "sources: {}\nmcp:\n  tokens:\n    - name: ci-agent\n      token: ${CI_AGENT_TOKEN}\n      role: manager\n"
+	if err := os.WriteFile(ws, []byte(yaml), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	addrs := make(chan net.Addr, 1)
+	listen = func(network, addr string) (net.Listener, error) {
+		ln, err := net.Listen(network, "127.0.0.1:0")
+		if err == nil {
+			addrs <- ln.Addr()
+		}
+		return ln, err
+	}
+	defer func() { listen = net.Listen }()
+
+	ctx, cancel := context.WithCancel(context.Background())
+	var out, errOut syncBuffer
+	done := make(chan int)
+	go func() {
+		done <- Main(ctx, []string{"serve", "--data", "seed", "--edit=false", "--ai=false", "--workspace", ws, "../../examples/refunds"},
+			strings.NewReader(""), &out, &errOut)
+	}()
+	var addr net.Addr
+	select {
+	case addr = <-addrs:
+	case <-time.After(5 * time.Second):
+		t.Fatalf("serve did not listen; stderr %q", errOut.String())
+	}
+	url := "http://" + addr.String() + "/mcp"
+
+	if res, err := http.Post(url, "application/json", strings.NewReader("{}")); err != nil || res.StatusCode != http.StatusUnauthorized {
+		t.Errorf("without a token: %v %v", res.StatusCode, err)
+	}
+	tr := &sdk.StreamableClientTransport{Endpoint: url, HTTPClient: &http.Client{Transport: bearerTransport(secret)}, DisableStandaloneSSE: true}
+	cs, err := sdk.NewClient(&sdk.Implementation{Name: "test", Version: "1"}, nil).Connect(ctx, tr, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	res, err := cs.CallTool(ctx, &sdk.CallToolParams{Name: "get_refund_request", Arguments: map[string]any{"key": 2}})
+	if err != nil || res.IsError {
+		t.Fatalf("get: %v %+v", err, res)
+	}
+	got, _ := json.Marshal(res.StructuredContent)
+	if !strings.Contains(string(got), `"customerEmail":"grace@example.com"`) {
+		t.Errorf("get_refund_request = %s", got)
+	}
+	cs.Close()
+
+	cancel()
+	if code := <-done; code != exitOK {
+		t.Errorf("exit %d, stderr %q", code, errOut.String())
+	}
+	if !strings.Contains(out.String(), "; MCP at /mcp for ci-agent)") {
+		t.Errorf("stdout %q", out.String())
+	}
+	if !strings.Contains(errOut.String(), `mcp: ci-agent: get_refund_request {"key":2} → ok`) {
+		t.Errorf("stderr %q", errOut.String())
+	}
+}
+
+type bearerTransport string
+
+func (b bearerTransport) RoundTrip(r *http.Request) (*http.Response, error) {
+	r = r.Clone(r.Context())
+	r.Header.Set("Authorization", "Bearer "+string(b))
+	return http.DefaultTransport.RoundTrip(r)
 }

@@ -35,3 +35,11 @@ ai:
 #     username: ${SMTP_USERNAME}
 #     password: ${SMTP_PASSWORD}
 #     tls: starttls              # default; implicit or none
+# Optional: AI agents over HTTP at /mcp on serve (stack.yaml's mcp section
+# says what they may do). Make each token with: openssl rand -hex 32
+# mcp:
+#   tokens:
+#     - name: ops-agent
+#       token: ${OPS_AGENT_TOKEN}
+#       role: user               # `the user.role`; default user
+#       email: ops-agent@example.com
