@@ -171,6 +171,15 @@ before decimals, with halves rounded away from zero as `round` does.
 | `format.money(n, currency)` | `format.money(-1234.5, "USD")` is `"-$1,234.50"`. The currency is an ISO 4217 code. Common ones get their symbol (USD, EUR, GBP, ZAR, AUD, CAD, NZD, INR, JPY, KRW); others are written as a code: `"CHF 12.00"`. |
 | `format.percent(n[, places])` | `format.percent(0.25)` is `"25%"` |
 
+**random.** Chance, for games and sampling; not for secrets.
+
+| Function | Result |
+|---|---|
+| `random.number(min, max)` | A whole number from `min` to `max`, both included: `random.number(1, 6)` rolls a die |
+| `random.pick(list)` | One element of the list; an empty list is an error |
+| `random.shuffle(list)` | A new list with the same elements in random order; the list given is unchanged |
+| `random.chance(p)` | `true` with probability `p`, from 0 (never) to 1 (always) |
+
 **email.** `email.send(to:, subject:, body:)` sends a plain-text email and
 returns nothing. `to` takes an address or a list of them, and so does the
 optional `cc`. The optional `replyTo` takes one address. An address may

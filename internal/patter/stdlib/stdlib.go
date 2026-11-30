@@ -1,6 +1,7 @@
 // Package stdlib is Patter's standard library: the modules scripts call as
-// module.function(…). text, date and format are pure functions; email hands
-// messages to a Mailer that the host supplies.
+// module.function(…). text, date and format are pure functions; random draws
+// on a shared generator; email hands messages to a Mailer that the host
+// supplies.
 //
 // Functions take positional arguments, except email.send, whose arguments
 // are all named. Wherever text is expected, empty counts as "", since a
@@ -24,6 +25,7 @@ func Modules(m Mailer) map[string]*interp.Module {
 		"date":   module("date", dateFuncs),
 		"format": module("format", formatFuncs),
 		"email":  module("email", emailFuncs(m)),
+		"random": module("random", randomFuncs),
 	}
 }
 

@@ -25,10 +25,19 @@ func (f *fakeMailer) Send(_ context.Context, m Message) error {
 	return nil
 }
 
+// helpers are functions test expressions may call.
+const helpers = `
+function shuffleKeepsOriginal
+  set xs to ["a", "b", "c", "d", "e"]
+  set ys to random.shuffle(xs)
+  return [xs, ys]
+end shuffleKeepsOriginal
+`
+
 // eval runs `return expr` in a function and renders the result, or the error.
 func eval(t *testing.T, expr string, m Mailer) string {
 	t.Helper()
-	src := "function f\n  return " + expr + "\nend f\n"
+	src := "function f\n  return " + expr + "\nend f\n" + helpers
 	file, errs := parser.ParseFile([]byte(src))
 	if len(errs) > 0 {
 		t.Fatalf("parse %q: %v", expr, errs)
@@ -165,7 +174,7 @@ func TestEmailUnavailableAndFailing(t *testing.T) {
 
 func TestNames(t *testing.T) {
 	got := fmt.Sprint(Names())
-	want := "map[date:[addDays addMonths daysBetween format parse] email:[send] format:[money number percent] text:[endsWith join lower replace split startsWith trim upper]]"
+	want := "map[date:[addDays addMonths daysBetween format parse] email:[send] format:[money number percent] random:[chance number pick shuffle] text:[endsWith join lower replace split startsWith trim upper]]"
 	if got != want {
 		t.Errorf("got  %s\nwant %s", got, want)
 	}

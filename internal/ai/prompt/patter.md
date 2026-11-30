@@ -100,7 +100,9 @@ email.send(to: x)             -- library calls: name(args), named args with labe
   `date.daysBetween(a, b)`, `date.parse("2026-11-28")`,
   `date.format(d, "D MMM YYYY")` (codes YYYY YY MMMM MMM MM M DD D dddd ddd HH mm
   ss; [text] is literal); `format.number(n, places)` ("1,234.50"),
-  `format.money(n, "USD")` ("$1,234.50"), `format.percent(0.25)` ("25%").
+  `format.money(n, "USD")` ("$1,234.50"), `format.percent(0.25)` ("25%");
+  `random.number(1, 6)` (both ends included), `random.pick(list)`,
+  `random.shuffle(list)` (a new list), `random.chance(0.25)` (true 25% of the time).
 - `email.send(to: address or list, subject: text, body: text)`, with optional
   `cc:` and `replyTo:`, sends a plain-text email and returns nothing; the
   sender is set by the workspace.
