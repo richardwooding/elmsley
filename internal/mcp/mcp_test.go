@@ -42,6 +42,12 @@ func connect(t *testing.T, rt *runtime.Runtime, log *bytes.Buffer) *sdk.ClientSe
 	if err != nil {
 		t.Fatal(err)
 	}
+	return connectServer(t, srv)
+}
+
+// connectServer connects a client to srv.
+func connectServer(t *testing.T, srv *sdk.Server) *sdk.ClientSession {
+	t.Helper()
 	st, ct := sdk.NewInMemoryTransports()
 	ss, err := srv.Connect(ctx, st, nil)
 	if err != nil {
@@ -84,11 +90,14 @@ func TestTools(t *testing.T) {
 	var names []string
 	for _, tl := range res.Tools {
 		names = append(names, tl.Name)
-		if tl.Annotations == nil || !tl.Annotations.ReadOnlyHint {
-			t.Errorf("%s is not marked read-only", tl.Name)
+		reads := tl.Name == "describe_stack" || strings.HasPrefix(tl.Name, "list_") || strings.HasPrefix(tl.Name, "get_")
+		if tl.Annotations == nil || tl.Annotations.ReadOnlyHint != reads {
+			t.Errorf("%s: read-only hint should be %v", tl.Name, reads)
 		}
 	}
-	if got := strings.Join(names, " "); got != "describe_stack get_refund_request list_refund_request" {
+	want := "create_refund_request delete_refund_request describe_stack get_refund_request list_refund_request " +
+		"refund_request_approve refund_request_reject update_refund_request"
+	if got := strings.Join(names, " "); got != want {
 		t.Errorf("tools = %s", got)
 	}
 	init := cs.InitializeResult()
@@ -134,7 +143,8 @@ func TestDescribe(t *testing.T) {
 		t.Fatalf("description = %+v", d)
 	}
 	rr := d.Backgrounds[0]
-	if rr.ID != "refund-request" || rr.Key != "id" || strings.Join(rr.Tools, " ") != "list_refund_request get_refund_request" {
+	if rr.ID != "refund-request" || rr.Key != "id" || strings.Join(rr.Tools, " ") !=
+		"list_refund_request get_refund_request create_refund_request update_refund_request delete_refund_request refund_request_approve refund_request_reject" {
 		t.Errorf("refund-request = %+v", rr)
 	}
 	if f := rr.Fields[5]; f.Name != "status" || strings.Join(f.Enum, ",") != "pending,approved,rejected" {
@@ -240,7 +250,7 @@ func TestNotExposed(t *testing.T) {
 		t.Fatal(err)
 	}
 	if _, err := NewServer(rt, Options{}); !errors.Is(err, ErrNotExposed) ||
-		err.Error() != "stack \"Refunds\" offers nothing over MCP; add `mcp: {records: read}` to its stack.yaml" {
+		err.Error() != "stack \"Refunds\" offers nothing over MCP; add an mcp section to its stack.yaml, e.g. `mcp: {records: read}`" {
 		t.Errorf("err = %v", err)
 	}
 }

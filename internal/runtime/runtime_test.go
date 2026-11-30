@@ -347,6 +347,26 @@ func TestApproveSendsEmail(t *testing.T) {
 	}
 }
 
+// Events come from outside (a browser, an agent), so a part a person could
+// not use is refused, not only drawn disabled.
+func TestDisabledPartsRefuseEvents(t *testing.T) {
+	rt := loadExample(t)
+	c := &fakeClient{confirm: true}
+	s, _ := rt.NewSession(ctx, c, manager())
+	if err := s.GoToRecord(ctx, "refund-request", interp.Number(3)); err != nil { // approved, so Approve is disabled
+		t.Fatal(err)
+	}
+	if err := s.Event(ctx, "approve", "click"); err == nil || err.Error() != `the button "Approve" is disabled here` {
+		t.Errorf("click on disabled button: %v", err)
+	}
+	if len(c.asked) != 0 {
+		t.Errorf("the script ran: asked %v", c.asked)
+	}
+	if err := s.GoToRecord(ctx, "refund-request", interp.Number(99)); err == nil || err.Error() != "there is no Refund Request with id 99" {
+		t.Errorf("missing record: %v", err)
+	}
+}
+
 func TestBeforeSaveCanVeto(t *testing.T) {
 	rt := loadExample(t)
 	s, _ := rt.NewSession(ctx, &fakeClient{}, manager())

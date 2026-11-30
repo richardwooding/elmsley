@@ -7,4 +7,5 @@ sources:
   payments:
     kind: rest
 mcp:
-  records: read
+  records: write
+  actions: [approve, reject]

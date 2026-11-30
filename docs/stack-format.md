@@ -57,13 +57,29 @@ sources:                            # references only; connections and secrets
   payments:
     kind: rest
 mcp:                                # optional; what agents may use over MCP
-  records: read                     # none (default) | read
+  records: write                    # none (default) | read | write
+  actions: [approve, reject]        # buttons agents may press
 ```
 
-**mcp.** Without this section the stack offers nothing over MCP. With
-`records: read`, `elmsley mcp` offers tools to describe the stack and to list
-and read the records of each bound background. Agents act as the user the
-server was started with, so scripts see them as `the user`.
+**mcp.** Without this section the stack offers nothing over MCP. `elmsley mcp`
+then offers:
+
+- with `records: read`, tools to describe the stack and to list and read the
+  records of each bound background;
+- with `records: write`, also tools to create, update and delete them, which
+  save as a person does, so `beforeSave` can refuse a change;
+- for each entry in `actions`, a tool that presses that button, on a record of
+  its bound background (given by key) or on its card. An entry is a part ID,
+  or `owner/part` (a card or background ID, then the part) where the ID alone
+  is used in more than one place.
+
+Agents act as the user the server was started with (`--role`, `--name`,
+`--email`), so scripts see them as `the user` and their role checks apply. An
+agent cannot press a button that is hidden or disabled, any more than a person
+can. When a script asks for confirmation, the agent must pass `confirm: true`;
+otherwise the confirmation is cancelled and the call fails with the question.
+Questions from `ask` are answered from the call's `answers`, in order.
+Deleting always needs `confirm: true`.
 
 ## 3. background.yaml
 
@@ -204,7 +220,9 @@ each with its file (and line, for YAML syntax and unknown keys):
 - grid placement outside `1 … columns`, or non-positive sizes
 - `start` or a card's `background` naming nothing, or a card on a bound
   background
-- `mcp.records` other than `none` or `read`
+- `mcp.records` other than `none`, `read` or `write`; an `mcp.actions` entry
+  that names no part, a part that is not a button, a button on an unbound
+  background, an ID used in more than one place, or the same button twice
 - card `values` for unknown fields, or of the wrong type
 - part scripts with no matching part
 - seed files for unknown or unbound backgrounds; seed records with unknown

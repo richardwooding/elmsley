@@ -101,7 +101,7 @@ func TestRoundTrip(t *testing.T) {
 		}
 	}
 	got, _ := os.ReadFile(filepath.Join(dir, "stack.yaml"))
-	want := "name: Refunds\ndescription: Approve and track customer refunds.\nstart: dashboard\nsources:\n  billing-db:\n    kind: postgres\n  payments:\n    kind: rest\nmcp:\n  records: read\n"
+	want := "name: Refunds\ndescription: Approve and track customer refunds.\nstart: dashboard\nsources:\n  billing-db:\n    kind: postgres\n  payments:\n    kind: rest\nmcp:\n  records: write\n  actions:\n    - approve\n    - reject\n"
 	if string(got) != want {
 		t.Errorf("stack.yaml =\n%s\nwant\n%s", got, want)
 	}
@@ -197,6 +197,19 @@ func writeStack(t *testing.T, files map[string]string) string {
 	return dir
 }
 
+// mcpStack is a stack with a bound background b, an unbound background u
+// and a card c, each with a button "go", plus extra stack.yaml lines.
+func mcpStack(extra string) map[string]string {
+	button := "  - id: go\n    kind: button\n    label: Go\n    row: 1\n"
+	return map[string]string{
+		"stack.yaml": "name: S\nsources:\n  db:\n    kind: postgres\n" + extra,
+		"backgrounds/b/background.yaml": "name: B\nsource: db\ntable: t\nkey: id\nfields:\n  - name: id\n    type: number\nparts:\n" + button +
+			"  - id: title\n    kind: field\n    label: Title\n    row: 2\n",
+		"backgrounds/u/background.yaml": "name: U\nparts:\n" + button,
+		"cards/c/card.yaml":             "name: C\nparts:\n" + button,
+	}
+}
+
 func TestValidation(t *testing.T) {
 	const stackYAML = "name: S\nsources:\n  db:\n    kind: postgres\n  api:\n    kind: rest\n"
 	bg := func(body string) map[string]string {
@@ -222,8 +235,13 @@ func TestValidation(t *testing.T) {
 		{"bad source kind", map[string]string{"stack.yaml": "name: S\nsources:\n  db:\n    kind: mysql\n"}, `source "db": kind must be postgres or rest`},
 		{"bad source name", map[string]string{"stack.yaml": "name: S\nsources:\n  My_DB:\n    kind: rest\n"}, `source "My_DB": names must be lower-case kebab-case`},
 		{"bad start", map[string]string{"stack.yaml": "name: S\nstart: nowhere\n"}, `start "nowhere" is not a card or background`},
-		{"bad mcp records", map[string]string{"stack.yaml": "name: S\nmcp:\n  records: write\n"}, `stack.yaml: mcp: records must be none or read, not "write"`},
+		{"bad mcp records", map[string]string{"stack.yaml": "name: S\nmcp:\n  records: all\n"}, `stack.yaml: mcp: records must be none, read or write, not "all"`},
 		{"unknown mcp key", map[string]string{"stack.yaml": "name: S\nmcp:\n  tools: all\n"}, "stack.yaml: line 3: field tools not found"},
+		{"mcp action names nothing", mcpStack("mcp:\n  actions: [nope]\n"), `stack.yaml: mcp: action "nope" names no part`},
+		{"mcp action ambiguous", mcpStack("mcp:\n  actions: [go]\n"), `stack.yaml: mcp: action "go" is ambiguous; write one of b/go, u/go, c/go`},
+		{"mcp action not a button", mcpStack("mcp:\n  actions: [b/title]\n"), `stack.yaml: mcp: action "b/title" is a field, not a button`},
+		{"mcp action twice", mcpStack("mcp:\n  actions: [b/go, b/go]\n"), `stack.yaml: mcp: action "b/go" is listed twice`},
+		{"mcp action on unbound background", mcpStack("mcp:\n  actions: [u/go]\n"), `stack.yaml: mcp: action "u/go" is on background u, which has no records`},
 
 		{"missing background.yaml", map[string]string{"stack.yaml": "name: S\n", "backgrounds/b/notes.txt": "x"}, "backgrounds/b/background.yaml: missing"},
 		{"bad background ID", map[string]string{"stack.yaml": "name: S\n", "backgrounds/Big_One/background.yaml": "name: B\n"}, `background ID "Big_One" must be lower-case kebab-case`},

@@ -102,6 +102,9 @@ argument, so `on click row` / `go to row` / `end click` opens the record a
 query returned. Rows are shown as clickable only when the table's own script
 handles `click`.
 
+A hidden or disabled part receives no events from people or agents: a click,
+a change or a row click on one is refused before any script runs.
+
 ## 8. Loops
 
 - `repeat for each x in xs` iterates over a snapshot, so the body may change

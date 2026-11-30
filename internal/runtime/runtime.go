@@ -11,6 +11,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"sort"
 	"sync/atomic"
 
 	"github.com/richardwooding/elmsley/internal/patter/ast"
@@ -282,11 +283,27 @@ func (s *Session) Event(ctx context.Context, partID, msg string) error {
 	if err := s.sync(ctx); err != nil {
 		return err
 	}
-	p := s.part(partID)
-	if p == nil {
-		return fmt.Errorf("no part %q here", partID)
+	p, err := s.usablePart(partID)
+	if err != nil {
+		return err
 	}
 	return s.send(ctx, s.locationChain(partID), s.partObject(p), msg)
+}
+
+// usablePart finds a part a person could use: present, visible and
+// enabled. Events arrive from outside (a browser, an agent), so a hidden or
+// disabled part is refused here, not only drawn that way.
+func (s *Session) usablePart(partID string) (*stack.Part, error) {
+	p := s.part(partID)
+	switch {
+	case p == nil:
+		return nil, fmt.Errorf("no part %q here", partID)
+	case !s.visible(p):
+		return nil, fmt.Errorf("the %s %q is hidden here", p.Kind, s.label(p))
+	case !s.enabled(p):
+		return nil, fmt.Errorf("the %s %q is disabled here", p.Kind, s.label(p))
+	}
+	return p, nil
 }
 
 // ClickRow sends "click" to a table part, with the row clicked (counting
@@ -295,8 +312,11 @@ func (s *Session) ClickRow(ctx context.Context, partID string, row int) error {
 	if err := s.sync(ctx); err != nil {
 		return err
 	}
-	p := s.part(partID)
-	if p == nil || p.Kind != "table" {
+	p, err := s.usablePart(partID)
+	if err != nil {
+		return err
+	}
+	if p.Kind != "table" {
 		return fmt.Errorf("no table %q here", partID)
 	}
 	l, ok := s.partValue(p).(*interp.List)
@@ -311,9 +331,9 @@ func (s *Session) Change(ctx context.Context, partID string, raw any) error {
 	if err := s.sync(ctx); err != nil {
 		return err
 	}
-	p := s.part(partID)
-	if p == nil {
-		return fmt.Errorf("no part %q here", partID)
+	p, err := s.usablePart(partID)
+	if err != nil {
+		return err
 	}
 	v, err := fromInput(raw, s.boundField(p))
 	if err != nil {
@@ -347,6 +367,59 @@ func (s *Session) GoToCard(ctx context.Context, id string) error {
 		return s.Go(ctx, ast.GoTo, s.backgroundObject(b))
 	}
 	return fmt.Errorf("no card %q", id)
+}
+
+// GoToRecord moves to the record of a bound background with the given key,
+// sending closeCard and openCard as any move does.
+func (s *Session) GoToRecord(ctx context.Context, background string, key interp.Value) error {
+	if err := s.sync(ctx); err != nil {
+		return err
+	}
+	bg := s.v.stack.Background(background)
+	if bg == nil || !bg.IsBound() {
+		return fmt.Errorf("no background %q bound to a data source", background)
+	}
+	r, err := s.rt.Store.Get(ctx, bg, key)
+	if err != nil {
+		return err
+	}
+	if r == nil {
+		return fmt.Errorf("there is no %s with %s %s", bg.Name, bg.Key, interp.FormatText(key))
+	}
+	return s.Go(ctx, ast.GoTo, r)
+}
+
+// SetFields stages new values on the record being edited, as typing into
+// its fields would, but without sending change messages. The values must
+// already have their fields' types; save writes them.
+func (s *Session) SetFields(ctx context.Context, values map[string]interp.Value) error {
+	if err := s.sync(ctx); err != nil {
+		return err
+	}
+	if s.record == nil {
+		return errors.New("there is no record here")
+	}
+	names := make([]string, 0, len(values))
+	for name := range values {
+		if s.bg.Field(name) == nil {
+			return fmt.Errorf("%s has no field %q", s.bg.ID, name)
+		}
+		names = append(names, name)
+	}
+	sort.Strings(names)
+	for _, name := range names {
+		s.record.Set(name, values[name])
+	}
+	return nil
+}
+
+// Here says where the session is: a copy of the record being edited and
+// whether it has unsaved changes, or the card shown.
+func (s *Session) Here() (bg *stack.Background, card *stack.Card, record *interp.Record, dirty bool) {
+	if s.record != nil {
+		return s.bg, nil, s.record.Clone(), !interp.Equal(s.record, s.saved)
+	}
+	return s.bg, s.card, nil, false
 }
 
 // SaveRecord saves the record being edited.

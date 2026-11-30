@@ -54,8 +54,33 @@ func (v *validator) stack() {
 			v.errorf(file, "source %q: kind must be postgres or rest", name)
 		}
 	}
-	if m := v.s.MCP; m != nil && m.Records != "" && m.Records != RecordsNone && m.Records != RecordsRead {
-		v.errorf(file, "mcp: records must be none or read, not %q", m.Records)
+	if m := v.s.MCP; m != nil {
+		if m.Records != "" && m.Records != RecordsNone && m.Records != RecordsRead && m.Records != RecordsWrite {
+			v.errorf(file, "mcp: records must be none, read or write, not %q", m.Records)
+		}
+		seen := map[*Part]bool{}
+		for _, name := range m.Actions {
+			found := v.s.findButtons(name)
+			switch {
+			case len(found) == 0:
+				v.errorf(file, "mcp: action %q names no part", name)
+			case len(found) > 1:
+				var where []string
+				for _, a := range found {
+					where = append(where, a.Owner()+"/"+a.Part.ID)
+				}
+				v.errorf(file, "mcp: action %q is ambiguous; write one of %s", name, strings.Join(where, ", "))
+			case found[0].Part.Kind != "button":
+				v.errorf(file, "mcp: action %q is a %s, not a button", name, found[0].Part.Kind)
+			case seen[found[0].Part]:
+				v.errorf(file, "mcp: action %q is listed twice", name)
+			case found[0].Background != nil && !found[0].Background.IsBound():
+				v.errorf(file, "mcp: action %q is on background %s, which has no records; only buttons on a bound background or on a card can be actions", name, found[0].Background.ID)
+			}
+			if len(found) == 1 {
+				seen[found[0].Part] = true
+			}
+		}
 	}
 	if v.s.Start != "" && v.s.Card(v.s.Start) == nil && v.s.Background(v.s.Start) == nil {
 		v.errorf(file, "start %q is not a card or background", v.s.Start)

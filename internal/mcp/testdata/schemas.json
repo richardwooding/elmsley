@@ -1,4 +1,99 @@
 {
+  "create_refund_request": {
+    "additionalProperties": false,
+    "properties": {
+      "answers": {
+        "description": "Answers, in order, to questions the script asks.",
+        "items": {
+          "type": "string"
+        },
+        "type": "array"
+      },
+      "confirm": {
+        "description": "Say yes to confirmations the script asks for. Without it they are cancelled and the call fails with the question, so you can decide.",
+        "type": "boolean"
+      },
+      "values": {
+        "additionalProperties": false,
+        "properties": {
+          "amount": {
+            "type": "number"
+          },
+          "approvedBy": {
+            "description": "Approved by",
+            "type": "string"
+          },
+          "createdAt": {
+            "description": "Created (YYYY-MM-DD)",
+            "format": "date",
+            "type": "string"
+          },
+          "customerEmail": {
+            "description": "Customer email",
+            "type": "string"
+          },
+          "customerId": {
+            "type": "number"
+          },
+          "id": {
+            "type": "number"
+          },
+          "orderId": {
+            "description": "Order",
+            "type": "number"
+          },
+          "paymentRef": {
+            "description": "Payment reference",
+            "type": "string"
+          },
+          "reason": {
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "pending",
+              "approved",
+              "rejected"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "amount"
+        ],
+        "type": "object"
+      }
+    },
+    "required": [
+      "values"
+    ],
+    "type": "object"
+  },
+  "delete_refund_request": {
+    "additionalProperties": false,
+    "properties": {
+      "answers": {
+        "description": "Answers, in order, to questions the script asks.",
+        "items": {
+          "type": "string"
+        },
+        "type": "array"
+      },
+      "confirm": {
+        "description": "Say yes to confirmations the script asks for. Without it they are cancelled and the call fails with the question, so you can decide.",
+        "type": "boolean"
+      },
+      "key": {
+        "description": "The id of the Refund Request record",
+        "type": "number"
+      }
+    },
+    "required": [
+      "key",
+      "confirm"
+    ],
+    "type": "object"
+  },
   "describe_stack": {
     "additionalProperties": false,
     "properties": {},
@@ -8,6 +103,7 @@
     "additionalProperties": false,
     "properties": {
       "key": {
+        "description": "The id of the Refund Request record",
         "type": "number"
       }
     },
@@ -99,6 +195,123 @@
         "type": "object"
       }
     },
+    "type": "object"
+  },
+  "refund_request_approve": {
+    "additionalProperties": false,
+    "properties": {
+      "answers": {
+        "description": "Answers, in order, to questions the script asks.",
+        "items": {
+          "type": "string"
+        },
+        "type": "array"
+      },
+      "confirm": {
+        "description": "Say yes to confirmations the script asks for. Without it they are cancelled and the call fails with the question, so you can decide.",
+        "type": "boolean"
+      },
+      "key": {
+        "description": "The id of the Refund Request record",
+        "type": "number"
+      }
+    },
+    "required": [
+      "key"
+    ],
+    "type": "object"
+  },
+  "refund_request_reject": {
+    "additionalProperties": false,
+    "properties": {
+      "answers": {
+        "description": "Answers, in order, to questions the script asks.",
+        "items": {
+          "type": "string"
+        },
+        "type": "array"
+      },
+      "confirm": {
+        "description": "Say yes to confirmations the script asks for. Without it they are cancelled and the call fails with the question, so you can decide.",
+        "type": "boolean"
+      },
+      "key": {
+        "description": "The id of the Refund Request record",
+        "type": "number"
+      }
+    },
+    "required": [
+      "key"
+    ],
+    "type": "object"
+  },
+  "update_refund_request": {
+    "additionalProperties": false,
+    "properties": {
+      "answers": {
+        "description": "Answers, in order, to questions the script asks.",
+        "items": {
+          "type": "string"
+        },
+        "type": "array"
+      },
+      "confirm": {
+        "description": "Say yes to confirmations the script asks for. Without it they are cancelled and the call fails with the question, so you can decide.",
+        "type": "boolean"
+      },
+      "key": {
+        "description": "The id of the Refund Request record",
+        "type": "number"
+      },
+      "values": {
+        "additionalProperties": false,
+        "properties": {
+          "amount": {
+            "type": "number"
+          },
+          "approvedBy": {
+            "description": "Approved by",
+            "type": "string"
+          },
+          "createdAt": {
+            "description": "Created (YYYY-MM-DD)",
+            "format": "date",
+            "type": "string"
+          },
+          "customerEmail": {
+            "description": "Customer email",
+            "type": "string"
+          },
+          "customerId": {
+            "type": "number"
+          },
+          "orderId": {
+            "description": "Order",
+            "type": "number"
+          },
+          "paymentRef": {
+            "description": "Payment reference",
+            "type": "string"
+          },
+          "reason": {
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "pending",
+              "approved",
+              "rejected"
+            ],
+            "type": "string"
+          }
+        },
+        "type": "object"
+      }
+    },
+    "required": [
+      "key",
+      "values"
+    ],
     "type": "object"
   }
 }

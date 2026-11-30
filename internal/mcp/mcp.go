@@ -1,11 +1,19 @@
 // Package mcp offers a stack to external agents as an MCP server, under the
 // stack's mcp section (docs/stack-format.md). Tools are generated from the
-// stack: describe_stack, and for each bound background list_<id> and
-// get_<id>, where <id> is the background's ID with "-" written as "_" (IDs
-// have no "_", so names cannot collide).
+// stack, with IDs written with "_" for "-":
+//
+//   - describe_stack
+//   - list_<bg> and get_<bg> for each bound background (records: read)
+//   - create_<bg>, update_<bg> and delete_<bg> as well (records: write)
+//   - <owner>_<button> for each listed action
 //
 // Records are read through the runtime's Store with the same query
 // semantics as `query … where`, so in-memory and live data behave alike.
+// Everything else runs in a runtime.Session per MCP connection, the path
+// people's actions take, so scripts (beforeSave, click handlers, role
+// checks on `the user`) behave as they do in the browser. Dialogs are
+// answered from the call: confirm only with confirm: true, ask from
+// answers; otherwise they are cancelled and the call reports what to send.
 package mcp
 
 import (
@@ -15,6 +23,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -33,28 +42,51 @@ const MaxLimit = 100
 
 // Options configures a server.
 type Options struct {
-	Version string    // reported to clients
-	Log     io.Writer // one line per tool call; nil for none
+	Version string         // reported to clients
+	Log     io.Writer      // one line per tool call; nil for none
+	User    *interp.Record // what scripts see as `the user`; nil for an empty record
 }
 
 // ErrNotExposed is returned for a stack that offers nothing over MCP.
-var ErrNotExposed = errors.New("offers nothing over MCP; add `mcp: {records: read}` to its stack.yaml")
+var ErrNotExposed = errors.New("offers nothing over MCP; add an mcp section to its stack.yaml, e.g. `mcp: {records: read}`")
 
 // NewServer returns an MCP server for rt's stack.
 func NewServer(rt *runtime.Runtime, opts Options) (*sdk.Server, error) {
 	s := rt.Stack()
-	if s.MCPRecords() == stack.RecordsNone {
+	if s.MCPRecords() == stack.RecordsNone && len(s.MCPActions()) == 0 {
 		return nil, fmt.Errorf("stack %q %w", s.Name, ErrNotExposed)
 	}
-	h := &handlers{rt: rt, log: opts.Log}
+	user := opts.User
+	if user == nil {
+		user = interp.NewRecord()
+	}
+	h := &handlers{rt: rt, log: opts.Log, user: user, agents: map[*sdk.ServerSession]*agent{}}
 	instructions := fmt.Sprintf("Tools for %s, an internal tool built with Elmsley.", s.Name)
 	if s.Description != "" {
 		instructions += " " + s.Description
 	}
-	instructions += " Call describe_stack first: it lists the record types, their fields, and what each tool does. Records are read-only here."
+	instructions += " Call describe_stack first: it lists the record types, their fields, and what each tool does."
+	switch s.MCPRecords() {
+	case stack.RecordsRead:
+		instructions += " Records are read-only here."
+	case stack.RecordsWrite:
+		instructions += " Changes are saved as soon as a tool succeeds, and the tool's checks (beforeSave) apply."
+	}
+	if len(s.MCPActions()) > 0 {
+		instructions += " Action tools press a button as a person would. If its script asks for confirmation, the call fails" +
+			" with the question unless you pass confirm: true; pass answers for questions it asks."
+	}
 	srv := sdk.NewServer(&sdk.Implementation{Name: "elmsley-" + toolID(s.Name), Title: s.Name, Version: opts.Version},
 		&sdk.ServerOptions{Instructions: instructions})
-	for _, t := range h.tools() {
+	tools := h.tools()
+	seen := map[string]bool{}
+	for _, t := range tools {
+		if seen[t.tool.Name] {
+			return nil, fmt.Errorf("stack %q: two MCP tools would be called %s; rename a card, background or button", s.Name, t.tool.Name)
+		}
+		seen[t.tool.Name] = true
+	}
+	for _, t := range tools {
 		srv.AddTool(t.tool, t.run)
 	}
 	return srv, nil
@@ -64,6 +96,10 @@ type handlers struct {
 	rt    *runtime.Runtime
 	log   io.Writer
 	logMu sync.Mutex
+	user  *interp.Record
+
+	agentsMu sync.Mutex
+	agents   map[*sdk.ServerSession]*agent
 }
 
 type tool struct {
@@ -75,6 +111,7 @@ type tool struct {
 func (h *handlers) tools() []tool {
 	s := h.rt.Stack()
 	readOnly := &sdk.ToolAnnotations{ReadOnlyHint: true, IdempotentHint: true}
+	reads := s.MCPRecords() != stack.RecordsNone
 	out := []tool{{
 		tool: &sdk.Tool{
 			Name:        "describe_stack",
@@ -83,10 +120,10 @@ func (h *handlers) tools() []tool {
 			InputSchema: map[string]any{"type": "object", "properties": map[string]any{}, "additionalProperties": false},
 			Annotations: readOnly,
 		},
-		run: h.wrap("describe_stack", func(context.Context, json.RawMessage) (any, error) { return h.describe(), nil }),
+		run: h.wrap("describe_stack", func(context.Context, *sdk.CallToolRequest, json.RawMessage) (any, error) { return h.describe(), nil }),
 	}}
 	for _, b := range s.Backgrounds {
-		if !b.IsBound() {
+		if !b.IsBound() || !reads {
 			continue
 		}
 		id := b.ID
@@ -101,7 +138,9 @@ func (h *handlers) tools() []tool {
 					InputSchema: listSchema(b),
 					Annotations: readOnly,
 				},
-				run: h.wrap("list_"+toolID(id), func(ctx context.Context, args json.RawMessage) (any, error) { return h.list(ctx, id, args) }),
+				run: h.wrap("list_"+toolID(id), func(ctx context.Context, _ *sdk.CallToolRequest, args json.RawMessage) (any, error) {
+					return h.list(ctx, id, args)
+				}),
 			},
 			tool{
 				tool: &sdk.Tool{
@@ -110,15 +149,23 @@ func (h *handlers) tools() []tool {
 					Description: fmt.Sprintf("Get one %s record by its %s.", b.Name, b.Key),
 					InputSchema: map[string]any{
 						"type":                 "object",
-						"properties":           map[string]any{"key": fieldSchema(b.Field(b.Key))},
+						"properties":           map[string]any{"key": keySchema(b)},
 						"required":             []string{"key"},
 						"additionalProperties": false,
 					},
 					Annotations: readOnly,
 				},
-				run: h.wrap("get_"+toolID(id), func(ctx context.Context, args json.RawMessage) (any, error) { return h.get(ctx, id, args) }),
+				run: h.wrap("get_"+toolID(id), func(ctx context.Context, _ *sdk.CallToolRequest, args json.RawMessage) (any, error) {
+					return h.get(ctx, id, args)
+				}),
 			},
 		)
+		if s.MCPRecords() == stack.RecordsWrite {
+			out = append(out, h.writeTools(b)...)
+		}
+	}
+	for _, a := range s.MCPActions() {
+		out = append(out, h.actionTool(a))
 	}
 	return out
 }
@@ -139,14 +186,14 @@ func toolID(id string) string {
 // wrap turns a function returning a value into a tool handler: the value is
 // the structured result (and its JSON the text), and an error is reported to
 // the agent as a failed call it can correct.
-func (h *handlers) wrap(name string, f func(context.Context, json.RawMessage) (any, error)) sdk.ToolHandler {
+func (h *handlers) wrap(name string, f func(context.Context, *sdk.CallToolRequest, json.RawMessage) (any, error)) sdk.ToolHandler {
 	return func(ctx context.Context, req *sdk.CallToolRequest) (*sdk.CallToolResult, error) {
 		args := req.Params.Arguments
 		if len(bytes.TrimSpace(args)) == 0 || string(bytes.TrimSpace(args)) == "null" {
 			args = json.RawMessage("{}")
 		}
 		start := time.Now()
-		v, err := f(ctx, args)
+		v, err := f(ctx, req, args)
 		h.logf("%s %s → %s (%s)", name, compact(args), outcome(v, err), time.Since(start).Round(time.Millisecond))
 		if err != nil {
 			res := &sdk.CallToolResult{}
@@ -189,8 +236,13 @@ func outcome(v any, err error) string {
 	case v == nil:
 		return "ok"
 	}
-	if l, ok := v.(listResult); ok {
-		return fmt.Sprintf("%d record(s)", len(l.Records))
+	switch v := v.(type) {
+	case listResult:
+		return fmt.Sprintf("%d record(s)", len(v.Records))
+	case *actionResult:
+		if len(v.Notes) > 0 {
+			return "ok: " + strings.Join(v.Notes, " | ")
+		}
 	}
 	return "ok"
 }
@@ -222,8 +274,9 @@ type fieldDescription struct {
 }
 
 type cardDesciption struct {
-	ID   string `json:"id"`
-	Name string `json:"name"`
+	ID    string   `json:"id"`
+	Name  string   `json:"name"`
+	Tools []string `json:"tools"`
 }
 
 func (h *handlers) describe() description {
@@ -234,13 +287,29 @@ func (h *handlers) describe() description {
 		for _, f := range b.Fields {
 			bd.Fields = append(bd.Fields, fieldDescription{Name: f.Name, Type: f.Type, Label: f.Label, Enum: f.Enum, Required: f.Required})
 		}
-		if b.IsBound() {
+		if b.IsBound() && s.MCPRecords() != stack.RecordsNone {
 			bd.Tools = []string{"list_" + toolID(b.ID), "get_" + toolID(b.ID)}
+			if s.MCPRecords() == stack.RecordsWrite {
+				bd.Tools = append(bd.Tools, "create_"+toolID(b.ID), "update_"+toolID(b.ID), "delete_"+toolID(b.ID))
+			}
 		}
 		d.Backgrounds = append(d.Backgrounds, bd)
 	}
 	for _, c := range s.Cards {
-		d.Cards = append(d.Cards, cardDesciption{ID: c.ID, Name: c.Name})
+		d.Cards = append(d.Cards, cardDesciption{ID: c.ID, Name: c.Name, Tools: []string{}})
+	}
+	for _, a := range s.MCPActions() {
+		name := actionName(a)
+		for i := range d.Backgrounds {
+			if a.Background != nil && d.Backgrounds[i].ID == a.Background.ID {
+				d.Backgrounds[i].Tools = append(d.Backgrounds[i].Tools, name)
+			}
+		}
+		for i := range d.Cards {
+			if a.Card != nil && d.Cards[i].ID == a.Card.ID {
+				d.Cards[i].Tools = append(d.Cards[i].Tools, name)
+			}
+		}
 	}
 	return d
 }
@@ -469,6 +538,9 @@ func fieldValue(f *stack.Field, raw json.RawMessage) (interp.Value, error) {
 		s, ok := v.(string)
 		if !ok {
 			return nil, bad("text")
+		}
+		if len(f.Enum) > 0 && s != "" && !slices.Contains(f.Enum, s) {
+			return nil, fmt.Errorf("%s must be one of %s; got %q", f.Name, strings.Join(f.Enum, ", "), s)
 		}
 		return interp.Text(s), nil
 	}

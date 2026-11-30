@@ -91,8 +91,12 @@ the messages instead of sending them.
 **Let AI agents use a stack.** `elmsley mcp examples/refunds` serves a stack to
 an AI agent over [MCP](https://modelcontextprotocol.io) on stdin and stdout,
 with data from the same places as `serve`. A stack opts in from its
-`stack.yaml` (`mcp: {records: read}`), and the agent can then describe the
-stack and list and read its records. For example, in Claude Code:
+`stack.yaml`: `records: read` lets the agent describe the stack and list and
+read records, `records: write` lets it create, update and delete them, and
+`actions` lists the buttons it may press, such as the example's Approve and
+Reject. The agent acts as an ordinary user (`--role`, default `user`), so the
+stack's own scripts and checks apply to it, and it must confirm whatever a
+person would be asked to confirm. For example, in Claude Code:
 
 ```sh
 claude mcp add refunds -- elmsley mcp "$PWD/examples/refunds"

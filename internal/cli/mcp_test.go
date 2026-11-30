@@ -34,10 +34,15 @@ func TestMCP(t *testing.T) {
 	var stdout strings.Builder
 	sc := bufio.NewScanner(outR)
 	sc.Buffer(make([]byte, 1<<20), 1<<20)
-	for sc.Scan() {
+	// Replies may come in any order; read until all three have.
+	seen := map[float64]bool{}
+	for len(seen) < 3 && sc.Scan() {
 		stdout.WriteString(sc.Text() + "\n")
-		if strings.Contains(sc.Text(), `"id":3`) {
-			break
+		var m map[string]any
+		if json.Unmarshal(sc.Bytes(), &m) == nil {
+			if id, ok := m["id"].(float64); ok {
+				seen[id] = true
+			}
 		}
 	}
 	inW.Close()
@@ -60,7 +65,7 @@ func TestMCP(t *testing.T) {
 		t.Fatalf("replies = %v", replies)
 	}
 	tools := replies[2]["result"].(map[string]any)["tools"].([]any)
-	if len(tools) != 3 {
+	if len(tools) != 8 {
 		t.Errorf("tools = %v", tools)
 	}
 	got, _ := json.Marshal(replies[3]["result"].(map[string]any)["structuredContent"])
@@ -68,7 +73,7 @@ func TestMCP(t *testing.T) {
 		t.Errorf("get_refund_request = %s", got)
 	}
 	log := stderr.String()
-	if !strings.Contains(log, "elmsley mcp: serving Refunds over stdio (seed data in memory)") ||
+	if !strings.Contains(log, "elmsley mcp: serving Refunds over stdio (seed data in memory; agent acts as ") ||
 		!strings.Contains(log, `mcp: get_refund_request {"key":1} → ok`) {
 		t.Errorf("stderr:\n%s", log)
 	}

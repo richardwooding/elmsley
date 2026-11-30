@@ -4,6 +4,8 @@
 // The format is specified in docs/stack-format.md.
 package stack
 
+import "strings"
+
 // Stack is a loaded stack directory.
 type Stack struct {
 	Dir string `yaml:"-"` // directory it was loaded from
@@ -27,14 +29,72 @@ type Source struct {
 
 // MCP says what of a stack external agents may use over MCP.
 type MCP struct {
-	Records string `yaml:"records,omitempty"` // RecordsNone (default) or RecordsRead
+	Records string   `yaml:"records,omitempty"` // RecordsNone (default), RecordsRead or RecordsWrite
+	Actions []string `yaml:"actions,omitempty"` // buttons agents may press: "part" or "owner/part"
 }
 
 // MCP record access.
 const (
-	RecordsNone = "none"
-	RecordsRead = "read"
+	RecordsNone  = "none"
+	RecordsRead  = "read"
+	RecordsWrite = "write"
 )
+
+// Action is a button agents may press over MCP.
+type Action struct {
+	Name       string      // as written in stack.yaml
+	Background *Background // the part's owner: a background,
+	Card       *Card       // or a card
+	Part       *Part
+}
+
+// Owner is the ID of the card or background the button is on.
+func (a Action) Owner() string {
+	if a.Card != nil {
+		return a.Card.ID
+	}
+	return a.Background.ID
+}
+
+// MCPActions resolves the stack's mcp actions, in the order written. An
+// entry that names no button, or a bare ID used in more than one place, is
+// left out; validation reports it.
+func (s *Stack) MCPActions() []Action {
+	if s.MCP == nil {
+		return nil
+	}
+	var out []Action
+	for _, name := range s.MCP.Actions {
+		if found := s.findButtons(name); len(found) == 1 && found[0].Part.Kind == "button" {
+			out = append(out, found[0])
+		}
+	}
+	return out
+}
+
+// findButtons finds the parts an action entry names.
+func (s *Stack) findButtons(name string) []Action {
+	owner, id, qualified := strings.Cut(name, "/")
+	if !qualified {
+		owner, id = "", name
+	}
+	var found []Action
+	for _, b := range s.Backgrounds {
+		for _, p := range b.Parts {
+			if p.ID == id && (owner == "" || owner == b.ID) {
+				found = append(found, Action{Name: name, Background: b, Part: p})
+			}
+		}
+	}
+	for _, c := range s.Cards {
+		for _, p := range c.Parts {
+			if p.ID == id && (owner == "" || owner == c.ID) {
+				found = append(found, Action{Name: name, Card: c, Part: p})
+			}
+		}
+	}
+	return found
+}
 
 // MCPRecords returns the stack's record access over MCP.
 func (s *Stack) MCPRecords() string {
