@@ -262,9 +262,10 @@ func (fr *frame) evalText(ctx context.Context, x ast.Expr) (string, error) {
 func (fr *frame) evalBuiltIn(ctx context.Context, x *ast.BuiltIn) (Value, error) {
 	switch x.Name {
 	case ast.Date:
-		now := fr.r.i.now()
-		y, m, d := now.Date()
-		return Date{T: time.Date(y, m, d, 0, 0, 0, 0, now.Location()), DateOnly: true}, nil
+		// Today's calendar day where the server is. Calendar days are held
+		// at UTC midnight, as dates read from data are, so they compare equal.
+		y, m, d := fr.r.i.now().Date()
+		return Date{T: time.Date(y, m, d, 0, 0, 0, 0, time.UTC), DateOnly: true}, nil
 	case ast.Time:
 		return Date{T: fr.r.i.now()}, nil
 	case ast.Target:

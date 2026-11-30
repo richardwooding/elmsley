@@ -13,7 +13,7 @@ were chosen while building the interpreter and confirmed in review on
 | `number` | 64-bit float. Integral values print without `.0`. |
 | `text` | Unicode string. `length` counts characters, not bytes. |
 | `boolean` | `true` / `false`. |
-| `date` | A point in time. `the date` is today at midnight (prints `2026-11-27`); `the time` is now (prints RFC 3339). |
+| `date` | A point in time, or a calendar day. `the date` is today, a calendar day (prints `2026-11-27`); `the time` is now (prints RFC 3339). Calendar days, whether from `the date`, `date.parse` or data, compare equal when they are the same day, whatever the server's time zone. |
 | `list` | Ordered, mutable. |
 | `record` | Named fields, mutable, keeps insertion order. |
 

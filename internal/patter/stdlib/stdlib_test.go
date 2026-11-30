@@ -170,3 +170,55 @@ func TestNames(t *testing.T) {
 		t.Errorf("got  %s\nwant %s", got, want)
 	}
 }
+
+// Calendar days compare by day, whatever the server's time zone: data holds
+// them at UTC midnight, and so must the date and date.parse.
+func TestTimeZones(t *testing.T) {
+	saved := time.Local
+	t.Cleanup(func() { time.Local = saved })
+	stored := interp.Date{T: time.Date(2026, 11, 20, 0, 0, 0, 0, time.UTC), DateOnly: true} // as from seed or Postgres
+	for _, zone := range []string{"Pacific/Kiritimati", "Pacific/Pago_Pago", "Africa/Johannesburg"} {
+		loc, err := time.LoadLocation(zone)
+		if err != nil {
+			t.Skipf("no zone data: %v", err)
+		}
+		time.Local = loc
+		// Early in the local morning, when UTC is still on another day.
+		now := time.Date(2026, 11, 28, 0, 30, 0, 0, loc)
+		ip := interp.New(interp.Options{Modules: Modules(nil), Now: func() time.Time { return now }})
+		run := func(expr string) string {
+			file, errs := parser.ParseFile([]byte("function f\n  return " + expr + "\nend f\n"))
+			if len(errs) > 0 {
+				t.Fatal(errs)
+			}
+			v, err := ip.Call(context.Background(), []*interp.Script{interp.NewScript("t.pat", file)}, "f")
+			if err != nil {
+				return "error: " + err.Error()
+			}
+			return interp.FormatText(v)
+		}
+		if got := run(`date.parse("2026-11-20")`); got != "2026-11-20" || !interp.Equal(mustDate(t, ip, `date.parse("2026-11-20")`), stored) {
+			t.Errorf("%s: date.parse = %s, not equal to a stored day", zone, got)
+		}
+		for expr, want := range map[string]string{
+			`the date`:                             "2026-11-28",
+			`date.daysBetween(the time, the date)`: "0",
+			`date.daysBetween(date.parse("2026-11-20"), the date)`: "8",
+			`date.format(the date, "D MMM")`:                       "28 Nov",
+		} {
+			if got := run(expr); got != want {
+				t.Errorf("%s: %s = %s, want %s", zone, expr, got, want)
+			}
+		}
+	}
+}
+
+func mustDate(t *testing.T, ip *interp.Interp, expr string) interp.Value {
+	t.Helper()
+	file, _ := parser.ParseFile([]byte("function f\n  return " + expr + "\nend f\n"))
+	v, err := ip.Call(context.Background(), []*interp.Script{interp.NewScript("t.pat", file)}, "f")
+	if err != nil {
+		t.Fatal(err)
+	}
+	return v
+}

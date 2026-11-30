@@ -35,8 +35,9 @@ type Text string
 // Bool is a Patter boolean.
 type Bool bool
 
-// Date is a point in time. DateOnly values come from `the date` and print
-// without a time of day.
+// Date is a point in time. DateOnly values are calendar days, from `the
+// date` or data; they are held at UTC midnight so that equal days compare
+// equal, and print without a time of day.
 type Date struct {
 	T        time.Time
 	DateOnly bool

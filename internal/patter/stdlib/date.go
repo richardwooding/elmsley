@@ -42,11 +42,7 @@ var dateFuncs = map[string]builtinFn{
 		if err != nil {
 			return nil, err
 		}
-		day := func(t time.Time) time.Time {
-			y, m, d := t.In(a.T.Location()).Date()
-			return time.Date(y, m, d, 0, 0, 0, 0, time.UTC)
-		}
-		return interp.Number(day(b.T).Sub(day(a.T)).Hours() / 24), nil
+		return interp.Number(calendarDay(b).Sub(calendarDay(a)).Hours() / 24), nil
 	}),
 
 	// format(d, pattern) writes a date using these codes; other characters,
@@ -73,7 +69,7 @@ var dateFuncs = map[string]builtinFn{
 			return nil, err
 		}
 		s = strings.TrimSpace(s)
-		if t, err := time.ParseInLocation(time.DateOnly, s, time.Local); err == nil {
+		if t, err := time.Parse(time.DateOnly, s); err == nil { // UTC midnight, like every calendar day
 			return interp.Date{T: t, DateOnly: true}, nil
 		}
 		if t, err := time.Parse(time.RFC3339, s); err == nil {
@@ -81,6 +77,17 @@ var dateFuncs = map[string]builtinFn{
 		}
 		return nil, errors.New(strconv.Quote(s) + " is not a date; write YYYY-MM-DD")
 	}),
+}
+
+// calendarDay is the day a date falls on, at UTC midnight: a calendar day's
+// own day, or the local day of a time.
+func calendarDay(d interp.Date) time.Time {
+	t := d.T.UTC()
+	if !d.DateOnly {
+		t = d.T.In(time.Local)
+	}
+	y, m, day := t.Date()
+	return time.Date(y, m, day, 0, 0, 0, 0, time.UTC)
 }
 
 func dateAndCount(pos []interp.Value, unit string) (interp.Date, int, error) {
