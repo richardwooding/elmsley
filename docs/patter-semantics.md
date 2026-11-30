@@ -105,6 +105,14 @@ handles `click`.
 A hidden or disabled part receives no events from people or agents: a click,
 a change or a row click on one is refused before any script runs.
 
+`save r` sends `beforeSave` along the path of `r`'s background, stores `r`,
+then sends `afterSave`. While those two handlers run, `the current record` is
+`r`, whatever is on screen, so a background's rules apply to its records
+however they are saved: from its own cards, from another background's
+record, or from a standalone card. `beforeSave` can `throw` to stop the save,
+or change the record, and its changes are stored. Changes made in `afterSave`
+are not, unless it saves again.
+
 ## 8. Loops
 
 - `repeat for each x in xs` iterates over a snapshot, so the body may change
@@ -229,7 +237,9 @@ current record.
 
 - a bound record whose fields are set but which is never saved in the same
   handler. Passing the record to a function, `send`, `return` or another
-  variable counts as handing it on and silences the warning.
+  variable counts as handing it on and silences the warning. In `beforeSave`,
+  changes to `the current record` (or a variable set from it) are not
+  reported, since the save in progress stores them.
 - `is` or `is not` between values of different kinds, e.g. `"1" is 1`, which is
   always false (or always true for `is not`) since `is` never converts (§3).
   Values that may be empty, such as fields and parameters, are not reported

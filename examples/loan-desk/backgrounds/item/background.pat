@@ -28,10 +28,6 @@ on openCard
 end openCard
 
 on beforeSave
-  -- See the note in the Loan background's beforeSave.
-  if the current background is not background "item" then
-    return
-  end if
   set item to the current record
   if not text.startsWith(item.tag, "KIT-") then
     throw "Asset tags start with KIT-, like KIT-016"

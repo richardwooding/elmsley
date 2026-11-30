@@ -17,12 +17,6 @@ on openCard
 end openCard
 
 on beforeSave
-  -- Save sends beforeSave to the saved record's background, but `the current
-  -- record` is whatever is on screen. Only check here when that is a loan;
-  -- scripts saving a loan from another card call loanProblem themselves.
-  if the current background is not background "loan" then
-    return
-  end if
   set problem to loanProblem(the current record)
   if problem is not empty then
     throw problem

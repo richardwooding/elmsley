@@ -155,6 +155,9 @@ type Session struct {
 	card   *stack.Card       // nil when on a record
 	record *interp.Record    // the record being edited (bound backgrounds)
 	saved  *interp.Record    // record as last loaded or saved, to detect changes
+	// saving holds the records whose beforeSave or afterSave is running,
+	// innermost last; the last is `the current record` while it runs.
+	saving []*interp.Record
 
 	values map[string]map[string]interp.Value            // scope → part → value
 	props  map[string]map[string]map[string]interp.Value // scope → part → property → value

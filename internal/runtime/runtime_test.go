@@ -719,3 +719,67 @@ end change
 type fakeObject struct{ interp.Object }
 
 func (fakeObject) TypeName() string { return "thing" }
+
+// While beforeSave and afterSave run, the current record is the record
+// being saved, not the one on screen (#23).
+func TestSaveHandlersSeeTheSavedRecord(t *testing.T) {
+	dir := t.TempDir()
+	files := map[string]string{
+		"stack.yaml":                       "name: S\nstart: home\nsources:\n  db:\n    kind: postgres\n",
+		"backgrounds/task/background.yaml": "name: Task\nsource: db\ntable: tasks\nkey: id\nfields:\n  - name: id\n    type: number\n  - name: title\n    type: text\n",
+		"backgrounds/task/background.pat": "on beforeSave\n  if the current record.title is empty then\n    throw \"title is required\"\n  end if\n" +
+			"  set the current record.title to the current record.title & \"!\"\nend beforeSave\n\n" +
+			"on afterSave\n  notify \"saved task \" & the current record.title\nend afterSave\n",
+		"backgrounds/note/background.yaml": "name: Note\nsource: db\ntable: notes\nkey: id\nfields:\n  - name: id\n    type: number\n  - name: body\n    type: text\n" +
+			"parts:\n  - id: to-task\n    kind: button\n    label: To task\n    row: 1\n",
+		"backgrounds/note/parts/to-task.pat": "on click\n  set t to new record in \"task\"\n  set t.title to the current record.body\n  save t\n  notify \"on screen: \" & the current record.body\nend click\n",
+		"seed/note.yaml":                     "- id: 1\n  body: Ship it\n",
+		"cards/home/card.yaml":               "name: Home\nparts:\n  - id: add\n    kind: button\n    label: Add\n    row: 1\n",
+		"cards/home/parts/add.pat":           "on click\n  set t to new record in \"task\"\n  set t.title to \"Write tests\"\n  save t\nend click\n",
+	}
+	for rel, body := range files {
+		p := filepath.Join(dir, rel)
+		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(p, []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	s, err := stack.Load(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rt, err := New(s, NewMemStore(s))
+	if err != nil {
+		t.Fatal(err)
+	}
+	c := &fakeClient{}
+	sess, err := rt.NewSession(ctx, c, manager())
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// From a card, where nothing is on screen.
+	if err := sess.Event(ctx, "add", "click"); err != nil {
+		t.Fatalf("save from a card: %v", err)
+	}
+	// From a record of another background.
+	if err := sess.GoToRecord(ctx, "note", interp.Number(1)); err != nil {
+		t.Fatal(err)
+	}
+	if err := sess.Event(ctx, "to-task", "click"); err != nil {
+		t.Fatalf("save from another background: %v", err)
+	}
+	if got := strings.Join(c.notes, "|"); got != "saved task Write tests!|saved task Ship it!|on screen: Ship it" {
+		t.Errorf("notes = %s", got)
+	}
+	// beforeSave's change to the record was stored.
+	rows, err := rt.Store.List(ctx, rt.Stack().Background("task"), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := interp.FormatText(rows); !strings.Contains(got, `"title":"Write tests!"`) || !strings.Contains(got, `"title":"Ship it!"`) {
+		t.Errorf("stored tasks = %s", got)
+	}
+}

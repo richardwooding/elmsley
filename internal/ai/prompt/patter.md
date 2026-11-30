@@ -82,7 +82,9 @@ email.send(to: x)             -- library calls: name(args), named args with labe
 - Conditions must be true or false (`if count > 0`, never `if count`).
 - Lists and records are shared, not copied.
 - A part in a value position is its value: `set n to field "Amount"` stores the value.
-- Record changes stay in memory until `save`. `beforeSave` can `throw` to stop a save.
+- Record changes stay in memory until `save`. `beforeSave` can `throw` to stop a save,
+  or change the record (those changes are stored). In `beforeSave` and `afterSave`,
+  `the current record` is the record being saved, even when another is on screen.
 - Messages travel part → card → background → stack. Common messages: `click`,
   `change` (a field was edited), `openCard`, `closeCard`, `openStack`,
   `beforeSave`, `afterSave`. Clicking a table row sends the table `click` with

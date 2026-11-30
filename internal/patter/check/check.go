@@ -129,6 +129,7 @@ type checker struct {
 	kinds    map[string]kind // inferred variable kinds
 	modified map[string]token.Pos
 	saved    map[string]bool // saved, or passed somewhere that might save it
+	current  map[string]bool // names for `the current record`: itself, and variables set only from it
 }
 
 func (c *checker) errorf(pos token.Pos, format string, args ...any) {
@@ -404,6 +405,7 @@ func (c *checker) def(d *ast.Def) {
 	for _, p := range d.Params {
 		c.defined[p.Name.Name] = true
 	}
+	c.current = map[string]bool{"the current record": true}
 	c.inferVars(d)
 	c.inferKinds(d)
 	c.stmts(d.Body)
@@ -413,7 +415,13 @@ func (c *checker) def(d *ast.Def) {
 		names = append(names, name)
 	}
 	sort.Strings(names)
+	// In beforeSave, the save in progress stores changes to the record it is
+	// saving, which is `the current record` there.
+	inBeforeSave := d.Kind == ast.HandlerDef && d.Name.Name == "beforeSave"
 	for _, name := range names {
+		if inBeforeSave && c.current[name] {
+			continue
+		}
 		if !c.saved[name] {
 			c.warnf(c.modified[name], "%s is changed but never saved; add `save %s`", name, name)
 		}
@@ -512,6 +520,11 @@ func (c *checker) target(t ast.Expr, value ast.Expr) {
 	case *ast.Ident:
 		c.defined[t.Name] = true
 		c.escapes(value) // aliasing: set b to a
+		if k := recordKey(value); k != "" && c.current[k] {
+			c.current[t.Name] = true
+		} else {
+			delete(c.current, t.Name) // flow-insensitive enough: any other assignment ends it
+		}
 		return
 	case *ast.SelectorExpr:
 		c.expr(t.X)

@@ -26,6 +26,9 @@ func (s *Session) Confirm(ctx context.Context, prompt string) (bool, error) {
 func (s *Session) BuiltIn(_ context.Context, name ast.BuiltInName) (interp.Value, error) {
 	switch name {
 	case ast.CurrentRecord:
+		if n := len(s.saving); n > 0 {
+			return s.saving[n-1], nil // in beforeSave or afterSave: the record being saved
+		}
 		if s.record == nil {
 			return interp.Empty{}, nil
 		}
@@ -210,12 +213,16 @@ func (s *Session) NewRecord(_ context.Context, background string) (*interp.Recor
 }
 
 // Save sends beforeSave to the record's background (a handler can throw to
-// stop the save), stores the record, then sends afterSave.
+// stop the save, or change the record first), stores the record, then sends
+// afterSave. While those handlers run, `the current record` is r, whatever
+// is on screen.
 func (s *Session) Save(ctx context.Context, r *interp.Record) error {
 	bg, err := s.originBackground(r)
 	if err != nil {
 		return err
 	}
+	s.saving = append(s.saving, r)
+	defer func() { s.saving = s.saving[:len(s.saving)-1] }()
 	chain := s.v.chain(bg.ID, "", "")
 	if err := s.send(ctx, chain, nil, "beforeSave"); err != nil {
 		return err

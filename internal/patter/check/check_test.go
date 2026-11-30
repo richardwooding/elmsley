@@ -109,6 +109,12 @@ func TestDiagnostics(t *testing.T) {
 		{"current record never saved", "  set the current record.status to \"x\"",
 			[]string{"2:7: warning: the current record is changed but never saved; add `save the current record`"}},
 
+		// beforeSave stores changes to the record being saved; afterSave does not.
+		{"afterSave changes unsaved", "  pass\n---\non afterSave\n  set r to the current record\n  set r.status to \"x\"\nend afterSave",
+			[]string{"6:7: warning: r is changed but never saved; add `save r`"}},
+		{"beforeSave other record unsaved", "  pass\n---\non beforeSave\n  set r to new record in \"refunds\"\n  set r.status to \"x\"\nend beforeSave",
+			[]string{"6:7: warning: r is changed but never saved; add `save r`"}},
+
 		// The current record where there is none.
 		{"no current record", "  notify 1", nil},
 
@@ -154,6 +160,7 @@ func TestNoFalsePositives(t *testing.T) {
 		{"plain records unchecked", "  set r to {a: 1}\n  notify r.b"},
 		{"non-literal assignment unchecked", "  set r to the current record\n  set r.amount to field \"Amount\"\n  save r"},
 		{"variable called like a part kind", "  set field to 1\n  notify field"},
+		{"beforeSave changes the record being saved", "  pass\n---\non beforeSave\n  set r to the current record\n  set r.status to \"checked\"\n  set the current record.amount to 1\nend beforeSave"},
 		{"empty equals empty-like values", "  set r to the current record\n  notify r.amount is \"\"\n  notify r.status is []\n  notify \"\" is {}\n  notify 1 is empty"},
 		{"same kinds and unknowns", "  set n to 1\n  notify n is 2\n  notify field \"Amount\" is \"x\"\n  notify the target is button \"Approve\""},
 		{"conflicting assignments are unknown", "  set x to 1\n  set x to \"a\"\n  if x then\n    pass\n  end if"},
