@@ -11,13 +11,23 @@ import (
 
 const example = "../../examples/refunds"
 
-func TestExampleIsClean(t *testing.T) {
-	s, err := stack.Load(example)
-	if err != nil {
-		t.Fatal(err)
+// TestExamplesAreClean checks every example stack.
+func TestExamplesAreClean(t *testing.T) {
+	stacks, _ := filepath.Glob("../../examples/*/stack.yaml")
+	if len(stacks) < 2 {
+		t.Fatalf("found %d example stacks", len(stacks))
 	}
-	if diags := Stack(s); len(diags) > 0 {
-		t.Errorf("unexpected diagnostics:\n%v", diags)
+	for _, f := range stacks {
+		dir := filepath.Dir(f)
+		t.Run(filepath.Base(dir), func(t *testing.T) {
+			s, err := stack.Load(dir)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if diags := Stack(s); len(diags) > 0 {
+				t.Errorf("unexpected diagnostics:\n%v", diags)
+			}
+		})
 	}
 }
 

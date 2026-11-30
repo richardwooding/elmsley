@@ -1,0 +1,202 @@
+- id: 1
+  itemTag: KIT-001
+  itemName: MacBook Pro 14" (M4 Pro)
+  category: laptop
+  borrower: Ada Lovelace
+  borrowerEmail: ada.lovelace@example.com
+  team: Engineering
+  loanedOn: 2026-11-10
+  dueDate: 2026-11-24
+  status: out
+  reminders: 1
+  lastReminder: 2026-11-26
+  extensions: 0
+  notes: Loaner while her own laptop is being re-imaged.
+- id: 2
+  itemTag: KIT-003
+  itemName: ThinkPad X1 Carbon
+  category: laptop
+  borrower: Grace Hopper
+  borrowerEmail: grace.hopper@example.com
+  team: Engineering
+  loanedOn: 2026-11-25
+  dueDate: 2026-12-09
+  status: out
+  reminders: 0
+  extensions: 0
+- id: 3
+  itemTag: KIT-005
+  itemName: Sony A7 IV with 28-70mm lens
+  category: camera
+  borrower: Ansel Adams
+  borrowerEmail: ansel.adams@example.com
+  team: Marketing
+  loanedOn: 2026-11-20
+  dueDate: 2026-11-27
+  status: out
+  reminders: 0
+  extensions: 0
+  notes: Product shoot for the winter campaign.
+- id: 4
+  itemTag: KIT-007
+  itemName: GoPro HERO12 Black
+  category: camera
+  borrower: Dorothea Lange
+  borrowerEmail: dorothea.lange@example.com
+  team: Marketing
+  loanedOn: 2026-11-26
+  dueDate: 2026-12-03
+  status: out
+  reminders: 0
+  extensions: 0
+- id: 5
+  itemTag: KIT-008
+  itemName: Rode Wireless GO II (2 mics)
+  category: audio
+  borrower: Nina Simone
+  borrowerEmail: nina.simone@example.com
+  team: Comms
+  loanedOn: 2026-11-28
+  dueDate: 2026-12-05
+  status: out
+  reminders: 0
+  extensions: 0
+  notes: All-hands podcast recording.
+- id: 6
+  itemTag: KIT-010
+  itemName: Aputure 300d II light kit
+  category: lighting
+  borrower: Vivian Maier
+  borrowerEmail: vivian.maier@example.com
+  team: Marketing
+  loanedOn: 2026-11-03
+  dueDate: 2026-11-17
+  status: out
+  reminders: 2
+  lastReminder: 2026-11-24
+  extensions: 1
+- id: 7
+  itemTag: KIT-011
+  itemName: Epson EF-12 portable projector
+  category: projector
+  borrower: Hedy Lamarr
+  borrowerEmail: hedy.lamarr@example.com
+  team: Sales
+  loanedOn: 2026-11-20
+  dueDate: 2026-11-25
+  status: out
+  reminders: 0
+  extensions: 0
+  notes: Customer workshop in Leeds.
+- id: 8
+  itemTag: KIT-012
+  itemName: iPad Pro 13" with Pencil
+  category: tablet
+  borrower: Alan Turing
+  borrowerEmail: alan.turing@example.com
+  team: Product
+  loanedOn: 2026-11-29
+  dueDate: 2026-12-13
+  status: out
+  reminders: 0
+  extensions: 0
+- id: 9
+  itemTag: KIT-014
+  itemName: Manfrotto Befree tripod
+  category: accessory
+  borrower: Margaret Hamilton
+  borrowerEmail: margaret.hamilton@example.com
+  team: Product
+  loanedOn: 2026-11-17
+  dueDate: 2026-12-01
+  status: out
+  reminders: 0
+  extensions: 0
+- id: 10
+  itemTag: KIT-002
+  itemName: MacBook Air 13"
+  category: laptop
+  borrower: Ada Lovelace
+  borrowerEmail: ada.lovelace@example.com
+  team: Engineering
+  loanedOn: 2026-10-01
+  dueDate: 2026-10-15
+  returnedOn: 2026-10-14
+  status: returned
+  returnCondition: good
+  reminders: 0
+  extensions: 0
+- id: 11
+  itemTag: KIT-005
+  itemName: Sony A7 IV with 28-70mm lens
+  category: camera
+  borrower: Vivian Maier
+  borrowerEmail: vivian.maier@example.com
+  team: Marketing
+  loanedOn: 2026-10-20
+  dueDate: 2026-10-27
+  returnedOn: 2026-11-02
+  status: returned
+  returnCondition: worn
+  reminders: 2
+  lastReminder: 2026-10-30
+  extensions: 0
+  notes: Lens cap missing on return.
+- id: 12
+  itemTag: KIT-004
+  itemName: Dell XPS 15
+  category: laptop
+  borrower: Linus Torvalds
+  borrowerEmail: linus.torvalds@example.com
+  team: Engineering
+  loanedOn: 2026-10-05
+  dueDate: 2026-10-19
+  returnedOn: 2026-10-18
+  status: returned
+  returnCondition: damaged
+  reminders: 0
+  extensions: 0
+  notes: Hinge cracked; dropped in transit.
+- id: 13
+  itemTag: KIT-006
+  itemName: Canon EOS R6 Mark II
+  category: camera
+  borrower: Ansel Adams
+  borrowerEmail: ansel.adams@example.com
+  team: Marketing
+  loanedOn: 2026-11-01
+  dueDate: 2026-11-08
+  returnedOn: 2026-11-08
+  status: returned
+  returnCondition: good
+  reminders: 0
+  extensions: 0
+- id: 14
+  itemTag: KIT-009
+  itemName: Zoom H6 field recorder
+  category: audio
+  borrower: Nina Simone
+  borrowerEmail: nina.simone@example.com
+  team: Comms
+  loanedOn: 2026-11-10
+  dueDate: 2026-11-17
+  returnedOn: 2026-11-16
+  status: returned
+  returnCondition: good
+  reminders: 0
+  extensions: 0
+- id: 15
+  itemTag: KIT-011
+  itemName: Epson EF-12 portable projector
+  category: projector
+  borrower: Joan Clarke
+  borrowerEmail: joan.clarke@example.com
+  team: Operations
+  loanedOn: 2026-11-04
+  dueDate: 2026-11-09
+  returnedOn: 2026-11-12
+  status: returned
+  returnCondition: good
+  reminders: 1
+  lastReminder: 2026-11-10
+  extensions: 0

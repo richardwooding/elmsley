@@ -262,3 +262,29 @@ func TestToolID(t *testing.T) {
 		}
 	}
 }
+
+// Every example stack can be served to agents.
+func TestExamplesServe(t *testing.T) {
+	stacks, _ := filepath.Glob("../../examples/*/stack.yaml")
+	for _, f := range stacks {
+		dir := filepath.Dir(f)
+		t.Run(filepath.Base(dir), func(t *testing.T) {
+			s, err := stack.Load(dir)
+			if err != nil {
+				t.Fatal(err)
+			}
+			rt, err := runtime.New(s, runtime.NewMemStore(s))
+			if err != nil {
+				t.Fatal(err)
+			}
+			srv, err := NewServer(rt, Options{})
+			if err != nil {
+				t.Fatal(err)
+			}
+			cs := connectServer(t, srv)
+			if got := call(t, cs, "describe_stack", nil); strings.HasPrefix(got, "error: ") {
+				t.Errorf("describe_stack: %s", got)
+			}
+		})
+	}
+}

@@ -1,0 +1,122 @@
+name: Item
+source: kit-db
+table: items
+key: tag
+fields:
+  - name: tag
+    type: text
+    label: Asset tag
+    required: true
+  - name: name
+    type: text
+    required: true
+  - name: category
+    type: text
+    enum: [laptop, tablet, camera, audio, lighting, projector, accessory]
+    required: true
+  - name: serial
+    type: text
+    label: Serial number
+  - name: status
+    type: text
+    enum: [available, on-loan, repair, retired]
+    required: true
+  - name: location
+    type: text
+    label: Kept at
+  - name: maxDays
+    type: number
+    label: Longest loan (days)
+    required: true
+  - name: value
+    type: number
+    label: Replacement value
+  - name: notes
+    type: text
+    multiline: true
+parts:
+  - id: name
+    kind: field
+    label: Name
+    bind: name
+    row: 1
+    span: 6
+  - id: tag
+    kind: field
+    label: Asset tag
+    bind: tag
+    row: 1
+    col: 7
+    span: 3
+  - id: status
+    kind: field
+    label: Status
+    bind: status
+    row: 1
+    col: 10
+    span: 3
+  - id: category
+    kind: field
+    label: Category
+    bind: category
+    row: 2
+    span: 3
+  - id: serial
+    kind: field
+    label: Serial number
+    bind: serial
+    row: 2
+    col: 4
+    span: 3
+  - id: location
+    kind: field
+    label: Kept at
+    bind: location
+    row: 2
+    col: 7
+    span: 3
+  - id: max-days
+    kind: field
+    label: Longest loan (days)
+    bind: maxDays
+    row: 2
+    col: 10
+    span: 3
+  - id: availability
+    kind: text
+    label: Availability
+    row: 3
+    span: 9
+  - id: value
+    kind: field
+    label: Replacement value
+    bind: value
+    row: 3
+    col: 10
+    span: 3
+  - id: notes
+    kind: field
+    label: Notes
+    bind: notes
+    row: 4
+    span: 12
+    height: 2
+  - id: check-out
+    kind: button
+    label: Check out
+    row: 6
+    span: 3
+  - id: open-loan
+    kind: button
+    label: Open current loan
+    row: 6
+    col: 4
+    span: 3
+  - id: loan-history
+    kind: table
+    label: Loan history
+    row: 7
+    span: 12
+    height: 5
+    props:
+      columns: [borrower, team, loanedOn, dueDate, returnedOn, returnCondition]

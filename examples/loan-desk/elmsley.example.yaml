@@ -1,0 +1,23 @@
+# Optional workspace for running the loan desk against a real database and
+# sending real reminder emails. Copy to elmsley.yaml (it is git-ignored):
+#   export KIT_DB_URL=postgres://user:pass@localhost:5432/kit
+#   psql "$KIT_DB_URL" -f schema.sql
+#   elmsley serve .
+# Without elmsley.yaml, Elmsley runs on the seed/ data in memory.
+sources:
+  kit-db:
+    url: ${KIT_DB_URL}
+# Without this section reminders are logged by `elmsley serve`, not sent.
+# email:
+#   from: Loan Desk <loans@example.com>
+#   smtp:
+#     host: smtp.example.com
+#     username: ${SMTP_USERNAME}
+#     password: ${SMTP_PASSWORD}
+# Let AI agents use the desk over HTTP at /mcp (make tokens with openssl rand -hex 32).
+# mcp:
+#   tokens:
+#     - name: desk-agent
+#       token: ${DESK_AGENT_TOKEN}
+#       role: user
+#       email: desk-agent@example.com

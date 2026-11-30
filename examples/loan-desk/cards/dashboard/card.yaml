@@ -1,0 +1,68 @@
+name: Dashboard
+background: summary
+values:
+  title: Loan desk
+parts:
+  - id: headline
+    kind: text
+    label: Headline
+    row: 2
+    span: 12
+  - id: overdue
+    kind: table
+    label: Overdue
+    row: 3
+    span: 8
+    height: 7
+    props:
+      columns: [itemName, borrower, team, dueDate, reminders, lastReminder]
+  - id: days-overdue
+    kind: chart
+    label: Days overdue
+    row: 3
+    col: 9
+    span: 4
+    height: 7
+    props:
+      type: bar
+      x: borrower
+      y: days
+  - id: due-soon
+    kind: table
+    label: Due back this week
+    row: 10
+    span: 8
+    height: 6
+    props:
+      columns: [itemName, borrower, team, dueDate]
+  - id: on-loan-by-category
+    kind: chart
+    label: On loan by category
+    row: 10
+    col: 9
+    span: 4
+    height: 6
+    props:
+      type: bar
+      x: category
+      y: loans
+  - id: available
+    kind: table
+    label: Available now
+    row: 16
+    span: 8
+    height: 6
+    props:
+      columns: [tag, name, category, location, maxDays]
+  - id: remind-all
+    kind: button
+    label: Remind everyone overdue
+    row: 16
+    col: 9
+    span: 4
+  - id: refresh
+    kind: button
+    label: Refresh
+    row: 17
+    col: 9
+    span: 4

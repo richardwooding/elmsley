@@ -1,0 +1,11 @@
+name: Loan Desk
+description: >-
+  Lend laptops, cameras and other kit to staff, see what is overdue at a
+  glance, take returns, and chase late borrowers by email.
+start: dashboard
+sources:
+  kit-db:                           # connection lives in elmsley.yaml; seed data works without it
+    kind: postgres
+mcp:
+  records: write
+  actions: [check-out, mark-returned, send-reminder]

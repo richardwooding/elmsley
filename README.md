@@ -44,6 +44,11 @@ Open http://localhost:8080. The example runs on sample data from its `seed/`
 folder, held in memory, so there is nothing else to set up. `--role` sets
 `the user.role`, which the example's approval rule checks.
 
+For a bigger example, try `elmsley serve examples/loan-desk`: an equipment
+loan desk with items and loans, check-out and returns, overdue reminders, and
+a dashboard. It won an agent hackathon held to find a livelier example; see
+[its README](examples/loan-desk/README.md).
+
 With Docker, mount a stack and listen on all interfaces:
 
 ```sh

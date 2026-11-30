@@ -121,9 +121,19 @@ func TestSyntaxError(t *testing.T) {
 	}
 }
 
-// TestRepoFilesAreFormatted keeps the examples and fixtures in canonical form.
+// TestRepoFilesAreFormatted keeps the examples (scripts and example stacks)
+// and fixtures in canonical form.
 func TestRepoFilesAreFormatted(t *testing.T) {
-	paths, _ := filepath.Glob("../../../examples/*.pat")
+	var paths []string
+	filepath.WalkDir("../../../examples", func(path string, d os.DirEntry, err error) error {
+		if err == nil && !d.IsDir() && filepath.Ext(path) == ".pat" {
+			paths = append(paths, path)
+		}
+		return err
+	})
+	if len(paths) < 10 {
+		t.Fatalf("found only %d example scripts", len(paths))
+	}
 	paths = append(paths, "../testdata/refund.pat")
 	for _, path := range paths {
 		src, err := os.ReadFile(path)

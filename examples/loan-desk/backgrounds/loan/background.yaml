@@ -1,0 +1,189 @@
+name: Loan
+source: kit-db
+table: loans
+key: id
+fields:
+  - name: id
+    type: number
+  - name: itemTag
+    type: text
+    label: Asset tag
+    required: true
+  - name: itemName
+    type: text
+    label: Item
+  - name: category
+    type: text
+    enum: [laptop, tablet, camera, audio, lighting, projector, accessory]
+  - name: borrower
+    type: text
+    required: true
+  - name: borrowerEmail
+    type: text
+    label: Borrower email
+    required: true
+  - name: team
+    type: text
+    enum: [Engineering, Marketing, Sales, Product, Comms, Operations]
+  - name: loanedOn
+    type: date
+    label: Lent on
+    required: true
+  - name: dueDate
+    type: date
+    label: Due back
+    required: true
+  - name: returnedOn
+    type: date
+    label: Returned on
+  - name: status
+    type: text
+    enum: [out, returned]
+    required: true
+  - name: returnCondition
+    type: text
+    label: Condition on return
+    enum: [good, worn, damaged]
+  - name: reminders
+    type: number
+    label: Reminders sent
+  - name: lastReminder
+    type: date
+    label: Last reminder
+  - name: extensions
+    type: number
+  - name: notes
+    type: text
+    multiline: true
+parts:
+  - id: item-name
+    kind: field
+    label: Item
+    bind: itemName
+    row: 1
+    span: 6
+  - id: item-tag
+    kind: field
+    label: Asset tag
+    bind: itemTag
+    row: 1
+    col: 7
+    span: 3
+  - id: status
+    kind: field
+    label: Status
+    bind: status
+    row: 1
+    col: 10
+    span: 3
+  - id: borrower
+    kind: field
+    label: Borrower
+    bind: borrower
+    row: 2
+    span: 4
+  - id: borrower-email
+    kind: field
+    label: Borrower email
+    bind: borrowerEmail
+    row: 2
+    col: 5
+    span: 5
+  - id: team
+    kind: field
+    label: Team
+    bind: team
+    row: 2
+    col: 10
+    span: 3
+  - id: loaned-on
+    kind: field
+    label: Lent on
+    bind: loanedOn
+    row: 3
+    span: 3
+  - id: due-date
+    kind: field
+    label: Due back
+    bind: dueDate
+    row: 3
+    col: 4
+    span: 3
+  - id: returned-on
+    kind: field
+    label: Returned on
+    bind: returnedOn
+    row: 3
+    col: 7
+    span: 3
+  - id: return-condition
+    kind: field
+    label: Condition on return
+    bind: returnCondition
+    row: 3
+    col: 10
+    span: 3
+  - id: due-status
+    kind: text
+    label: Due status
+    row: 4
+    span: 6
+  - id: reminders
+    kind: field
+    label: Reminders sent
+    bind: reminders
+    row: 4
+    col: 7
+    span: 2
+  - id: last-reminder
+    kind: field
+    label: Last reminder
+    bind: lastReminder
+    row: 4
+    col: 9
+    span: 2
+  - id: extensions
+    kind: field
+    label: Extensions
+    bind: extensions
+    row: 4
+    col: 11
+    span: 2
+  - id: notes
+    kind: field
+    label: Notes
+    bind: notes
+    row: 5
+    span: 12
+    height: 2
+  - id: mark-returned
+    kind: button
+    label: Mark returned
+    row: 7
+    span: 3
+  - id: send-reminder
+    kind: button
+    label: Send reminder
+    row: 7
+    col: 4
+    span: 3
+  - id: extend
+    kind: button
+    label: Extend 7 days
+    row: 7
+    col: 7
+    span: 3
+  - id: open-item
+    kind: button
+    label: Open item
+    row: 7
+    col: 10
+    span: 3
+  - id: borrower-history
+    kind: table
+    label: Borrower's other loans
+    row: 8
+    span: 12
+    height: 5
+    props:
+      columns: [itemName, loanedOn, dueDate, returnedOn, status, returnCondition]

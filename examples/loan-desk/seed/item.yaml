@@ -1,0 +1,122 @@
+- tag: KIT-001
+  name: MacBook Pro 14" (M4 Pro)
+  category: laptop
+  serial: C02FX1ABQ6L4
+  status: on-loan
+  location: IT cupboard, shelf A
+  maxDays: 14
+  value: 2399
+- tag: KIT-002
+  name: MacBook Air 13"
+  category: laptop
+  serial: C02GH7KLM2P1
+  status: available
+  location: IT cupboard, shelf A
+  maxDays: 14
+  value: 1199
+- tag: KIT-003
+  name: ThinkPad X1 Carbon
+  category: laptop
+  serial: PF3XK9QZ
+  status: on-loan
+  location: IT cupboard, shelf A
+  maxDays: 21
+  value: 1650
+- tag: KIT-004
+  name: Dell XPS 15
+  category: laptop
+  serial: 7HG2KX3
+  status: repair
+  location: With the repair shop
+  maxDays: 14
+  value: 1899
+  notes: Cracked hinge reported on return 2026-10-18. Quote requested.
+- tag: KIT-005
+  name: Sony A7 IV with 28-70mm lens
+  category: camera
+  serial: SN-4471902
+  status: on-loan
+  location: Studio, camera cabinet
+  maxDays: 7
+  value: 2799
+- tag: KIT-006
+  name: Canon EOS R6 Mark II
+  category: camera
+  serial: 0532-118844
+  status: available
+  location: Studio, camera cabinet
+  maxDays: 7
+  value: 2499
+- tag: KIT-007
+  name: GoPro HERO12 Black
+  category: camera
+  serial: GP-C3471325
+  status: on-loan
+  location: Studio, camera cabinet
+  maxDays: 7
+  value: 399
+- tag: KIT-008
+  name: Rode Wireless GO II (2 mics)
+  category: audio
+  serial: RW2-88123
+  status: on-loan
+  location: Studio, audio drawer
+  maxDays: 7
+  value: 299
+- tag: KIT-009
+  name: Zoom H6 field recorder
+  category: audio
+  serial: ZH6-551200
+  status: available
+  location: Studio, audio drawer
+  maxDays: 7
+  value: 349
+- tag: KIT-010
+  name: Aputure 300d II light kit
+  category: lighting
+  serial: AP3-77821
+  status: on-loan
+  location: Studio, lighting rack
+  maxDays: 10
+  value: 1099
+- tag: KIT-011
+  name: Epson EF-12 portable projector
+  category: projector
+  serial: X5GN0221
+  status: on-loan
+  location: Reception
+  maxDays: 5
+  value: 999
+- tag: KIT-012
+  name: iPad Pro 13" with Pencil
+  category: tablet
+  serial: DMPXK2QH0F
+  status: on-loan
+  location: IT cupboard, shelf B
+  maxDays: 21
+  value: 1499
+- tag: KIT-013
+  name: Anker USB-C docking station
+  category: accessory
+  serial: A8396-2201
+  status: available
+  location: IT cupboard, shelf B
+  maxDays: 30
+  value: 179
+- tag: KIT-014
+  name: Manfrotto Befree tripod
+  category: accessory
+  serial: MKBFRTA4
+  status: on-loan
+  location: Studio, camera cabinet
+  maxDays: 14
+  value: 189
+- tag: KIT-015
+  name: iPad Air (3rd generation)
+  category: tablet
+  serial: DMPZ71Q2LMPF
+  status: retired
+  location: Storage, awaiting recycling
+  maxDays: 14
+  value: 0
+  notes: Battery no longer holds a charge. Retired 2026-09-30.
