@@ -72,7 +72,7 @@ func TestMCP(t *testing.T) {
 		t.Fatalf("replies = %v", replies)
 	}
 	tools := replies[2]["result"].(map[string]any)["tools"].([]any)
-	if len(tools) != 8 {
+	if len(tools) != 9 {
 		t.Errorf("tools = %v", tools)
 	}
 	got, _ := json.Marshal(replies[3]["result"].(map[string]any)["structuredContent"])

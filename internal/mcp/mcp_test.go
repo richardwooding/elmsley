@@ -96,7 +96,7 @@ func TestTools(t *testing.T) {
 		}
 	}
 	want := "create_refund_request delete_refund_request describe_stack get_refund_request list_refund_request " +
-		"refund_request_approve refund_request_reject update_refund_request"
+		"open_card refund_request_approve refund_request_reject update_refund_request"
 	if got := strings.Join(names, " "); got != want {
 		t.Errorf("tools = %s", got)
 	}

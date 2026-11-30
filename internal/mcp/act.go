@@ -113,14 +113,16 @@ func (c *callClient) Ask(_ context.Context, prompt string) (string, bool, error)
 
 // actionResult is what a write or action tool returns.
 type actionResult struct {
-	Background string   `json:"background,omitempty"` // where the session ended up
-	Card       string   `json:"card,omitempty"`
-	Record     any      `json:"record,omitempty"`
-	Unsaved    bool     `json:"unsaved,omitempty"` // the record has changes no one saved
-	Deleted    any      `json:"deleted,omitempty"` // the key of a deleted record
-	Notes      []string `json:"notes"`             // what the scripts said with notify
-	Confirmed  []string `json:"confirmed,omitempty"`
-	Answered   []qa     `json:"answered,omitempty"`
+	Background string       `json:"background,omitempty"` // where the session ended up
+	Card       string       `json:"card,omitempty"`
+	Title      string       `json:"title,omitempty"`  // the card\'s or background\'s name
+	Screen     []screenPart `json:"screen,omitempty"` // what a person would see there
+	Record     any          `json:"record,omitempty"`
+	Unsaved    bool         `json:"unsaved,omitempty"` // the record has changes no one saved
+	Deleted    any          `json:"deleted,omitempty"` // the key of a deleted record
+	Notes      []string     `json:"notes"`             // what the scripts said with notify
+	Confirmed  []string     `json:"confirmed,omitempty"`
+	Answered   []qa         `json:"answered,omitempty"`
 }
 
 // dialogArgs are the arguments every acting tool takes.
@@ -182,7 +184,107 @@ func (h *handlers) act(ctx context.Context, req *sdk.CallToolRequest, d dialogAr
 	if rec != nil {
 		res.Record, res.Unsaved = interp.JSONValue(rec), dirty
 	}
+	if v, err := a.sess.View(ctx); err == nil {
+		res.Title, res.Screen = v.Title, screen(v)
+	}
 	return res, nil
+}
+
+// screenPart is one part as a person sees it.
+type screenPart struct {
+	ID      string `json:"id"`
+	Kind    string `json:"kind"`
+	Label   string `json:"label,omitempty"`
+	Value   any    `json:"value,omitempty"`
+	Enabled bool   `json:"enabled"`
+	More    int    `json:"more_rows,omitempty"` // table rows left out
+}
+
+// maxRows is how many rows of a table a screen shows.
+const maxRows = 25
+
+// screen is the visible parts of a view, without layout: a game's board in
+// its buttons' labels, a score in a field, a table's rows.
+func screen(v *runtime.View) []screenPart {
+	out := []screenPart{}
+	for _, p := range v.Parts {
+		if !p.Visible {
+			continue
+		}
+		sp := screenPart{ID: p.ID, Kind: p.Kind, Label: p.Label, Value: p.Value, Enabled: p.Enabled}
+		if rows, ok := p.Value.([]any); ok && len(rows) > maxRows {
+			sp.Value, sp.More = rows[:maxRows], len(rows)-maxRows
+		}
+		out = append(out, sp)
+	}
+	return out
+}
+
+// openCardTool goes to a card, or a record, and shows it, so an agent can
+// look before it acts.
+func (h *handlers) openCardTool() tool {
+	s := h.rt.Stack()
+	var places []string
+	for _, c := range s.Cards {
+		places = append(places, c.ID)
+	}
+	for _, b := range s.Backgrounds {
+		if b.IsBound() {
+			places = append(places, b.ID)
+		}
+	}
+	return tool{
+		tool: &sdk.Tool{
+			Name:  "open_card",
+			Title: "Open a card",
+			Description: "Go to a card, or to a record of a bound background (by its key; without one, the first record), " +
+				"as a person navigating would; its openCard script runs. Returns what is on screen there: each visible part's " +
+				"label, value and whether it can be used. Use it to look before pressing buttons.",
+			InputSchema: map[string]any{
+				"type": "object",
+				"properties": map[string]any{
+					"card": map[string]any{"type": "string", "enum": places, "description": "A card ID, or a bound background's ID"},
+					"key":  map[string]any{"description": "For a background: the key of the record to open"},
+				},
+				"required":             []string{"card"},
+				"additionalProperties": false,
+			},
+			Annotations: &sdk.ToolAnnotations{DestructiveHint: ptr(false)},
+		},
+		run: h.wrap("open_card", func(ctx context.Context, req *sdk.CallToolRequest, raw json.RawMessage) (any, error) {
+			var args struct {
+				Card string          `json:"card"`
+				Key  json.RawMessage `json:"key"`
+			}
+			if err := decodeStrict(raw, &args); err != nil {
+				return nil, err
+			}
+			st := h.rt.Stack()
+			var key interp.Value
+			switch b := st.Background(args.Card); {
+			case st.Card(args.Card) != nil:
+				if args.Key != nil {
+					return nil, errors.New("bad arguments: a card takes no key")
+				}
+			case b != nil && b.IsBound():
+				if args.Key != nil {
+					k, err := keyValue(b, args.Key)
+					if err != nil {
+						return nil, err
+					}
+					key = k
+				}
+			default:
+				return nil, fmt.Errorf("there is no card or bound background %q", args.Card)
+			}
+			return h.act(ctx, req, dialogArgs{}, func(s *runtime.Session) error {
+				if key != nil {
+					return s.GoToRecord(ctx, args.Card, key)
+				}
+				return s.GoToCard(ctx, args.Card)
+			})
+		}),
+	}
 }
 
 func quoteAll(prompts []string) string {

@@ -170,7 +170,7 @@ func TestHTTPToolsFollowEdits(t *testing.T) {
 		}
 		return n
 	}
-	if n := count(); n != 8 {
+	if n := count(); n != 9 {
 		t.Fatalf("tools = %d", n)
 	}
 	// An edit makes the stack read-only, with no actions.

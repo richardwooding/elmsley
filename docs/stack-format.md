@@ -71,7 +71,11 @@ then offers:
 - for each entry in `actions`, a tool that presses that button, on a record of
   its bound background (given by key) or on its card. An entry is a part ID,
   or `owner/part` (a card or background ID, then the part) where the ID alone
-  is used in more than one place.
+  is used in more than one place. A stack with actions also offers
+  `open_card`, which goes to a card or record so the agent can look before it
+  acts. Action results (and creates, updates and deletes) include the
+  `screen`: each visible part's label, value and whether it can be used, as a
+  person would see them (a table shows its first 25 rows).
 
 The tools are served over stdio by `elmsley mcp`, and over HTTP at `/mcp` by
 `elmsley serve` to the agents with tokens in the workspace's `mcp:` section.

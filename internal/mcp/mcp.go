@@ -89,7 +89,8 @@ func newHandlers(rt *runtime.Runtime, opts Options) (*handlers, error) {
 	}
 	if opts.Live || len(s.MCPActions()) > 0 {
 		instructions += " Action tools press a button as a person would. If its script asks for confirmation, the call fails" +
-			" with the question unless you pass confirm: true; pass answers for questions it asks."
+			" with the question unless you pass confirm: true; pass answers for questions it asks." +
+			" Their results include the screen: what a person would see after. open_card shows a card before you act."
 	}
 	if opts.Live {
 		instructions += " The tool is being edited while it runs, so its tools may change; describe_stack always says what they are now."
@@ -229,6 +230,9 @@ func (h *handlers) tools() []tool {
 	}
 	for _, a := range s.MCPActions() {
 		out = append(out, h.actionTool(a))
+	}
+	if len(s.MCPActions()) > 0 {
+		out = append(out, h.openCardTool())
 	}
 	return out
 }

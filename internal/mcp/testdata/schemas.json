@@ -197,6 +197,26 @@
     },
     "type": "object"
   },
+  "open_card": {
+    "additionalProperties": false,
+    "properties": {
+      "card": {
+        "description": "A card ID, or a bound background's ID",
+        "enum": [
+          "dashboard",
+          "refund-request"
+        ],
+        "type": "string"
+      },
+      "key": {
+        "description": "For a background: the key of the record to open"
+      }
+    },
+    "required": [
+      "card"
+    ],
+    "type": "object"
+  },
   "refund_request_approve": {
     "additionalProperties": false,
     "properties": {

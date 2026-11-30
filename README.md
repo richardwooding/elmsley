@@ -99,7 +99,8 @@ with data from the same places as `serve`. A stack opts in from its
 `stack.yaml`: `records: read` lets the agent describe the stack and list and
 read records, `records: write` lets it create, update and delete them, and
 `actions` lists the buttons it may press, such as the example's Approve and
-Reject. The agent acts as an ordinary user (`--role`, default `user`), so the
+Reject. After each action the agent sees the screen as a person would, and
+`open_card` lets it look first. The agent acts as an ordinary user (`--role`, default `user`), so the
 stack's own scripts and checks apply to it, and it must confirm whatever a
 person would be asked to confirm. For example, in Claude Code:
 

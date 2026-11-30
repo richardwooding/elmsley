@@ -232,7 +232,7 @@ func TestActionsOnly(t *testing.T) {
 	for _, tl := range res.Tools {
 		names = append(names, tl.Name)
 	}
-	if got := strings.Join(names, " "); got != "dashboard_refresh describe_stack" {
+	if got := strings.Join(names, " "); got != "dashboard_refresh describe_stack open_card" {
 		t.Errorf("tools = %s", got)
 	}
 	got := call(t, cs, "dashboard_refresh", nil)
@@ -269,5 +269,75 @@ func TestConnectionsAreSeparate(t *testing.T) {
 	}
 	if counts["1"] != 10 || counts["4"] != 10 {
 		t.Errorf("records updated: %v", counts)
+	}
+}
+
+// onScreen finds a part on a result's screen.
+func onScreen(t *testing.T, text, id string) map[string]any {
+	t.Helper()
+	parts, _ := field(t, text, "screen").([]any)
+	for _, p := range parts {
+		if m := p.(map[string]any); m["id"] == id {
+			return m
+		}
+	}
+	t.Fatalf("no part %q on screen: %s", id, text)
+	return nil
+}
+
+// Agents see what a person would (#26).
+func TestScreen(t *testing.T) {
+	w := newWorld(t, "manager")
+
+	// Look before acting: the dashboard, with its openCard script run.
+	got := w.call("open_card", map[string]any{"card": "dashboard"})
+	if field(t, got, "card") != "dashboard" || field(t, got, "title") != "Dashboard" {
+		t.Fatalf("open_card: %s", got)
+	}
+	pending := onScreen(t, got, "pending")
+	if rows, _ := pending["value"].([]any); pending["kind"] != "table" || len(rows) != 3 {
+		t.Errorf("pending table = %v", pending)
+	}
+	if b := onScreen(t, got, "refresh"); b["kind"] != "button" || b["label"] != "Refresh" || b["enabled"] != true {
+		t.Errorf("refresh button = %v", b)
+	}
+
+	// A record, by key: its fields show their values, and Approve can be used.
+	got = w.call("open_card", map[string]any{"card": "refund-request", "key": 2})
+	if a := onScreen(t, got, "amount"); a["value"] != 640.0 {
+		t.Errorf("amount = %v", a)
+	}
+	if a := onScreen(t, got, "approve"); a["enabled"] != true {
+		t.Errorf("approve = %v", a)
+	}
+	// After approving, the screen shows the new state.
+	got = w.call("refund_request_approve", map[string]any{"key": 2, "confirm": true})
+	if s := onScreen(t, got, "status"); s["value"] != "approved" {
+		t.Errorf("status after approve = %v", s)
+	}
+
+	for _, tt := range []struct {
+		args any
+		want string
+	}{
+		{map[string]any{"card": "nowhere"}, `error: there is no card or bound background "nowhere"`},
+		{map[string]any{"card": "dashboard", "key": 1}, "error: bad arguments: a card takes no key"},
+		{map[string]any{"card": "refund-request", "key": 99}, "error: there is no Refund Request with id 99"},
+	} {
+		if got := w.call("open_card", tt.args); got != tt.want {
+			t.Errorf("open_card %v:\ngot  %s\nwant %s", tt.args, got, tt.want)
+		}
+	}
+}
+
+func TestScreenLimitsRows(t *testing.T) {
+	rows := make([]any, 30)
+	v := &runtime.View{Parts: []runtime.PartView{
+		{ID: "t", Kind: "table", Visible: true, Enabled: true, Value: rows},
+		{ID: "hidden", Kind: "button", Visible: false},
+	}}
+	got := screen(v)
+	if len(got) != 1 || len(got[0].Value.([]any)) != maxRows || got[0].More != 5 {
+		t.Errorf("screen = %+v", got)
 	}
 }
