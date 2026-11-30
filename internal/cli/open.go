@@ -9,7 +9,9 @@ import (
 	"time"
 
 	"github.com/richardwooding/elmsley/internal/data"
+	"github.com/richardwooding/elmsley/internal/email"
 	"github.com/richardwooding/elmsley/internal/patter/check"
+	"github.com/richardwooding/elmsley/internal/patter/stdlib"
 	"github.com/richardwooding/elmsley/internal/runtime"
 	"github.com/richardwooding/elmsley/internal/stack"
 	"github.com/richardwooding/elmsley/internal/stackcheck"
@@ -24,6 +26,18 @@ type opened struct {
 	sources runtime.Sources // nil on seed data
 	note    string          // where records come from, for people
 	close   func()
+}
+
+// mailer is how email.send delivers for serve and mcp: through SMTP when the
+// workspace has an email section, otherwise to log (stderr; never stdout,
+// which carries mcp's protocol). note says which, for the startup line.
+func mailer(ws *workspace.Workspace, log io.Writer) (m stdlib.Mailer, note string) {
+	if ws != nil && ws.Email != nil {
+		c := ws.Email.SMTP
+		smtp := &email.SMTP{From: ws.Email.From, Host: c.Host, Port: c.Port, Username: c.Username, Password: c.Password, TLS: c.TLS}
+		return smtp, "email via " + smtp.Address()
+	}
+	return &email.Log{W: log}, "email logged, not sent"
 }
 
 // openStack loads and checks a stack, reads the workspace if there is one,

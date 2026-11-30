@@ -16,7 +16,6 @@ import (
 
 	"github.com/richardwooding/elmsley/internal/ai"
 	"github.com/richardwooding/elmsley/internal/edit"
-	"github.com/richardwooding/elmsley/internal/email"
 	"github.com/richardwooding/elmsley/internal/mcp"
 	"github.com/richardwooding/elmsley/internal/patter/interp"
 	"github.com/richardwooding/elmsley/internal/runtime"
@@ -66,14 +65,8 @@ func serveCmd(ctx context.Context, args []string, stdout, stderr io.Writer) int 
 		return exitError
 	}
 	rt.Sources = sources
-	emailNote := "email logged, not sent"
-	if ws != nil && ws.Email != nil {
-		c := ws.Email.SMTP
-		mailer := &email.SMTP{From: ws.Email.From, Host: c.Host, Port: c.Port, Username: c.Username, Password: c.Password, TLS: c.TLS}
-		rt.Mailer, emailNote = mailer, "email via "+mailer.Address()
-	} else {
-		rt.Mailer = &email.Log{W: stderr}
-	}
+	var emailNote string
+	rt.Mailer, emailNote = mailer(ws, stderr)
 	var model *ai.Client
 	if *useAI {
 		// Log what each AI feature call used, and roughly what it cost.

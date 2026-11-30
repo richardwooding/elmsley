@@ -34,7 +34,7 @@ go run ./cmd/elmsley serve --role manager examples/refunds     # http://localhos
 go run ./cmd/elmsley mcp examples/refunds                      # MCP server on stdio (stack.yaml's mcp: section)
 ```
 
-`serve` and `mcp` share `openStack` (`internal/cli/open.go`) for loading, checking and connecting data. `serve` uses live sources if `elmsley.yaml` exists (otherwise in-memory `seed/` data), saves edits straight into the stack directory, and enables AI unless `--ai=false`. Flags: `--data seed|live|auto`, `--workspace`, `--env` (an `environments:` entry in `elmsley.yaml` that replaces sources by name; default `$ELMSLEY_ENV`), `--edit`.
+`serve` and `mcp` share `openStack` (`internal/cli/open.go`) for loading, checking and connecting data, and `mailer` for email (SMTP from the workspace, else logged to stderr). `serve` uses live sources if `elmsley.yaml` exists (otherwise in-memory `seed/` data), saves edits straight into the stack directory, and enables AI unless `--ai=false`. Flags: `--data seed|live|auto`, `--workspace`, `--env` (an `environments:` entry in `elmsley.yaml` that replaces sources by name; default `$ELMSLEY_ENV`), `--edit`.
 
 ## Architecture
 

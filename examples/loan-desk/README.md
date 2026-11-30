@@ -80,10 +80,10 @@ Marketing for 5 days", or "Ansel brought the Sony back, it's a bit worn".
 Buttons that ask questions take their answers in `answers`, and confirmations
 need `"confirm": true`.
 
-Note: over stdio, `elmsley mcp` (v0.4.0) has no mailer, so **Send reminder**
-reports that email is not set up and leaves the reminder count alone. Agents
-using `/mcp` on `elmsley serve` get the logged (or, with an `email:` section,
-real) email.
+Reminders are logged to the terminal instead of sent, unless the workspace
+has an `email:` section; that holds for `elmsley mcp` as for `elmsley serve`.
+(In v0.4.0, `elmsley mcp` over stdio had no mailer, so **Send reminder** said
+email was not set up.)
 
 ## Elmsley features it shows off
 

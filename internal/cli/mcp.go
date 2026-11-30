@@ -53,6 +53,8 @@ func mcpCmd(ctx context.Context, args []string, stdin io.Reader, stdout, stderr 
 		return exitError
 	}
 	rt.Sources = o.sources
+	var emailNote string
+	rt.Mailer, emailNote = mailer(o.ws, stderr)
 	if *name == "" {
 		*name = "agent"
 		if u, err := user.Current(); err == nil {
@@ -68,7 +70,7 @@ func mcpCmd(ctx context.Context, args []string, stdin io.Reader, stdout, stderr 
 		fmt.Fprintf(stderr, "elmsley mcp: %v\n", err)
 		return exitError
 	}
-	fmt.Fprintf(stderr, "elmsley mcp: serving %s over stdio (%s; agent acts as %s, role %s)\n", o.stack.Name, o.note, *name, *role)
+	fmt.Fprintf(stderr, "elmsley mcp: serving %s over stdio (%s; %s; agent acts as %s, role %s)\n", o.stack.Name, o.note, emailNote, *name, *role)
 	t := &sdk.IOTransport{Reader: io.NopCloser(stdin), Writer: nopWriteCloser{stdout}}
 	if err := srv.Run(ctx, t); err != nil && !errors.Is(err, context.Canceled) && !errors.Is(err, io.EOF) {
 		fmt.Fprintf(stderr, "elmsley mcp: %v\n", err)

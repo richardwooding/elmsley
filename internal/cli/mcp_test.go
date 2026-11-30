@@ -80,7 +80,7 @@ func TestMCP(t *testing.T) {
 		t.Errorf("get_refund_request = %s", got)
 	}
 	log := stderr.String()
-	if !strings.Contains(log, "elmsley mcp: serving Refunds over stdio (seed data in memory; agent acts as ") ||
+	if !strings.Contains(log, "elmsley mcp: serving Refunds over stdio (seed data in memory; email logged, not sent; agent acts as ") ||
 		!strings.Contains(log, `mcp: get_refund_request {"key":1} → ok`) {
 		t.Errorf("stderr:\n%s", log)
 	}
@@ -178,4 +178,57 @@ func (b bearerTransport) RoundTrip(r *http.Request) (*http.Response, error) {
 	r = r.Clone(r.Context())
 	r.Header.Set("Authorization", "Bearer "+string(b))
 	return http.DefaultTransport.RoundTrip(r)
+}
+
+// runMCP runs `elmsley mcp` with args, sends requests, and returns the
+// replies by id once n replies have arrived, and stderr.
+func runMCP(t *testing.T, args []string, requests []string, n int) (map[float64]map[string]any, string) {
+	t.Helper()
+	inR, inW := io.Pipe()
+	outR, outW := io.Pipe()
+	var stderr syncBuffer
+	done := make(chan int, 1)
+	go func() {
+		done <- Main(context.Background(), append([]string{"mcp"}, args...), inR, outW, &stderr)
+		outW.Close()
+	}()
+	go func() {
+		for _, r := range requests {
+			io.WriteString(inW, r+"\n")
+		}
+	}()
+	replies := map[float64]map[string]any{}
+	sc := bufio.NewScanner(outR)
+	sc.Buffer(make([]byte, 1<<20), 1<<20)
+	for len(replies) < n && sc.Scan() {
+		var m map[string]any
+		if json.Unmarshal(sc.Bytes(), &m) == nil {
+			if id, ok := m["id"].(float64); ok {
+				replies[id] = m
+			}
+		}
+	}
+	inW.Close()
+	go io.Copy(io.Discard, outR)
+	if code := <-done; code != exitOK {
+		t.Fatalf("exit %d\nstderr:\n%s", code, stderr.String())
+	}
+	return replies, stderr.String()
+}
+
+// Over stdio, email.send is logged to stderr as serve does, not refused (#24).
+func TestMCPEmail(t *testing.T) {
+	replies, stderr := runMCP(t, []string{"--data", "seed", "../../examples/loan-desk"}, []string{
+		`{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"test","version":"1"}}}`,
+		`{"jsonrpc":"2.0","method":"notifications/initialized"}`,
+		`{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"loan_send_reminder","arguments":{"key":1,"confirm":true}}}`,
+	}, 2)
+	got, _ := json.Marshal(replies[2]["result"])
+	if strings.Contains(string(got), "not set up") || strings.Contains(string(got), `"isError":true`) {
+		t.Errorf("send_reminder = %s", got)
+	}
+	if !strings.Contains(stderr, "elmsley mcp: serving Loan Desk over stdio (seed data in memory; email logged, not sent;") ||
+		!strings.Contains(stderr, "email (not sent) to") {
+		t.Errorf("stderr:\n%s", stderr)
+	}
 }
