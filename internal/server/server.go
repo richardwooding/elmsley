@@ -29,6 +29,7 @@
 // AI (when the server has an AI client):
 //
 //	{"type":"aiAuthor", "request":"Add an export button", "focus":{"card":"dashboard"}}   needs the edit lock
+//	{"type":"aiApply", "ops":[…]}            apply the proposal's edits as reviewed (needs the edit lock)
 //	{"type":"aiCancel"}  {"type":"aiApply"}  {"type":"aiDiscard"}
 //	{"type":"aiScript", "mode":"explain"|"fix", "op":{…script target…}, "text":"…", "instruction":"…"}
 //
@@ -167,6 +168,7 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 type inMsg struct {
 	Type        string    `json:"type"`
 	Op          *edit.Op  `json:"op,omitempty"`
+	Ops         []edit.Op `json:"ops,omitempty"` // aiApply: the proposal's edits, as reviewed
 	Request     string    `json:"request,omitempty"`
 	Focus       *ai.Focus `json:"focus,omitempty"`
 	Mode        string    `json:"mode,omitempty"`
@@ -418,10 +420,16 @@ func (s *Server) handleAI(ctx context.Context, c *conn, m inMsg) error {
 		return c.send(ctx, outMsg{Type: "aiProposal", Proposal: p})
 
 	case "aiApply":
-		if c.proposal == nil {
+		// The tab sends the edits it showed, so a proposal can be applied
+		// after a reconnect, which starts a new connection without it.
+		ops := m.Ops
+		if len(ops) == 0 && c.proposal != nil {
+			ops = c.proposal.Ops
+		}
+		if len(ops) == 0 {
 			return errors.New("there is no proposal to apply")
 		}
-		out, err := ed.ApplyAll(c.id, c.proposal.Ops)
+		out, err := ed.ApplyAll(c.id, ops)
 		if err != nil {
 			return err
 		}

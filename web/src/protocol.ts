@@ -203,5 +203,6 @@ export type ClientMsg =
   | { type: "editStart" | "editStop" | "undo" | "redo" }
   | { type: "edit" | "script"; op: EditOp }
   | { type: "aiAuthor"; request: string; focus: { card?: string; background?: string } }
-  | { type: "aiCancel" | "aiApply" | "aiDiscard" }
+  | { type: "aiCancel" | "aiDiscard" }
+  | { type: "aiApply"; ops: EditOp[] }
   | { type: "aiScript"; mode: "explain" | "fix"; op: EditOp; text: string; instruction?: string };

@@ -573,7 +573,8 @@ export class Editor {
     if (this.aiProposal) {
       const p = this.aiProposal;
       const apply = el("button", { type: "button", class: "btn btn-primary" }, "Apply");
-      apply.addEventListener("click", () => this.send({ type: "aiApply" }));
+      // Send the edits shown, so Apply works even after a reconnect.
+      apply.addEventListener("click", () => this.send({ type: "aiApply", ops: p.ops ?? [] }));
       const discard = el("button", { type: "button", class: "btn" }, "Discard");
       discard.addEventListener("click", () => this.send({ type: "aiDiscard" }));
       const changes = p.changes ?? [];

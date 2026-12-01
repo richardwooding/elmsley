@@ -1159,6 +1159,31 @@ func TestAIPanel(t *testing.T) {
 	e.waitFor(`!!document.querySelector('[data-part="export"]') && !!document.querySelector(".ai-input")`)
 }
 
+// A proposal can still be applied after the tab reconnects, which starts a
+// new connection: Apply sends the edits that were reviewed.
+func TestAIApplyAfterReconnect(t *testing.T) {
+	e := start(t,
+		message("tool_use", toolUse("t1", "edit", map[string]any{"op": map[string]any{
+			"op": "addPart", "card": "dashboard", "part": "export",
+			"set": map[string]any{"kind": "button", "label": "Export", "row": 11, "col": 1, "span": 2},
+		}})),
+		message("end_turn", map[string]any{"type": "text", "text": "Added an Export button."}),
+	)
+	e.run(chromedp.Navigate(e.url + "/?edit#dashboard"))
+	e.waitFor(`!!document.querySelector(".ai-input")`)
+	e.run(chromedp.SendKeys(css(`.ai-input`), "Add an export button"))
+	e.click("Ask")
+	e.waitText(".ai-summary", "Added an Export button.")
+
+	e.srv.CloseSessions()
+	e.waitFor(`document.body.classList.contains("disconnected")`)
+	e.waitFor(`!document.body.classList.contains("disconnected") && document.body.classList.contains("edit-mode")`)
+
+	e.click("Apply")
+	e.eventually("the applied proposal", func(s *stack.Stack) bool { return part(s.Card("dashboard").Parts, "export") != nil })
+	e.waitFor(`!!document.querySelector('[data-part="export"]')`)
+}
+
 // ---------------------------------------------------------------------------
 // A fake Messages API for the AI panel.
 
