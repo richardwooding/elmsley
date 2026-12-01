@@ -57,6 +57,10 @@ The edit tool takes one operation at a time:
 - addPart: card or background (the owner), set.kind (field, button, table, text, image, chart, embed),
   plus set.label, set.bind (field parts: a background field), set.row/col/span/height, set.visible, set.enabled.
   part is an optional ID (lower-case kebab-case); one is made from the kind if omitted.
+  set.props are kind-specific settings and replace all of a part's: chart type (bar, line), x and y;
+  table columns; embed url; text style (body, heading: a larger section title with a rule beneath,
+  note: small and muted) and align (left, center, right). Text lines up with buttons and fields in
+  its row; start each group of parts with a heading text part.
 - updatePart: card or background, part, and the settings in set to change.
 - deletePart: card or background, part.
 - setScript: card and/or background and/or part naming whose script; neither card nor background means
@@ -410,6 +414,8 @@ var authorTools = []anthropic.BetaToolUnionParam{
 								"y":       map[string]any{"type": "string"},
 								"url":     map[string]any{"type": "string"},
 								"columns": map[string]any{"type": "array", "items": map[string]any{"type": "string"}},
+								"style":   map[string]any{"type": "string", "enum": stack.TextStyles},
+								"align":   map[string]any{"type": "string", "enum": stack.TextAligns},
 							},
 						},
 					},

@@ -224,6 +224,13 @@ type Part struct {
 // object kinds card, background and stack).
 var PartKinds = []string{"field", "button", "table", "chart", "image", "text", "embed"}
 
+// TextStyles and TextAligns are the values of a text part's style and
+// align props; the first of each is the default.
+var (
+	TextStyles = []string{"body", "heading", "note"}
+	TextAligns = []string{"left", "center", "right"}
+)
+
 // Card is a standalone card, optionally using an unbound background.
 type Card struct {
 	ID string `yaml:"-"` // directory name

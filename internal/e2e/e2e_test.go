@@ -41,6 +41,7 @@ type env struct {
 	ctx context.Context
 	url string
 	dir string // the stack's directory, a copy of examples/refunds
+	ed  *edit.Editor
 }
 
 // start serves a copy of the refunds example (editable, with an AI client
@@ -56,6 +57,7 @@ func start(t *testing.T, replies ...string) *env {
 	if err != nil {
 		t.Fatal(err)
 	}
+	ed := edit.NewEditor(dir, rt)
 	api := &fakeAPI{replies: replies}
 	apiServer := httptest.NewServer(http.HandlerFunc(api.serve))
 	t.Cleanup(apiServer.Close)
@@ -65,7 +67,7 @@ func start(t *testing.T, replies ...string) *env {
 		User: func(*http.Request) *interp.Record {
 			return interp.NewRecord().Set("name", interp.Text("Ada")).Set("role", interp.Text("manager"))
 		},
-		Editor: edit.NewEditor(dir, rt),
+		Editor: ed,
 		AI:     ai.New(ai.Config{APIKey: "test", BaseURL: apiServer.URL}),
 	})
 	ts := httptest.NewServer(srv)
@@ -102,7 +104,7 @@ func start(t *testing.T, replies ...string) *env {
 			chromedp.Call(ctx, page.HandleJavaScriptDialog, page.HandleJavaScriptDialogParams{Accept: true})
 		}
 	}()
-	return &env{t: t, ctx: ctx, url: ts.URL, dir: dir}
+	return &env{t: t, ctx: ctx, url: ts.URL, dir: dir, ed: ed}
 }
 
 func copyExample(t *testing.T) string {
@@ -602,6 +604,59 @@ func TestEmailTemplates(t *testing.T) {
 	e.waitFor(`document.querySelector("dialog[open] .email-body")?.value === "We refunded {{amount}}."`)
 	e.run(chromedp.Click(css(`dialog[open] .btn-danger`)))
 	e.eventually("the template deleted", func(s *stack.Stack) bool { return s.Email("approved") == nil })
+}
+
+// setUp applies edits to the stack before the page loads.
+func (e *env) setUp(ops ...edit.Op) {
+	e.t.Helper()
+	if err := e.ed.Lock("setup", "Setup"); err != nil {
+		e.t.Fatal(err)
+	}
+	for _, op := range ops {
+		if _, err := e.ed.Apply("setup", op); err != nil {
+			e.t.Fatalf("%s: %v", edit.Describe(op), err)
+		}
+	}
+	e.ed.Unlock("setup")
+}
+
+// Text lines up with the controls in its row, takes a style, and hidden
+// parts leave no gap when browsing (issues #36, #37, #38).
+func TestTextLayout(t *testing.T) {
+	e := start(t)
+	str := func(s string) *string { return &s }
+	num := func(n int) *int { return &n }
+	no := false
+	// The dashboard's Refresh button is on row 10, columns 11-12.
+	e.setUp(
+		edit.Op{Op: "addPart", Card: "dashboard", Part: "note", Set: &edit.PartChanges{Kind: str("text"), Label: str("Three refunds wait"), Row: num(10), Span: num(6)}},
+		edit.Op{Op: "addPart", Card: "dashboard", Part: "secret", Set: &edit.PartChanges{Kind: str("text"), Label: str("hidden"), Row: num(11), Visible: &no}},
+		edit.Op{Op: "addPart", Card: "dashboard", Part: "section", Set: &edit.PartChanges{Kind: str("text"), Label: str("Later"), Row: num(12), Span: num(12), Props: map[string]any{"style": "heading", "align": "center"}}},
+	)
+	e.run(chromedp.Navigate(e.url + "/#dashboard"))
+	e.waitFor(`!!document.querySelector('[data-part="section"] .text')`)
+
+	// The note sits beside Refresh: their middles line up.
+	mid := func(sel string) float64 {
+		return eval[float64](e, fmt.Sprintf(`(() => { const r = document.querySelector(%q).getBoundingClientRect(); return r.top + r.height / 2 })()`, sel))
+	}
+	if n, b := mid(`[data-part="note"] .text`), mid(`[data-part="refresh"] .part-btn`); n < b-2 || n > b+2 {
+		t.Errorf("note's middle at %.0f, Refresh's at %.0f", n, b)
+	}
+	if a := eval[string](e, `getComputedStyle(document.querySelector('[data-part="note"] .text')).textAlign`); a != "start" && a != "left" {
+		t.Errorf("note is aligned %s", a)
+	}
+	// The heading is styled, and moves up into the hidden part's row.
+	if c := eval[string](e, `document.querySelector('[data-part="section"] .text').className`); c != "text text-heading text-align-center" {
+		t.Errorf("heading classes = %q", c)
+	}
+	if r := eval[string](e, `document.querySelector('[data-part="section"]').style.gridRow`); r != "11 / span 1" {
+		t.Errorf("heading row = %q", r)
+	}
+	// Edit mode shows the true grid.
+	e.run(chromedp.Navigate(e.url + "/?edit#dashboard"))
+	e.waitText(".topbar-actions button:last-child", "Done")
+	e.waitFor(`document.querySelector('[data-part="section"]')?.style.gridRow === "12 / span 1"`)
 }
 
 func TestScriptEditor(t *testing.T) {

@@ -91,6 +91,8 @@ export class Renderer {
     }
     this.grid.style.setProperty("--columns", String(v.columns));
 
+    // Browsing, a row only hidden parts use collapses (edit mode shows them).
+    const row = this.editMode ? (r: number) => r : compactRows(v.parts ?? []);
     const seen = new Set<string>();
     for (const p of v.parts ?? []) {
       seen.add(p.id);
@@ -104,7 +106,7 @@ export class Renderer {
         m = fresh;
       }
       m.wrap.style.gridColumn = `${p.col} / span ${p.span}`;
-      m.wrap.style.gridRow = `${p.row} / span ${p.height}`;
+      m.wrap.style.gridRow = `${row(p.row)} / span ${p.height}`;
       m.wrap.hidden = !p.visible && !this.editMode;
       m.wrap.classList.toggle("part-hidden", !p.visible);
       m.update(p);
@@ -327,6 +329,10 @@ export class Renderer {
       wrap,
       update: (p) => {
         t.textContent = p.value == null || p.value === "" ? p.label : display(p.value);
+        // style: body (default) | heading | note; align: left (default) | center | right.
+        const prop = (k: string, values: string[]) => (values.includes(p.props?.[k] as string) ? (p.props![k] as string) : values[0]);
+        t.className = `text text-${prop("style", ["body", "heading", "note"])} text-align-${prop("align", ["left", "center", "right"])}`;
+        wrap.classList.toggle("part-tall", p.height > 1);
       },
     };
   }
@@ -386,4 +392,17 @@ export function display(v: unknown): string {
 export function humanize(name: string): string {
   const words = name.replace(/_/g, " ").replace(/([a-z0-9])([A-Z])/g, "$1 $2").toLowerCase();
   return words.charAt(0).toUpperCase() + words.slice(1);
+}
+
+/** compactRows maps grid rows to rows with those that only hidden parts
+ *  use taken out, so hidden parts leave no gap. Rows no part uses stay, as
+ *  an author's spacing. */
+export function compactRows(parts: PartView[]): (row: number) => number {
+  const visible = new Set<number>();
+  const hidden = new Set<number>();
+  for (const p of parts) {
+    for (let r = p.row; r < p.row + p.height; r++) (p.visible ? visible : hidden).add(r);
+  }
+  const dropped = [...hidden].filter((r) => !visible.has(r));
+  return (row) => row - dropped.filter((r) => r < row).length;
 }

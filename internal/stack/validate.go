@@ -371,6 +371,13 @@ func (v *validator) props(file, what string, p *Part) {
 		if u, ok := str("url"); ok && u != "" && !strings.HasPrefix(u, "https://") && !strings.HasPrefix(u, "http://") {
 			v.errorf(file, "%s: url must start with http:// or https://", what)
 		}
+	case "text":
+		if s, ok := str("style"); ok && s != "" && !slices.Contains(TextStyles, s) {
+			v.errorf(file, "%s: text style must be body, heading or note", what)
+		}
+		if a, ok := str("align"); ok && a != "" && !slices.Contains(TextAligns, a) {
+			v.errorf(file, "%s: text align must be left, center or right", what)
+		}
 	}
 }
 

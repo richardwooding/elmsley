@@ -471,6 +471,13 @@ export class Editor {
         row("Up (y)", select(prop("y"), cols, (c) => setProp("y", c))),
       );
     }
+    if (p.kind === "text") {
+      // The defaults (body, left) are written as no setting.
+      rows.push(
+        row("Style", select(prop("style") || "body", ["body", "heading", "note"], (s) => setProp("style", s === "body" ? "" : s))),
+        row("Align", select(prop("align") || "left", ["left", "center", "right"], (a) => setProp("align", a === "left" ? "" : a))),
+      );
+    }
     if (p.kind === "embed") {
       const url = text(prop("url"), (s) => setProp("url", s.trim()));
       url.type = "url";

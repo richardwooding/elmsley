@@ -161,6 +161,16 @@ Part settings (`props`) by kind; anything else is kept but ignored:
 | chart | `x` | the field across the bottom; default: the first text field |
 | chart | `y` | the numeric field plotted; default: the first number field |
 | embed | `url` | the page to show; must start with `http://` or `https://` |
+| text | `style` | `body` (default), `heading` (a larger title with a rule beneath, to start a section of the card) or `note` (small and muted) |
+| text | `align` | `left` (default), `center` or `right` |
+
+A text part one row tall lines up with the buttons and fields beside it; a
+taller one starts at the top of its area. It shows its value, or its label
+while the value is empty.
+
+When browsing, a row that only hidden parts use collapses and the rows below
+move up, so hidden parts leave no gap; rows no part uses are kept as spacing.
+Edit mode shows the full grid.
 
 A chart's value is a list of records (`set chart "Sales" to rows`) drawn as
 one series, with a table view of the same values. An embed shows its value if
