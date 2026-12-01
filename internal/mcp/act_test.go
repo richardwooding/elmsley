@@ -359,7 +359,6 @@ func TestScreenLimitsRows(t *testing.T) {
 // New game asks for a name, then starts the game whatever the answer.
 func gameWorld(t *testing.T) func(name string, args any) string {
 	t.Helper()
-	dir := t.TempDir()
 	files := map[string]string{
 		"stack.yaml": "name: Game\nstart: the-jetty\nmcp:\n  actions: [new-game, look]\n",
 		"cards/the-jetty/card.yaml": `name: The Jetty
@@ -420,6 +419,13 @@ end click
 end click
 `,
 	}
+	return serveFiles(t, files)
+}
+
+// serveFiles writes a stack's files and serves it to an agent.
+func serveFiles(t *testing.T, files map[string]string) func(name string, args any) string {
+	t.Helper()
+	dir := t.TempDir()
 	for name, text := range files {
 		path := filepath.Join(dir, name)
 		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
@@ -561,5 +567,55 @@ func TestSetFieldOnRecords(t *testing.T) {
 	got = call(t, cs, "set_field", map[string]any{"part": "amount", "value": 75})
 	if got != `error: the field "Amount" is part of a Refund Request record, and this stack doesn't let agents change records` {
 		t.Errorf("read-only records: %s", got)
+	}
+}
+
+// A button on a shared background is pressed on the card the agent is on,
+// or on the card it names (issue #32).
+func TestSharedBackgroundAction(t *testing.T) {
+	room := func(name string) string {
+		return "name: " + name + "\nbackground: room\nparts:\n  - id: where\n    kind: text\n    row: 2\n"
+	}
+	call := serveFiles(t, map[string]string{
+		"stack.yaml":                       "name: Isle\nstart: title\nmcp:\n  actions: [back]\n",
+		"backgrounds/room/background.yaml": "name: Room\nparts:\n  - id: back\n    kind: button\n    label: Back to title\n    row: 1\n",
+		"backgrounds/room/parts/back.pat":  "on click\n  notify \"Leaving \" & the current card.name\n  go to card \"title\"\nend click\n",
+		"cards/title/card.yaml":            "name: Title\n",
+		"cards/beach/card.yaml":            room("The Beach"),
+		"cards/cave/card.yaml":             room("Cave"),
+	})
+
+	// On the title card, which has no such button, the agent must say where.
+	want := `error: the "Back to title" button is on the cards using the Room background (beach, cave), and you are not on one of them; give card`
+	if got := call("room_back", nil); got != want {
+		t.Errorf("from the title:\ngot  %s\nwant %s", got, want)
+	}
+	if got := call("room_back", map[string]any{"card": "title"}); !strings.Contains(got, `"title" is not one of them`) {
+		t.Errorf("card title: %s", got)
+	}
+	got := call("room_back", map[string]any{"card": "cave"})
+	if fmt.Sprint(field(t, got, "notes")) != "[Leaving Cave]" || field(t, got, "card") != "title" {
+		t.Errorf("from the cave: %s", got)
+	}
+	// Without card, it is pressed where the agent is.
+	call("open_card", map[string]any{"card": "beach"})
+	if got := call("room_back", nil); fmt.Sprint(field(t, got, "notes")) != "[Leaving The Beach]" {
+		t.Errorf("from the beach: %s", got)
+	}
+	if got := call("room_back", map[string]any{"key": 1}); got != "error: bad arguments: a card's button takes no key" {
+		t.Errorf("with a key: %s", got)
+	}
+
+	// describe_stack lists the tool on each card that has the button.
+	got = call("describe_stack", nil)
+	var d struct {
+		Cards []struct {
+			ID    string   `json:"id"`
+			Tools []string `json:"tools"`
+		} `json:"cards"`
+	}
+	json.Unmarshal([]byte(got), &d)
+	if fmt.Sprint(d.Cards) != "[{beach [room_back]} {cave [room_back]} {title []}]" {
+		t.Errorf("cards = %v", d.Cards)
 	}
 }

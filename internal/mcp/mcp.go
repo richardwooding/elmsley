@@ -379,7 +379,9 @@ func (h *handlers) describe() description {
 			}
 		}
 		for i := range d.Cards {
-			if a.Card != nil && d.Cards[i].ID == a.Card.ID {
+			onCard := a.Card != nil && d.Cards[i].ID == a.Card.ID
+			onShared := a.Background != nil && !a.Background.IsBound() && s.Card(d.Cards[i].ID).Background == a.Background.ID
+			if onCard || onShared {
 				d.Cards[i].Tools = append(d.Cards[i].Tools, name)
 			}
 		}

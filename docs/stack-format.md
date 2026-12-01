@@ -68,8 +68,10 @@ then offers:
   records of each bound background;
 - with `records: write`, also tools to create, update and delete them, which
   save as a person does, so `beforeSave` can refuse a change;
-- for each entry in `actions`, a tool that presses that button, on a record of
-  its bound background (given by key) or on its card. An entry is a part ID,
+- for each entry in `actions`, a tool that presses that button: on a record of
+  its bound background (given by key), on its card, or, for a button on an
+  unbound background, on whichever card using that background the agent names
+  (`card`) or is on. An entry is a part ID,
   or `owner/part` (a card or background ID, then the part) where the ID alone
   is used in more than one place. A stack with actions also offers
   `open_card`, which goes to a card or record so the agent can look before it

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"sync"
 
@@ -633,11 +634,24 @@ func (h *handlers) actionTool(a stack.Action) tool {
 	}
 	required := []string{}
 	var desc string
-	if b := a.Background; b != nil {
+	bound := a.Background != nil && a.Background.IsBound()
+	shared := a.Background != nil && !bound // on every card using the background
+	switch {
+	case bound:
+		b := a.Background
 		props["key"] = keySchema(b)
 		required = append(required, "key")
 		desc = fmt.Sprintf("Press the %q button on %s with the given %s, as a person would; this runs the button's script.", label, theName(b.Name, "record"), b.Key)
-	} else {
+	case shared:
+		cards := cardsUsing(h.rt.Stack(), a.Background.ID)
+		card := map[string]any{"type": "string", "description": "The card to press it on; default: the card you are on"}
+		if len(cards) > 0 {
+			card["enum"] = cards
+		}
+		props["card"] = card
+		desc = fmt.Sprintf("Press the %q button, which every card using the %s background has, as a person would; this runs the button's script. "+
+			"It is pressed on the card you are on, or on the card given.", label, a.Background.Name)
+	default:
 		desc = fmt.Sprintf("Press the %q button on %s, as a person would; this runs the button's script.", label, theName(a.Card.Name, "card"))
 	}
 	desc += " If the session is already there, the card is not opened again. Returns what the script said and where it left things."
@@ -652,20 +666,25 @@ func (h *handlers) actionTool(a stack.Action) tool {
 		run: h.wrap(name, func(ctx context.Context, req *sdk.CallToolRequest, raw json.RawMessage) (any, error) {
 			var args struct {
 				dialogArgs
-				Key json.RawMessage `json:"key"`
+				Key  json.RawMessage `json:"key"`
+				Card *string         `json:"card"`
 			}
 			if err := decodeStrict(raw, &args); err != nil {
 				return nil, err
 			}
 			var key interp.Value
-			if b := a.Background; b != nil {
-				k, err := keyValue(b, args.Key)
+			switch {
+			case bound:
+				k, err := keyValue(a.Background, args.Key)
 				if err != nil {
 					return nil, err
 				}
 				key = k
-			} else if args.Key != nil {
+			case args.Key != nil:
 				return nil, errors.New("bad arguments: a card's button takes no key")
+			}
+			if args.Card != nil && !shared {
+				return nil, errors.New("bad arguments: this button is on one place, so it takes no card")
 			}
 			return h.act(ctx, req, args.dialogArgs, func(s *runtime.Session) error {
 				// Go to the button's card or record only if the session is
@@ -673,10 +692,31 @@ func (h *handlers) actionTool(a stack.Action) tool {
 				// re-open the card, and openCard may set up or reset state.
 				bg, card, rec, _ := s.Here()
 				switch {
-				case a.Background != nil:
+				case bound:
 					here := rec != nil && bg != nil && bg.ID == a.Background.ID && interp.Equal(rec.Get(a.Background.Key), key)
 					if !here {
 						if err := s.GoToRecord(ctx, a.Background.ID, key); err != nil {
+							return err
+						}
+					}
+				case shared:
+					cards := cardsUsing(h.rt.Stack(), a.Background.ID)
+					target := ""
+					if args.Card != nil {
+						target = *args.Card
+					} else if card != nil {
+						target = card.ID
+					}
+					if !slices.Contains(cards, target) {
+						where := "you are not on one of them"
+						if args.Card != nil {
+							where = fmt.Sprintf("%q is not one of them", target)
+						}
+						return fmt.Errorf("the %q button is on the cards using the %s background (%s), and %s; give card",
+							label, a.Background.Name, strings.Join(cards, ", "), where)
+					}
+					if card == nil || card.ID != target {
+						if err := s.GoToCard(ctx, target); err != nil {
 							return err
 						}
 					}
@@ -689,6 +729,17 @@ func (h *handlers) actionTool(a stack.Action) tool {
 			})
 		}),
 	}
+}
+
+// cardsUsing lists the IDs of the cards that use a background.
+func cardsUsing(s *stack.Stack, background string) []string {
+	var ids []string
+	for _, c := range s.Cards {
+		if c.Background == background {
+			ids = append(ids, c.ID)
+		}
+	}
+	return ids
 }
 
 // theName is "the Refunds card", or "The Jetty card" for a name that

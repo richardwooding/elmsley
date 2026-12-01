@@ -65,7 +65,7 @@ func (s *Stack) MCPActions() []Action {
 	}
 	var out []Action
 	for _, name := range s.MCP.Actions {
-		if found := s.findButtons(name); len(found) == 1 && found[0].Part.Kind == "button" {
+		if found := s.FindActions(name); len(found) == 1 && found[0].Part.Kind == "button" {
 			out = append(out, found[0])
 		}
 	}
@@ -73,7 +73,7 @@ func (s *Stack) MCPActions() []Action {
 }
 
 // findButtons finds the parts an action entry names.
-func (s *Stack) findButtons(name string) []Action {
+func (s *Stack) FindActions(name string) []Action {
 	owner, id, qualified := strings.Cut(name, "/")
 	if !qualified {
 		owner, id = "", name

@@ -241,7 +241,6 @@ func TestValidation(t *testing.T) {
 		{"mcp action ambiguous", mcpStack("mcp:\n  actions: [go]\n"), `stack.yaml: mcp: action "go" is ambiguous; write one of b/go, u/go, c/go`},
 		{"mcp action not a button", mcpStack("mcp:\n  actions: [b/title]\n"), `stack.yaml: mcp: action "b/title" is a field, not a button`},
 		{"mcp action twice", mcpStack("mcp:\n  actions: [b/go, b/go]\n"), `stack.yaml: mcp: action "b/go" is listed twice`},
-		{"mcp action on unbound background", mcpStack("mcp:\n  actions: [u/go]\n"), `stack.yaml: mcp: action "u/go" is on background u, which has no records`},
 
 		{"missing background.yaml", map[string]string{"stack.yaml": "name: S\n", "backgrounds/b/notes.txt": "x"}, "backgrounds/b/background.yaml: missing"},
 		{"bad background ID", map[string]string{"stack.yaml": "name: S\n", "backgrounds/Big_One/background.yaml": "name: B\n"}, `background ID "Big_One" must be lower-case kebab-case`},

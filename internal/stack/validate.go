@@ -60,7 +60,7 @@ func (v *validator) stack() {
 		}
 		seen := map[*Part]bool{}
 		for _, name := range m.Actions {
-			found := v.s.findButtons(name)
+			found := v.s.FindActions(name)
 			switch {
 			case len(found) == 0:
 				v.errorf(file, "mcp: action %q names no part", name)
@@ -74,8 +74,6 @@ func (v *validator) stack() {
 				v.errorf(file, "mcp: action %q is a %s, not a button", name, found[0].Part.Kind)
 			case seen[found[0].Part]:
 				v.errorf(file, "mcp: action %q is listed twice", name)
-			case found[0].Background != nil && !found[0].Background.IsBound():
-				v.errorf(file, "mcp: action %q is on background %s, which has no records; only buttons on a bound background or on a card can be actions", name, found[0].Background.ID)
 			}
 			if len(found) == 1 {
 				seen[found[0].Part] = true
