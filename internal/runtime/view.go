@@ -18,6 +18,7 @@ type View struct {
 	Background string     `json:"background,omitempty"`
 	Card       string     `json:"card,omitempty"` // the card's ID; empty on a record
 	Position   int        `json:"position"`       // 1-based; 0 for a new, unsaved record
+	Key        string     `json:"key,omitempty"`  // the record's key, as text; empty on a card or new record
 	Count      int        `json:"count"`
 	Columns    int        `json:"columns"`
 	Dirty      bool       `json:"dirty"`          // the record has unsaved changes
@@ -190,6 +191,9 @@ func (s *Session) View(ctx context.Context) (*View, error) {
 		v.None = s.record == nil
 		v.New = s.record != nil && v.Position == 0
 		v.Dirty = s.record != nil && !interp.Equal(s.record, s.saved)
+		if s.record != nil && !v.New {
+			v.Key = interp.FormatText(s.saved.Get(s.bg.Key))
+		}
 	}
 
 	for _, c := range s.v.cards {

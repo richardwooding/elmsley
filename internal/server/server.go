@@ -13,6 +13,7 @@
 //	{"type":"change", "part":"amount", "value":"150"}
 //	{"type":"go",     "dir":"next"}          next | previous | first | last
 //	{"type":"go",     "card":"dashboard"}    a card, or a bound background's ID
+//	{"type":"go",     "card":"refund-request", "key":"4"}   that record (key as text)
 //	{"type":"save"} {"type":"revert"} {"type":"new"} {"type":"delete"}
 //	{"type":"answer", "id":3, "ok":true, "value":"text"}   reply to a dialog
 //
@@ -174,6 +175,7 @@ type inMsg struct {
 	Value       any       `json:"value,omitempty"`
 	Dir         string    `json:"dir,omitempty"`
 	Card        string    `json:"card,omitempty"`
+	Key         string    `json:"key,omitempty"` // go: a record of the background named by card
 	ID          int       `json:"id,omitempty"`
 	OK          bool      `json:"ok,omitempty"`
 }
@@ -494,6 +496,15 @@ func (s *Server) refreshOthers(except *conn) {
 	}
 }
 
+// CloseSessions closes every browser's connection, saying the server is
+// going away; browsers reconnect when it is back, at the card they were on.
+// http.Server.Shutdown does not close WebSockets, so serve calls this first.
+func (s *Server) CloseSessions() {
+	for _, c := range s.connList() {
+		c.ws.Close(websocket.StatusGoingAway, "the server is stopping")
+	}
+}
+
 func (s *Server) connList() []*conn {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -521,6 +532,9 @@ func handle(ctx context.Context, sess *runtime.Session, m inMsg) error {
 	case "change":
 		return sess.Change(ctx, m.Part, m.Value)
 	case "go":
+		if m.Card != "" && m.Key != "" {
+			return sess.GoToRecordKey(ctx, m.Card, m.Key)
+		}
 		if m.Card != "" {
 			return sess.GoToCard(ctx, m.Card)
 		}

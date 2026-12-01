@@ -45,6 +45,8 @@ export interface View {
   kind: "card" | "record";
   background?: string;
   position: number;
+  /** The record's key, as text; absent on a card or a new record. */
+  key?: string;
   count: number;
   columns: number;
   dirty: boolean;
@@ -185,7 +187,7 @@ export type ClientMsg =
   | { type: "click"; part: string; row?: number }
   | { type: "change"; part: string; value: unknown }
   | { type: "go"; dir: Direction }
-  | { type: "go"; card: string }
+  | { type: "go"; card: string; key?: string }
   | { type: "save" | "revert" | "new" | "delete" }
   | { type: "answer"; id: number; ok: boolean; value?: string }
   | { type: "editStart" | "editStop" | "undo" | "redo" }

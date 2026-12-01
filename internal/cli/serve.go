@@ -141,6 +141,7 @@ func serveCmd(ctx context.Context, args []string, stdout, stderr io.Writer) int 
 	case <-ctx.Done():
 		shutdown, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()
+		srv.CloseSessions()
 		hs.Shutdown(shutdown)
 		return exitOK
 	}

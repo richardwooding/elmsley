@@ -416,6 +416,23 @@ func (s *Session) GoToRecord(ctx context.Context, background string, key interp.
 	return s.Go(ctx, ast.GoTo, r)
 }
 
+// GoToRecordKey goes to a record by its key written as text, as in a link
+// (#refund-request/4): the text is read as the key field's type.
+func (s *Session) GoToRecordKey(ctx context.Context, background, key string) error {
+	if err := s.sync(ctx); err != nil {
+		return err
+	}
+	bg := s.v.stack.Background(background)
+	if bg == nil || !bg.IsBound() {
+		return fmt.Errorf("no background %q bound to a data source", background)
+	}
+	k, err := fromInput(key, bg.Field(bg.Key))
+	if err != nil {
+		return err
+	}
+	return s.GoToRecord(ctx, background, k)
+}
+
 // SetFields stages new values on the record being edited, as typing into
 // its fields would, but without sending change messages. The values must
 // already have their fields' types; save writes them.

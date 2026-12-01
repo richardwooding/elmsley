@@ -42,6 +42,7 @@ type env struct {
 	url string
 	dir string // the stack's directory, a copy of examples/refunds
 	ed  *edit.Editor
+	srv *server.Server
 }
 
 // start serves a copy of the refunds example (editable, with an AI client
@@ -104,7 +105,7 @@ func start(t *testing.T, replies ...string) *env {
 			chromedp.Call(ctx, page.HandleJavaScriptDialog, page.HandleJavaScriptDialogParams{Accept: true})
 		}
 	}()
-	return &env{t: t, ctx: ctx, url: ts.URL, dir: dir, ed: ed}
+	return &env{t: t, ctx: ctx, url: ts.URL, dir: dir, ed: ed, srv: srv}
 }
 
 func copyExample(t *testing.T) string {
@@ -282,8 +283,9 @@ func TestBrowse(t *testing.T) {
 	e.waitText(".position", "2 of 4")
 	e.run(chromedp.KeyEvent(kb.ArrowLeft))
 	e.waitText(".position", "1 of 4")
+	// The address names the record, so it can be shared.
 	hash := eval[string](e, `location.hash`)
-	if hash != "#refund-request" {
+	if hash != "#refund-request/1" {
 		t.Errorf("hash = %q", hash)
 	}
 
@@ -864,6 +866,31 @@ func TestLogo(t *testing.T) {
 		}
 	}
 	e.screenshot(".topbar", "topbar-logo")
+}
+
+// A skeleton shows until the first view; losing the connection says so and
+// makes the card inert; reconnecting comes back to the same record
+// (issue #46).
+func TestConnectionStates(t *testing.T) {
+	e := start(t)
+	e.run(chromedp.Navigate(e.url + "/#refund-request/2"))
+	// A link names a record by its key.
+	e.waitFor(`document.querySelector(".title")?.textContent === "Refund Request" && location.hash === "#refund-request/2"`)
+	if got := e.text(".position"); got != "2 of 4" {
+		t.Errorf("record 2 is at %s", got)
+	}
+	if eval[bool](e, `document.querySelector(".grid").classList.contains("loading") || !!document.querySelector(".skeleton")`) {
+		t.Error("the skeleton should be gone once the view is drawn")
+	}
+	e.srv.CloseSessions()
+	e.waitFor(`document.body.classList.contains("disconnected") && document.querySelector("main").inert`)
+	if got := e.text(".status"); !strings.HasPrefix(got, "Connection lost. Reconnecting") {
+		t.Errorf("status = %q", got)
+	}
+	e.screenshot("body", "disconnected")
+	// It reconnects by itself, at the same record.
+	e.waitFor(`!document.body.classList.contains("disconnected") && !document.querySelector("main").inert`)
+	e.waitFor(`document.querySelector(".position")?.textContent === "2 of 4" && location.hash === "#refund-request/2"`)
 }
 
 func TestScriptEditor(t *testing.T) {

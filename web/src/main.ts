@@ -26,17 +26,17 @@ function connect(): void {
   socket = ws;
   ws.addEventListener("open", () => {
     retries = 0;
-    renderer.setStatus("");
-    // A link like /#refund-request opens that card (or those records).
-    const target = decodeURIComponent(location.hash.slice(1));
-    if (target) send({ type: "go", card: target });
+    renderer.setConnected(true);
+    // A link like /#refund-request opens that card (or those records), and
+    // /#refund-request/4 that record; after a reconnect, where the person was.
+    goToHash();
     // ?edit opens straight into edit mode.
     if (new URLSearchParams(location.search).has("edit")) send({ type: "editStart" });
   });
   ws.addEventListener("message", (e) => receive(JSON.parse(String(e.data)) as ServerMsg));
   ws.addEventListener("close", () => {
     if (socket !== ws) return;
-    renderer.setStatus("Connection lost. Reconnecting…");
+    renderer.setConnected(false);
     const delay = Math.min(500 * 2 ** retries++, 10_000);
     setTimeout(connect, delay);
   });
@@ -44,10 +44,17 @@ function connect(): void {
 
 // Following a link or editing the address to another #card goes there. (The
 // client's own history.replaceState does not fire hashchange.)
-window.addEventListener("hashchange", () => {
-  const target = decodeURIComponent(location.hash.slice(1));
-  if (target) send({ type: "go", card: target });
-});
+window.addEventListener("hashchange", goToHash);
+
+/** goToHash goes to the card, or record, the address names. */
+function goToHash(): void {
+  const hash = location.hash.slice(1);
+  if (!hash) return;
+  const [card, ...key] = hash.split("/");
+  const m: ClientMsg = { type: "go", card: decodeURIComponent(card) };
+  if (key.length) m.key = decodeURIComponent(key.join("/"));
+  send(m);
+}
 
 function receive(m: ServerMsg): void {
   switch (m.type) {
@@ -55,7 +62,10 @@ function receive(m: ServerMsg): void {
       renderer.render(m.view);
       // Keep the address shareable: it names the current card or records.
       const current = m.view.nav?.find((n) => n.current);
-      if (current) history.replaceState(null, "", `#${encodeURIComponent(current.id)}`);
+      if (current) {
+        const key = m.view.kind === "record" && m.view.key ? `/${encodeURIComponent(m.view.key)}` : "";
+        history.replaceState(null, "", `#${encodeURIComponent(current.id)}${key}`);
+      }
       break;
     }
     case "notify":

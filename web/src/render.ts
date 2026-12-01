@@ -27,7 +27,8 @@ export class Renderer {
   readonly toolbar = el("div", { class: "topbar-actions" });
   readonly side = el("aside", { class: "inspector", hidden: "", "aria-label": "Inspector" });
   private readonly empty = el("div", { class: "empty", hidden: "" });
-  private readonly status = el("div", { class: "status", hidden: "" });
+  private readonly status = el("div", { class: "status", role: "status", hidden: "" });
+  private readonly main = el("main", { class: "main", id: "main", tabindex: "-1" });
   // Announces moving to another card or record to screen readers.
   private readonly announcer = el("div", { class: "sr-only", role: "status", "aria-live": "polite" });
   private location = "";
@@ -41,24 +42,49 @@ export class Renderer {
   onRendered: ((v: View) => void) | null = null;
 
   constructor(root: HTMLElement, private readonly send: Send) {
+    this.main.append(
+      el("section", { class: "card-head" }, el("div", { class: "heading" }, this.title, this.position, this.dirty), this.actions),
+      this.grid,
+      this.empty,
+    );
+    // Until the first view arrives, a skeleton of a card.
+    this.grid.classList.add("loading");
+    this.grid.setAttribute("aria-busy", "true");
+    this.grid.append(
+      ...[
+        [1, 1, 12, 1],
+        [2, 1, 8, 4],
+        [2, 9, 4, 4],
+        [6, 1, 4, 1],
+        [6, 5, 4, 1],
+      ].map(([row, col, span, height]) => {
+        const b = el("div", { class: "skeleton", "aria-hidden": "true" });
+        b.style.gridColumn = `${col} / span ${span}`;
+        b.style.gridRow = `${row} / span ${height}`;
+        return b;
+      }),
+    );
     root.append(
       el("a", { class: "skip-link", href: "#main" }, "Skip to card"),
       el("header", { class: "topbar" }, el("div", { class: "brand" }, el("img", { class: "logo", src: "logo.svg", alt: "", width: "22", height: "22" }), this.stackName), this.nav, this.toolbar, themeControl()),
+      this.status,
       el(
         "div",
         { class: "layout" },
-        el(
-          "main",
-          { class: "main", id: "main", tabindex: "-1" },
-          el("section", { class: "card-head" }, el("div", { class: "heading" }, this.title, this.position, this.dirty), this.actions),
-          this.grid,
-          this.empty,
-        ),
+        this.main,
         this.side,
       ),
-      this.status,
       this.announcer,
     );
+  }
+
+  /** setConnected shows whether the server is reachable: while it isn't,
+   *  the card and inspector can't be used and a banner says why. */
+  setConnected(connected: boolean): void {
+    this.main.inert = !connected;
+    this.side.inert = !connected;
+    document.body.classList.toggle("disconnected", !connected);
+    this.setStatus(connected ? "" : "Connection lost. Reconnecting… The card will come back as it was.");
   }
 
   setStatus(text: string): void {
@@ -92,6 +118,8 @@ export class Renderer {
       this.scope = scope;
       this.parts.clear();
       this.grid.replaceChildren();
+      this.grid.classList.remove("loading");
+      this.grid.removeAttribute("aria-busy");
     }
     this.grid.style.setProperty("--columns", String(v.columns));
 
