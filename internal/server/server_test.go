@@ -287,3 +287,24 @@ func TestAssetsAndOrigin(t *testing.T) {
 		t.Errorf("cross-origin dial: err=%v status=%v", err, resp)
 	}
 }
+
+// Every response carries the security headers (issue #39).
+func TestSecurityHeaders(t *testing.T) {
+	ts := startServer(t)
+	for _, path := range []string{"/", "/index.html", "/nope", "/ws"} {
+		resp, err := http.Get(ts.URL + path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		resp.Body.Close()
+		h := resp.Header
+		if h.Get("Content-Security-Policy") != contentPolicy || h.Get("X-Content-Type-Options") != "nosniff" || h.Get("Referrer-Policy") != "no-referrer" {
+			t.Errorf("%s: headers %v", path, h)
+		}
+	}
+	for _, want := range []string{"script-src 'self'", "frame-ancestors 'none'", "img-src 'self' https: data:"} {
+		if !strings.Contains(contentPolicy, want) {
+			t.Errorf("policy lacks %s", want)
+		}
+	}
+}

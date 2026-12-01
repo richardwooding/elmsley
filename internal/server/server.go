@@ -110,7 +110,23 @@ func New(rt *runtime.Runtime, opts Options) *Server {
 	return s
 }
 
-func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) { s.mux.ServeHTTP(w, r) }
+// contentPolicy is the Content-Security-Policy of every response. The client
+// is one script and one stylesheet from this server, so nothing inline runs.
+// Pictures and media may come from the stack (self) or any https: site, as
+// image parts allow; embeds frame http: and https: pages, as their url may
+// be (sandboxed by the client);
+// and no other site may frame Elmsley.
+const contentPolicy = "default-src 'self'; script-src 'self'; style-src 'self'; " +
+	"img-src 'self' https: data:; media-src 'self' https:; frame-src http: https:; " +
+	"connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'"
+
+func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	h := w.Header()
+	h.Set("Content-Security-Policy", contentPolicy)
+	h.Set("X-Content-Type-Options", "nosniff")
+	h.Set("Referrer-Policy", "no-referrer")
+	s.mux.ServeHTTP(w, r)
+}
 
 // inMsg is any message from the browser.
 type inMsg struct {

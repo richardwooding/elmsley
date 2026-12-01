@@ -70,7 +70,7 @@ go run ./cmd/elmsley mcp examples/refunds                      # MCP server on s
 **Server** (`internal/server`): one WebSocket and one `Session` per tab. The JSON protocol is documented in the package doc comment.
 - A reader goroutine routes dialog answers and `aiCancel` directly. A processing goroutine handles events one at a time and sends a fresh view after each, so a script can block on `ask`/`confirm` while its answer is read.
 - Edits trigger `refreshOthers`.
-- Cross-origin WebSocket connections are refused.
+- Cross-origin WebSocket connections are refused. Every response carries a strict Content-Security-Policy (`contentPolicy`: no inline script or style, so client code may change styles only through the DOM), `nosniff` and `no-referrer`.
 
 **Web client** (`web/src`): plain TypeScript.
 - `render.ts` updates parts in place by ID, so typing never loses focus.
