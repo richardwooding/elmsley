@@ -300,7 +300,7 @@ func TestBrowse(t *testing.T) {
 	e.waitFor(`!!document.querySelector("dialog[open] .dialog-input")`)
 	e.run(chromedp.SendKeys(css(`dialog[open] .dialog-input`), "Customer withdrew it"))
 	e.click("OK")
-	e.waitFor(`[...document.querySelectorAll(".toast")].some(t => t.textContent === "Refund rejected")`)
+	e.waitFor(`[...document.querySelectorAll(".toast-text")].some(t => t.textContent === "Refund rejected")`)
 	e.waitFor(`document.querySelector("#part-status").value === "rejected"`)
 
 	// A deep link opens that card directly.
@@ -367,6 +367,7 @@ func TestEditMode(t *testing.T) {
 
 	// Delete removes it (after confirming).
 	e.run(chromedp.Click(css(`[data-part="button"] .edit-overlay`)), chromedp.KeyEvent(kb.Delete))
+	e.confirm("Delete part")
 	e.eventually("the part deleted", func(s *stack.Stack) bool { return part(s.Card("dashboard").Parts, "button") == nil })
 	e.waitFor(`!document.querySelector('[data-part="button"]')`)
 
@@ -450,7 +451,7 @@ func TestEmbed(t *testing.T) {
 
 	// An address that is not http(s) is refused and nothing changes.
 	e.typeInto(`.inspector input[type="url"]`, "javascript:alert(1)")
-	e.waitFor(`[...document.querySelectorAll(".toast")].some(t => t.textContent.includes("http"))`)
+	e.waitFor(`[...document.querySelectorAll(".toast-text")].some(t => t.textContent.includes("http"))`)
 	if s, _ := stack.Load(e.dir); part(s.Card("dashboard").Parts, "embed").Props["url"] != page.URL {
 		t.Error("a javascript: address was saved")
 	}
@@ -495,7 +496,7 @@ func TestUndo(t *testing.T) {
 	e.waitFor(`document.querySelector(".topbar-actions button").title.startsWith('Undo: Add button "Button"')`)
 	e.run(chromedp.KeyEvent("z", chromedp.KeyModifiers(chromedp.ModifierCtrl)))
 	e.eventually("the button undone", func(s *stack.Stack) bool { return part(s.Card("dashboard").Parts, "button") == nil })
-	e.waitFor(`[...document.querySelectorAll(".toast")].some(t => t.textContent === 'Undid: Add button "Button" to card dashboard')`)
+	e.waitFor(`[...document.querySelectorAll(".toast-text")].some(t => t.textContent === 'Undid: Add button "Button" to card dashboard')`)
 	e.waitFor(`!document.querySelector('[data-part="button"]')`)
 
 	// Redo puts it back.
@@ -538,6 +539,7 @@ func TestSchemaEditing(t *testing.T) {
 	eval[bool](e, `(() => { const d = [...document.querySelectorAll(".inspector details.field-item")].find(d => d.querySelector(".field-name").textContent === "memo"); d.open = true; return true })()`)
 	e.waitFor(`[...document.querySelectorAll(".inspector details.field-item[open] button")].some(b => b.textContent === "Delete field")`)
 	eval[bool](e, `(() => { [...document.querySelectorAll(".inspector details.field-item[open] button")].find(b => b.textContent === "Delete field").click(); return true })()`)
+	e.confirm("Delete field")
 	e.eventually("the field deleted", func(s *stack.Stack) bool { return s.Background("refund-request").Field("memo") == nil })
 
 	// Add a data source.
@@ -605,7 +607,16 @@ func TestEmailTemplates(t *testing.T) {
 	e.run(chromedp.Click(css(`.inspector [data-key="email:approved"]`)))
 	e.waitFor(`document.querySelector("dialog[open] .email-body")?.value === "We refunded {{amount}}."`)
 	e.run(chromedp.Click(css(`dialog[open] .btn-danger`)))
+	e.confirm("Delete template")
 	e.eventually("the template deleted", func(s *stack.Stack) bool { return s.Email("approved") == nil })
+}
+
+// confirm presses the confirming button of the dialog asking before a
+// destructive action, checking what it says it will do.
+func (e *env) confirm(okLabel string) {
+	e.t.Helper()
+	e.waitFor(`[...document.querySelectorAll("dialog[open] .btn-danger-fill")].some(b => b.textContent === "` + okLabel + `")`)
+	eval[bool](e, `(() => { [...document.querySelectorAll("dialog[open] .btn-danger-fill")].find(b => b.textContent === "`+okLabel+`").click(); return true })()`)
 }
 
 // setUp applies edits to the stack before the page loads.
@@ -941,6 +952,7 @@ func TestEmptyStates(t *testing.T) {
 	// Delete every refund (each asks first; the test accepts).
 	for i := 4; i > 0; i-- {
 		e.click("Delete")
+		e.confirm("Delete record")
 		if i > 1 {
 			e.waitFor(fmt.Sprintf(`document.querySelector(".position")?.textContent.endsWith("of %d")`, i-1))
 		}
@@ -953,6 +965,44 @@ func TestEmptyStates(t *testing.T) {
 	e.run(chromedp.Click(css(".empty button")))
 	e.waitText(".position", "New record")
 	e.waitFor(`document.querySelector(".empty").hidden`)
+}
+
+// Toasts can be closed and errors stay; dialogs have titles, start a
+// destructive one on Cancel, and give focus back (issue #50).
+func TestToastsAndDialogs(t *testing.T) {
+	e := start(t)
+	e.run(chromedp.Navigate(e.url + "/#refund-request/1"))
+	e.waitText(".position", "1 of 4")
+	// Going somewhere that doesn't exist is an error, which stays until closed.
+	e.run(chromedp.Navigate(e.url + "/#nowhere"))
+	e.waitFor(`!!document.querySelector(".toast-error")`)
+	if role := eval[string](e, `document.querySelector(".toast-error").getAttribute("role")`); role != "alert" {
+		t.Errorf("error toast role = %q", role)
+	}
+	time.Sleep(5500 * time.Millisecond) // longer than information stays
+	e.run(chromedp.Click(css(".toast-error .toast-close")))
+	e.waitFor(`!document.querySelector(".toast-error")`)
+
+	// Deleting a record asks in a titled dialog, starting on Cancel.
+	e.run(chromedp.Navigate(e.url + "/#refund-request/1"))
+	e.waitText(".position", "1 of 4")
+	eval[bool](e, `(() => { [...document.querySelectorAll(".actions button")].find(b => b.textContent === "Delete").focus(); return true })()`)
+	eval[bool](e, `(() => { document.activeElement.click(); return true })()`)
+	e.waitFor(`!!document.querySelector("dialog[open] .dialog-title")`)
+	if got := e.text("dialog[open] .dialog-title"); got != "Delete this record?" {
+		t.Errorf("title = %q", got)
+	}
+	e.screenshot("dialog[open]", "delete-dialog")
+	if got := eval[string](e, `document.activeElement.textContent`); got != "Cancel" {
+		t.Errorf("focus starts on %q", got)
+	}
+	e.run(chromedp.KeyEvent(kb.Escape))
+	e.waitFor(`!document.querySelector("dialog[open]")`)
+	// Focus is back on the button that opened it, and nothing was deleted.
+	if got := eval[string](e, `document.activeElement.textContent`); got != "Delete" {
+		t.Errorf("focus after the dialog is on %q", got)
+	}
+	e.waitText(".position", "1 of 4")
 }
 
 func TestScriptEditor(t *testing.T) {

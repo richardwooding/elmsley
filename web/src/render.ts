@@ -5,7 +5,7 @@ import { mountChart } from "./chart";
 import type { ClientMsg, Direction, NavItem, PartView, View } from "./protocol";
 import { applyAccent } from "./accent";
 import { setStackTheme, themeControl } from "./theme";
-import { el } from "./ui";
+import { confirmDanger, el } from "./ui";
 
 type Send = (m: ClientMsg) => void;
 
@@ -192,8 +192,8 @@ export class Renderer {
     };
     const action = (type: "save" | "revert" | "new" | "delete", label: string, cls = "btn") => {
       const b = el("button", { type: "button", class: cls }, label);
-      b.addEventListener("click", () => {
-        if (type === "delete" && !window.confirm("Delete this record?")) return;
+      b.addEventListener("click", async () => {
+        if (type === "delete" && !(await confirmDanger("Delete this record?", `It is removed for everyone, and this can't be undone.`, "Delete record"))) return;
         this.send({ type });
       });
       return b;

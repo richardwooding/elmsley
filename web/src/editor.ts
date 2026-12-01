@@ -6,7 +6,7 @@
 import { type Mark, renderCode } from "./highlight";
 import type { AIResult, ClientMsg, EmailTemplate, FieldInfo, Diagnostic, EditOp, EditorState, Outcome, PartChanges, PartView, Proposal, Usage, View } from "./protocol";
 import type { Renderer } from "./render";
-import { dialog, el, toast } from "./ui";
+import { confirmDanger, dialog, el, toast } from "./ui";
 
 type Send = (m: ClientMsg) => void;
 
@@ -362,8 +362,8 @@ export class Editor {
     }
   }
 
-  private deletePart(p: PartView): void {
-    if (window.confirm(`Delete ${p.kind} "${p.label || p.id}"${p.hasScript ? " and its script" : ""}?`)) {
+  private async deletePart(p: PartView): Promise<void> {
+    if (await confirmDanger(`Delete ${p.kind} "${p.label || p.id}"?`, `The part${p.hasScript ? " and its script go" : " goes"} from the stack. You can undo this.`, "Delete part")) {
       this.edit({ op: "deletePart", ...this.owner(p), part: p.id });
       this.selected = null;
     }
@@ -672,8 +672,9 @@ export class Editor {
     const actions = el("div", { class: "insp-actions" }, newCard);
     if (v.kind === "card") {
       const del = el("button", { type: "button", class: "btn btn-danger" }, "Delete card");
-      del.addEventListener("click", () => {
-        if (window.confirm(`Delete the card "${v.title}" and its scripts?`)) this.edit({ op: "deleteCard", card: v.card });
+      del.addEventListener("click", async () => {
+        if (await confirmDanger(`Delete the card "${v.title}"?`, "The card, its parts and its scripts go from the stack. You can undo this.", "Delete card"))
+          this.edit({ op: "deleteCard", card: v.card });
       });
       actions.append(del);
     }
@@ -779,8 +780,9 @@ export class Editor {
       body.push(checks);
       if (f.name !== info.key) {
         const del = el("button", { type: "button", class: "btn btn-danger" }, "Delete field");
-        del.addEventListener("click", () => {
-          if (window.confirm(`Delete the field "${current()}"? Its sample values go too.`)) this.edit({ op: "deleteField", background, field: current() });
+        del.addEventListener("click", async () => {
+          if (await confirmDanger(`Delete the field "${current()}"?`, "Its sample values go too. You can undo this.", "Delete field"))
+            this.edit({ op: "deleteField", background, field: current() });
         });
         body.push(el("div", { class: "insp-actions insp-actions-tight" }, del));
       }
@@ -821,8 +823,9 @@ export class Editor {
     const list = el("ul", { class: "source-list" });
     for (const s of sources) {
       const del = el("button", { type: "button", class: "btn btn-link", "aria-label": `Remove source ${s.name}`, "data-key": `source:${s.name}` }, "Remove");
-      del.addEventListener("click", () => {
-        if (window.confirm(`Remove the source "${s.name}"?`)) this.edit({ op: "setSource", name: s.name });
+      del.addEventListener("click", async () => {
+        if (await confirmDanger(`Remove the source "${s.name}"?`, "Backgrounds bound to it must be unbound first. You can undo this.", "Remove source"))
+          this.edit({ op: "setSource", name: s.name });
       });
       list.append(el("li", {}, el("span", { class: "field-name" }, s.name), el("span", { class: "field-type" }, s.kind), del));
     }
@@ -931,8 +934,8 @@ export class Editor {
     for (const a of assets) {
       const name = a.slice("assets/".length);
       const del = el("button", { type: "button", class: "btn btn-link", "aria-label": `Delete picture ${name}`, "data-key": `asset:${a}` }, "Delete");
-      del.addEventListener("click", () => {
-        if (window.confirm(`Delete the picture ${name}?`)) this.edit({ op: "deleteAsset", name: a });
+      del.addEventListener("click", async () => {
+        if (await confirmDanger(`Delete the picture ${name}?`, "It goes from the stack's assets. You can undo this.", "Delete picture")) this.edit({ op: "deleteAsset", name: a });
       });
       list.append(el("li", {}, el("img", { class: "asset-thumb", src: "/" + a.split("/").map(encodeURIComponent).join("/"), alt: "" }), el("span", { class: "field-name" }, name), del));
     }
@@ -985,8 +988,8 @@ export class Editor {
     const actions = el("div", { class: "dialog-actions" });
     if (!isNew) {
       const del = el("button", { type: "button", class: "btn btn-danger" }, "Delete");
-      del.addEventListener("click", () => {
-        if (!window.confirm(`Delete the email template "${e.name}"?`)) return;
+      del.addEventListener("click", async () => {
+        if (!(await confirmDanger(`Delete the email template "${e.name}"?`, "Scripts that send it will fail until they use another. You can undo this.", "Delete template"))) return;
         this.edit({ op: "deleteEmail", name: e.name });
         d.close();
       });
@@ -1029,12 +1032,19 @@ export class Editor {
     ];
     const access = el("select", { class: "input" }, ...choices.map(([value, label]) => el("option", { value }, label)));
     access.value = records;
-    onCommit(access, () => {
-      if (access.value === "write" && !window.confirm("Let agents create, change and delete records? The stack's own checks (beforeSave) still apply.")) {
-        access.value = records;
-        return;
+    onCommit(access, async () => {
+      const chosen = access.value;
+      if (chosen === "write") {
+        const r = await dialog("confirm", "They can create, change and delete records, acting as the user they connect as. The stack's own checks (beforeSave) still apply.", {
+          title: "Let AI agents change records?",
+          ok: "Let them",
+        });
+        if (!r.ok) {
+          access.value = records;
+          return;
+        }
       }
-      this.edit({ op: "setMCP", mcpSet: { records: access.value as "none" | "read" | "write" } });
+      this.edit({ op: "setMCP", mcpSet: { records: chosen as "none" | "read" | "write" } });
     });
     const out: HTMLElement[] = [
       el("h3", { class: "insp-sub" }, "AI agents (MCP)"),
