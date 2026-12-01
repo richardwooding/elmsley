@@ -106,7 +106,7 @@ end finish
 function closeBooks
   set s to load()
   if s is empty or s.phase is not "docked" then
-    notify "You can only close the books while docked"
+    notify "You can only end the game while docked"
     return
   end if
   if s.day < seasonLength() then
@@ -514,7 +514,7 @@ function arrive s
   append(s.news, "You moor at " & portName(s.port) & ".")
   append(s.news, rumour(s))
   if s.day >= seasonLength() then
-    append(s.news, "It is the last day of the season: sell what you can, then close the books.")
+    append(s.news, "It is the last day of the season: sell what you can, then press Finish and record your score.")
   end if
   checkStranded(s)
 end arrive
@@ -628,55 +628,51 @@ end canSail
 
 function show s
   set table "ledger" to query "captain" order by score desc limit 10
-  if s is empty then
-    set text "status" to "Ballast & Bounty. You captain the cargo airship Wren for one "
-      & seasonLength() & "-day season among five floating islands. Press New game to take command."
-    set text "news" to "Buy cargo where it is cheap, sail it to where it is dear, and finish with "
-      & money(charterTarget()) & " to earn a Guild charter. Mind the squalls and the sky raiders."
-    hideMarket()
+  set playing to s is not empty
+  showSections(playing)
+  set button "pay-toll".visible to playing and s.phase is "encounter"
+  set button "fight".visible to playing and s.phase is "encounter"
+  if not playing then
+    set text "title" to "Ballast & Bounty"
+    set text "news" to "You captain the cargo airship Wren for one " & seasonLength()
+      & "-day season among five floating islands. Buy cargo where it is cheap, sail it to "
+      & "where it is dear, and finish with " & money(charterTarget())
+      & " to earn a Guild charter. Mind the squalls and the sky raiders. "
+      & "Press New game to take command."
+    set button "new-game".enabled to true
     return
   end if
 
-  set place to "docked at " & portName(s.port)
+  set place to "Docked at " & portName(s.port)
   if s.phase is "encounter" then
-    set place to "held up by raiders on the way to " & portName(s.dest)
+    set place to "Held up by raiders on the way to " & portName(s.dest)
   else if s.outcome is "wrecked" then
-    set place to "wrecked on the way to " & portName(s.dest)
+    set place to "Wrecked on the way to " & portName(s.dest)
   else if s.phase is "over" then
-    set place to "season over at " & portName(s.port)
+    set place to "Season over at " & portName(s.port)
   end if
-  set text "status" to "Captain " & s.captain & " · Day " & s.day & " of " & seasonLength() & " · "
-    & place & " · Purse " & money(s.cash) & " · Hull " & s.hull & "% · Hold "
-    & cargoCount(s) & "/" & s.hold & " · Goal " & money(charterTarget())
+  set text "title" to "Captain " & s.captain & " of the Wren · goal " & money(charterTarget())
+  set text "day" to "Day " & s.day & " of " & seasonLength()
+  set text "place" to place
+  set text "purse" to "Purse " & money(s.cash)
+  set text "hull" to "Hull " & s.hull & "%"
+  set text "hold" to "Hold " & cargoCount(s) & " of " & s.hold
   set text "news" to text.join(s.news, " ")
-
   set docked to s.phase is "docked"
-  set text "tea-info" to goodLine(s, "tea")
-  set text "copper-info" to goodLine(s, "copper")
-  set text "orchids-info" to goodLine(s, "orchids")
-  set text "clockwork-info" to goodLine(s, "clockwork")
-  set text "salt-info" to goodLine(s, "salt")
-  set button "buy-tea".enabled to docked
-  set button "buy-copper".enabled to docked
-  set button "buy-orchids".enabled to docked
-  set button "buy-clockwork".enabled to docked
-  set button "buy-salt".enabled to docked
-  set button "sell-tea".enabled to docked and s.cargo.tea > 0
-  set button "sell-copper".enabled to docked and s.cargo.copper > 0
-  set button "sell-orchids".enabled to docked and s.cargo.orchids > 0
-  set button "sell-clockwork".enabled to docked and s.cargo.clockwork > 0
-  set button "sell-salt".enabled to docked and s.cargo.salt > 0
-
-  set button "sail-halcyon".label to sailLabel(s, "halcyon")
-  set button "sail-cinderreach".label to sailLabel(s, "cinderreach")
-  set button "sail-ironspire".label to sailLabel(s, "ironspire")
-  set button "sail-gullhaven".label to sailLabel(s, "gullhaven")
-  set button "sail-mistfall".label to sailLabel(s, "mistfall")
-  set button "sail-halcyon".enabled to canSail(s, "halcyon")
-  set button "sail-cinderreach".enabled to canSail(s, "cinderreach")
-  set button "sail-ironspire".enabled to canSail(s, "ironspire")
-  set button "sail-gullhaven".enabled to canSail(s, "gullhaven")
-  set button "sail-mistfall".enabled to canSail(s, "mistfall")
+  if docked then
+    set text "market-title" to "Market at " & portName(s.port)
+  else
+    set text "market-title" to "Market (you can trade only in port)"
+  end if
+  repeat for each g in goods()
+    set text named (g & "-info") to goodLine(s, g)
+    set button named ("buy-" & g).enabled to docked
+    set button named ("sell-" & g).enabled to docked and s.cargo[g] > 0
+  end repeat
+  repeat for each p in ports()
+    set button named ("sail-" & p).label to sailLabel(s, p)
+    set button named ("sail-" & p).enabled to canSail(s, p)
+  end repeat
 
   set button "repair".label to "Repair the hull (" & money(repairCost(s)) & ")"
   set button "repair".enabled to docked and s.hull < 100 and s.cash >= 6
@@ -688,42 +684,30 @@ function show s
     set button "expand-hold".enabled to docked and s.cash >= expandCost(s)
   end if
   if s.day >= seasonLength() then
-    set button "retire".label to "Close the books"
+    set button "retire".label to "Finish and record your score"
   else
-    set button "retire".label to "Retire early and close the books"
+    set button "retire".label to "End the game early"
   end if
   set button "retire".enabled to docked
-
   set button "pay-toll".label to "Pay the raiders " & money(atMost(s.toll, s.cash))
-  set button "pay-toll".visible to s.phase is "encounter"
-  set button "fight".visible to s.phase is "encounter"
   set button "new-game".enabled to s.phase is not "encounter"
 end show
 
-function hideMarket
-  set text "tea-info" to "Cloud tea"
-  set text "copper-info" to "Copper coil"
-  set text "orchids-info" to "Glass orchids"
-  set text "clockwork-info" to "Clockwork larks"
-  set text "salt-info" to "Storm salt"
-  set button "buy-tea".enabled to false
-  set button "buy-copper".enabled to false
-  set button "buy-orchids".enabled to false
-  set button "buy-clockwork".enabled to false
-  set button "buy-salt".enabled to false
-  set button "sell-tea".enabled to false
-  set button "sell-copper".enabled to false
-  set button "sell-orchids".enabled to false
-  set button "sell-clockwork".enabled to false
-  set button "sell-salt".enabled to false
-  set button "sail-halcyon".enabled to false
-  set button "sail-cinderreach".enabled to false
-  set button "sail-ironspire".enabled to false
-  set button "sail-gullhaven".enabled to false
-  set button "sail-mistfall".enabled to false
-  set button "repair".enabled to false
-  set button "expand-hold".enabled to false
-  set button "retire".enabled to false
-  set button "pay-toll".visible to false
-  set button "fight".visible to false
-end hideMarket
+-- showSections shows the voyage, market, sailing and ship sections during
+-- a game, and hides them before one; hidden parts leave no gap.
+function showSections shown
+  repeat for each id in ["day", "place", "purse", "hull", "hold", "market-title", "sail-title", "ship-title"]
+    set text named id.visible to shown
+  end repeat
+  repeat for each g in goods()
+    set text named (g & "-info").visible to shown
+    set button named ("buy-" & g).visible to shown
+    set button named ("sell-" & g).visible to shown
+  end repeat
+  repeat for each p in ports()
+    set button named ("sail-" & p).visible to shown
+  end repeat
+  repeat for each id in ["repair", "expand-hold", "retire"]
+    set button named id.visible to shown
+  end repeat
+end showSections

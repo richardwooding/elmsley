@@ -9,8 +9,9 @@ on openCard
     & "the rest two, and lift gas costs more the more you carry. Each day aloft may bring "
     & "a squall (hull damage, lost cargo), sky raiders (pay their toll or fight), or "
     & "drifting salvage. Repair the hull at $6 a point; a hull at 0% is a wreck. "
-    & "Expand the hold up to three times. Close the books on the last day (or retire "
-    & "early): end with " & money(charterTarget()) & " or more to win a Guild charter."
+    & "Expand the hold up to three times. On the last day press Finish and record your score "
+    & "(or end the game early): end with " & money(charterTarget())
+    & " or more to win a Guild charter."
   set rows to []
   repeat for each p in ports()
     set makes to []

@@ -42,9 +42,9 @@ weather, and money spent on the hull is money not in the hold.
   the ledger records a purse of $0.
 - **Expand the hold** adds 10 crates. It costs $1,500, then $3,000, then
   $4,500, and you can do it at most three times.
-- **Close the books** sells everything aboard at the island's prices and ends
-  the season. You can retire early, which asks you to confirm. On day 20 it's
-  the only way forward.
+- **Finish and record your score** (on day 20) sells everything aboard at the
+  island's prices, ends the game and writes it in the Guild ledger. Before
+  then the same button reads **End the game early**, and asks you to confirm.
 - **Winning and losing:**
   - finish with $20,000 or more and you're *chartered*: a win;
   - finish with less and you're *grounded*;
@@ -84,8 +84,9 @@ to Claude Code:
 claude mcp add trader -- elmsley mcp "$PWD"
 ```
 
-Each action returns the `screen`: the status line, the ship's log, every
-market line and every button's label and whether it's enabled. That's all
+Each action returns the `screen`: the day, place, purse, hull and hold, the
+ship's log, every market line and every button's label and whether it's
+enabled. Before a game only the introduction and the season's buttons show. That's all
 an agent needs to play. A few calls need extra arguments:
 
 - buying and selling ask "how many?", so pass `answers: ["max"]` or
@@ -98,10 +99,12 @@ an agent needs to play. A few calls need extra arguments:
 
 - **Cards and parts as a game board:**
   - one card (*The Bridge*) holds 22 buttons, the market lines and the
-    ship's log;
+    ship's log, in sections under heading text parts (`style: heading`);
   - scripts change buttons' `label`, `enabled` and `visible` as the game moves
-    on. Sail buttons show the days and gas cost, and the Pay and Fight buttons
-    appear only during a raid;
+    on, looping over goods and islands with computed part names
+    (`button named ("sell-" & g)`). Sail buttons show the days and gas cost,
+    the Pay and Fight buttons appear only during a raid, and the market,
+    sailing and ship sections only during a game; hidden parts leave no gap;
   - a second card (*Almanac*) holds the rules, a table of the islands built
     from the game's data, and the full ledger.
 - **Game state in a hidden part:** the whole voyage is one Patter record kept
