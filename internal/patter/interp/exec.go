@@ -283,7 +283,7 @@ func (fr *frame) assign(ctx context.Context, target ast.Expr, v Value) error {
 		return fr.assign(ctx, t.X, v)
 
 	case *ast.PartRef:
-		obj, err := fr.r.i.host.Part(ctx, t.Kind, t.Name)
+		obj, err := fr.part(ctx, t)
 		if err != nil {
 			return fr.wrap(t.Pos(), err)
 		}

@@ -224,7 +224,7 @@ GoStmt      = "go" ( "to" Expr | "next" | "first" | "previous" | "last" ) .
 ```
 
 `send` without `to` targets the current card. The `to` expression must be a part,
-card, background, or stack reference. `go to` accepts a card reference or a record
+card, background, or stack reference. `go to` accepts a card reference (`go to card named place` for a computed one) or a record
 of a bound background (navigates to that record's card). `pass` is only valid in a
 handler.
 
@@ -327,7 +327,8 @@ Primary     = Literal
 ```
 
 Disambiguation: an `ident` whose spelling is a part kind and which is immediately
-followed by a `string` is a `PartRef`; otherwise it is a plain identifier.
+followed by a `string`, or by the identifier `named` and then a token that can
+start a `Primary`, is a `PartRef`; otherwise it is a plain identifier.
 
 ### 5.3 Literals
 
@@ -357,13 +358,19 @@ message being handled.
 ### 5.5 Part references
 
 ```
-PartRef     = PartKind string .
+PartRef     = PartKind ( string | "named" Primary ) .
 PartKind    = "field" | "button" | "table" | "chart" | "image" | "text" | "embed"
             | "card" | "background" | "stack" .
 ```
 
 The string is the part's label or ID, resolved statically against the enclosing
-card and background. In a value context a part reference evaluates to the part's
+card and background. With `named`, the name is computed: the `Primary` (an
+identifier, a literal, or an expression in parentheses) is evaluated when the
+reference runs, and must be text or a number (written as text, so `card named 3`
+is the card with ID `3`). It is an error if it names nothing:
+`button named ("cell-" & n)`, `go to card named place`. Any selector applies to
+the reference, not the name: `button named ("cell-" & n).label` is the button's
+label. (`text (x)` without `named` stays a call to the `text` conversion.) In a value context a part reference evaluates to the part's
 value; `.ident` after a part reference accesses a **part property**
 (`.visible`, `.enabled`, `.label`, `.selection`, …), never a field of its value.
 

@@ -75,6 +75,10 @@ func TestDiagnostics(t *testing.T) {
 		// Parts and objects.
 		{"unknown part", `  set button "Aprove".visible to false`, []string{`2:7: error: no button "Aprove" on this card or background; did you mean "Approve"?`}},
 		{"part kind matters", `  notify button "Amount"`, []string{`2:10: error: no button "Amount" on this card or background`}},
+		{"constant computed name", `  set button named ("Aprove").visible to false`, []string{`2:7: error: no button "Aprove" on this card or background; did you mean "Approve"?`}},
+		{"computed name is not checked", "  set n to \"Ap\" & \"prove\"\n  notify button named n\n  notify button named (\"x\" & n)", nil},
+		{"computed name must be text", `  notify button named [1]`, []string{`2:23: error: a button's name must be text, not a list`}},
+		{"computed name uses variables", `  notify button named nope`, []string{`2:23: error: nope is not set`}},
 		{"unknown card", `  go to card "Dashbord"`, []string{`2:9: error: no card "Dashbord" in this stack; did you mean "Dashboard"?`}},
 		{"unknown background object", `  send x to background "Nope"`, []string{`2:13: error: no background "Nope" in this stack`}},
 

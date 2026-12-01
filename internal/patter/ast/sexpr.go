@@ -198,6 +198,10 @@ func (w sexprWriter) node(n Node) {
 	case *BuiltIn:
 		w.s("(the ", n.Name.String(), ")")
 	case *PartRef:
+		if n.NameExpr != nil {
+			w.list(n.Kind+" named", w.n(n.NameExpr))
+			break
+		}
 		w.s("(", n.Kind, " ", strconv.Quote(n.Name), ")")
 	case *UnaryExpr:
 		w.list(n.Op.String(), w.n(n.X))

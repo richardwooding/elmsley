@@ -24,8 +24,8 @@ expects.
 
 ## 2. Objects (cards, backgrounds, stacks, parts)
 
-Objects come from part references (`field "Total"`), `the current card`, and
-`the target`. **An object stands for its value wherever a value is needed
+Objects come from part references (`field "Total"`, or with a name computed at
+run time, `button named ("cell-" & n)`), `the current card`, and `the target`. **An object stands for its value wherever a value is needed
 (decision):** in arithmetic, `&`, conditions, arguments, list/record literals, and
 when assigned to a variable. So `set total to field "Total"` stores the field's
 current value, not the field.
@@ -226,7 +226,9 @@ current record.
   arguments, for a user-defined function
 - an unknown module function, e.g. `email.post`
 - a part, card or background reference that matches nothing; the part kind
-  matters, so `button "Amount"` does not find `field "Amount"`
+  matters, so `button "Amount"` does not find `field "Amount"`. A computed name
+  (`button named x`) is checked only when it is a constant string, and must not
+  be a list, record, boolean or date
 - `query` or `new record in` naming an unknown or unbound background
 - an `order by` column the background does not have
 - a `where` identifier that is both a column and a variable (§5.6 of the

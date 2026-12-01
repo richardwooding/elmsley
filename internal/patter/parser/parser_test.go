@@ -85,6 +85,12 @@ func TestExpr(t *testing.T) {
 		{`card "Dashboard"`, `(card "Dashboard")`},
 		{"field", "field"},
 		{"field.x", "(. field x)"},
+		{`button named ("cell-" & n)`, `(button named (& "cell-" n))`},
+		{`button named ("cell-" & n).label`, `(. (button named (& "cell-" n)) label)`},
+		{"card named place", "(card named place)"},
+		{`text named "status"`, `(text named "status")`},
+		{"text(n)", "(call text n)"},
+		{"named", "named"},
 
 		// Data (grammar §5.6).
 		{`query "orders"`, `(query "orders")`},
@@ -168,6 +174,7 @@ func TestStmts(t *testing.T) {
 		{"pass", "(pass)"},
 
 		{`go to card "Dashboard"`, `(go-to (card "Dashboard"))`},
+		{"go to card named place", "(go-to (card named place))"},
 		{"go to customer", "(go-to customer)"},
 		{"go next", "(go next)"},
 		{"go previous", "(go previous)"},

@@ -61,7 +61,8 @@ email.send(to: x)             -- library calls: name(args), named args with labe
   `the target` (the object the message was sent to).
 - Parts: `field "Label"`, `button "Label"`, `table "Label"`, `text`, `image`,
   `chart`, `embed` - by label or ID, on the current card or its background. Also
-  `card "Name"`, `background "Name"`.
+  `card "Name"`, `background "Name"`. A name computed at run time takes `named`:
+  `set button named ("cell-" & n).label to "X"`, `go to card named place`.
 - Data:
   - `query "background-id" where status is "open" order by createdAt desc limit 10 offset 0`
     - bare names in `where`/`order by` are the background's fields.

@@ -374,6 +374,11 @@ func (p *printer) expr(x ast.Expr) {
 	case *ast.BuiltIn:
 		p.write("the " + x.Name.String())
 	case *ast.PartRef:
+		if x.NameExpr != nil {
+			p.write(x.Kind + " named ")
+			p.expr(x.NameExpr)
+			break
+		}
 		p.write(x.Kind + " " + quote(x.Name))
 
 	case *ast.UnaryExpr:

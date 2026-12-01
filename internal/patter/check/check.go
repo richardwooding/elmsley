@@ -735,6 +735,28 @@ func (c *checker) arguments(x *ast.CallExpr, def *ast.Def) {
 }
 
 func (c *checker) partRef(x *ast.PartRef) {
+	if x.NameExpr != nil {
+		c.expr(x.NameExpr)
+		k := c.kindOf(x.NameExpr)
+		if k.name != "" && k.name != "text" && k.name != "number" {
+			c.errorf(x.NameExpr.Pos(), "a %s's name must be text, not a %s", x.Kind, k.name)
+			return
+		}
+		// A name computed at run time can't be checked; a constant one can.
+		name := x.NameExpr
+		for {
+			p, ok := name.(*ast.ParenExpr)
+			if !ok {
+				break
+			}
+			name = p.X
+		}
+		lit, ok := name.(*ast.StringLit)
+		if !ok {
+			return
+		}
+		x = &ast.PartRef{Span: x.Span, Kind: x.Kind, Name: lit.Value}
+	}
 	switch x.Kind {
 	case "card":
 		if c.env.Cards != nil && !c.hasObject(c.env.Cards, x.Name) {

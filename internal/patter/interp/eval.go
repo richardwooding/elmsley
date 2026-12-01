@@ -63,8 +63,11 @@ func (fr *frame) eval(ctx context.Context, x ast.Expr) (Value, error) {
 		return fr.evalBuiltIn(ctx, x)
 
 	case *ast.PartRef:
-		obj, err := fr.r.i.host.Part(ctx, x.Kind, x.Name)
-		return obj, fr.wrap(x.Pos(), err)
+		obj, err := fr.part(ctx, x)
+		if err != nil {
+			return nil, err
+		}
+		return obj, nil
 
 	case *ast.UnaryExpr:
 		v, err := fr.evalValue(ctx, x.X)
@@ -621,4 +624,30 @@ func literalValue(x ast.Expr) Value {
 		}
 	}
 	return Empty{}
+}
+
+// part finds the part, card, background or stack x refers to. A computed
+// name (`button named x`) must be text, or a number, which is written as
+// text: `card named 3` is the card with ID "3".
+func (fr *frame) part(ctx context.Context, x *ast.PartRef) (Object, error) {
+	name := x.Name
+	if x.NameExpr != nil {
+		v, err := fr.evalValue(ctx, x.NameExpr)
+		if err != nil {
+			return nil, err
+		}
+		switch v := v.(type) {
+		case Text:
+			name = string(v)
+		case Number:
+			name = FormatText(v)
+		default:
+			return nil, fr.errorf(x.NameExpr.Pos(), "a %s's name must be text, got %s", x.Kind, v.TypeName())
+		}
+	}
+	obj, err := fr.r.i.host.Part(ctx, x.Kind, name)
+	if err != nil {
+		return nil, fr.wrap(x.Pos(), err)
+	}
+	return obj, nil
 }

@@ -46,6 +46,9 @@ end f`,
   return [the current record.id, field "A".visible, x is not a number, y is an any, not a or b, -(-z), - -z, (a + b) * c, xs[0], {"two words": 1, ok: 2}]
 end f
 `},
+		{"computed part names",
+			"on a\nset button named (\"cell-\"&n).label to \"\"\nset text named \"status\" to 1\ngo to card named place\nend a",
+			"on a\n  set button named (\"cell-\" & n).label to \"\"\n  set text named \"status\" to 1\n  go to card named place\nend a\n"},
 		{"string escapes normalised",
 			"function f\nreturn \"a\\\"b\\\\c\\nd\\te\\u{1F600}\\u{7}\"\nend f",
 			"function f\n  return \"a\\\"b\\\\c\\nd\\te😀\\u{7}\"\nend f\n"},

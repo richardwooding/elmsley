@@ -664,6 +664,47 @@ end click
 	wantErr(t, err, "card:2:10: no field named Nope")
 }
 
+// Computed part names (`button named x`) are resolved when they run.
+func TestNamedParts(t *testing.T) {
+	h := newHost()
+	cells := []*fakeObj{h.addPart("button", "cell-1", Text("")), h.addPart("button", "cell-2", Text("")), h.addPart("button", "cell-3", Text(""))}
+	h.addPart("field", "7", Number(1))
+
+	s := script(t, "card", `
+on click
+  repeat for each n in [1, 2, 3]
+    set button named ("cell-" & n) to n * 10
+  end repeat
+  set id to "cell-2"
+  notify button named id
+  notify field named 7
+  notify text named "cell-1" is empty
+end click
+`)
+	_, err := newInterp(h).Dispatch(context.Background(), []*Script{s}, nil, "click")
+	if err == nil || !strings.Contains(err.Error(), "no text named cell-1") {
+		t.Errorf("err = %v", err)
+	}
+	for i, c := range cells {
+		if c.value != Number((i+1)*10) {
+			t.Errorf("cell %d = %v", i+1, c.value)
+		}
+	}
+	if got := strings.Join(h.notes, ","); got != "20,1" {
+		t.Errorf("notes = %s", got)
+	}
+
+	for _, tt := range []struct{ src, err string }{
+		{`notify button named ["a"]`, "card:2:23: a button's name must be text, got list"},
+		{`notify button named empty`, "card:2:23: a button's name must be text, got empty"},
+		{`notify button named ("cell-" & 9)`, "card:2:10: no button named cell-9"},
+	} {
+		s := script(t, "card", "on click\n  "+tt.src+"\nend click\n")
+		_, err := newInterp(h).Dispatch(context.Background(), []*Script{s}, nil, "click")
+		wantErr(t, err, tt.err)
+	}
+}
+
 func TestRecordsAndDialogs(t *testing.T) {
 	h := newHost()
 	h.current.Set("status", Text("pending")).Set("amount", Number(700))

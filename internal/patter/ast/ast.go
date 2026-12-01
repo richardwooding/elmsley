@@ -286,11 +286,13 @@ type (
 		Name BuiltInName
 	}
 
-	// PartRef is `field "Total"`, `button "Approve"`, `card "Dashboard"`, etc.
+	// PartRef is `field "Total"`, `button "Approve"`, `card "Dashboard"`,
+	// etc., or with a name computed at run time, `button named ("cell-" & n)`.
 	PartRef struct {
 		Span
-		Kind string // part kind, e.g. "field"
-		Name string // label or ID
+		Kind     string // part kind, e.g. "field"
+		Name     string // label or ID; "" when NameExpr is set
+		NameExpr Expr   // `named X`: the name, evaluated at run time
 	}
 
 	// UnaryExpr is `- X` or `not X`.

@@ -870,6 +870,13 @@ func (p *parser) parsePrimary() ast.Expr {
 			p.next()
 			return &ast.PartRef{Kind: kind, Name: name, Span: p.span(start)}
 		}
+		if partKinds[p.tok.Lit] && p.peek(1).Kind == token.IDENT && p.peek(1).Lit == "named" && canStartPrimary(p.peek(2)) {
+			kind := p.tok.Lit
+			p.next()
+			p.next()
+			name := p.parsePrimary()
+			return &ast.PartRef{Kind: kind, NameExpr: name, Span: p.span(start)}
+		}
 		return p.parseIdent("")
 	case token.QUERY:
 		return p.parseQuery()
