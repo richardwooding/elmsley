@@ -57,11 +57,14 @@ The edit tool takes one operation at a time:
 - addPart: card or background (the owner), set.kind (field, button, table, text, image, chart, embed),
   plus set.label, set.bind (field parts: a background field), set.row/col/span/height, set.visible, set.enabled.
   part is an optional ID (lower-case kebab-case); one is made from the kind if omitted.
-  set.props are kind-specific settings and replace all of a part's: chart type (bar, line), x and y;
+  set.props are kind-specific settings and replace all of a part's: chart type (bar, line), x and y (one
+  field, or a list of up to 8 for several series, which get a legend); button tone (default, primary for
+  the main action, danger for what can't be undone);
   table columns; embed url; image src (one of the stack's pictures, listed as assets, or an https://
   address; you cannot add pictures, so ask the person to upload one if none fits),
   alt (what the picture shows; always set it) and fit (contain, cover); text style (body, heading: a larger section title with a rule beneath,
-  note: small and muted) and align (left, center, right). Text lines up with buttons and fields in
+  note: small and muted), align (left, center, right) and tone (default, or info, success, warning, danger
+  for a status banner). Text lines up with buttons and fields in
   its row; start each group of parts with a heading text part.
 - updatePart: card or background, part, and the settings in set to change.
 - deletePart: card or background, part.
@@ -423,12 +426,13 @@ var authorTools = []anthropic.BetaToolUnionParam{
 							"properties": map[string]any{
 								"type":    map[string]any{"type": "string", "enum": []string{"bar", "line"}},
 								"x":       map[string]any{"type": "string"},
-								"y":       map[string]any{"type": "string"},
+								"y":       map[string]any{"description": "a field, or a list of up to 8 fields for several series", "anyOf": []any{map[string]any{"type": "string"}, map[string]any{"type": "array", "items": map[string]any{"type": "string"}}}},
 								"url":     map[string]any{"type": "string"},
 								"columns": map[string]any{"type": "array", "items": map[string]any{"type": "string"}},
 								"src":     map[string]any{"type": "string"},
 								"alt":     map[string]any{"type": "string"},
 								"fit":     map[string]any{"type": "string", "enum": stack.ImageFits},
+								"tone":    map[string]any{"type": "string", "description": "button: default, primary, danger; text: default, info, success, warning, danger"},
 								"style":   map[string]any{"type": "string", "enum": stack.TextStyles},
 								"align":   map[string]any{"type": "string", "enum": stack.TextAligns},
 							},

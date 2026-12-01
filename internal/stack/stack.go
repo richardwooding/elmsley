@@ -240,6 +240,15 @@ type Part struct {
 // object kinds card, background and stack).
 var PartKinds = []string{"field", "button", "table", "chart", "image", "text", "embed"}
 
+// ButtonTones and TextTones are the values of the tone prop; the first of
+// each is the default. MaxSeries is how many fields a chart's y may list.
+var (
+	ButtonTones = []string{"default", "primary", "danger"}
+	TextTones   = []string{"default", "info", "success", "warning", "danger"}
+)
+
+const MaxSeries = 8
+
 // TextStyles and TextAligns are the values of a text part's style and
 // align props; the first of each is the default.
 var (

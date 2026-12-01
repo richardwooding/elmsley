@@ -1,5 +1,6 @@
-// Chart parts: a single-series bar or line chart drawn as SVG, with a
-// tooltip on hover and focus and a table view of the same rows.
+// Chart parts: a bar or line chart drawn as SVG, of one series (in the
+// accent colour) or several (in the palette's fixed order, with a legend),
+// with a tooltip on hover and focus and a table view of the same rows.
 
 import type { PartView } from "./protocol";
 import { display, humanize } from "./render";
@@ -7,16 +8,17 @@ import { el } from "./ui";
 
 const SVG = "http://www.w3.org/2000/svg";
 
-interface Point {
-  x: string;
-  y: number;
+/** Series is one field plotted across the categories; null marks a gap. */
+interface Series {
+  field: string;
+  values: (number | null)[];
 }
 
 export interface ChartSpec {
   type: "bar" | "line";
   x: string;
-  y: string;
-  points: Point[];
+  categories: string[];
+  series: Series[]; // one, or several from a list in y
 }
 
 function svg<K extends keyof SVGElementTagNameMap>(tag: K, attrs: Record<string, string | number> = {}): SVGElementTagNameMap[K] {
@@ -27,7 +29,8 @@ function svg<K extends keyof SVGElementTagNameMap>(tag: K, attrs: Record<string,
 
 /**
  * chartSpec reads a chart part: its rows are its value, and its props name the
- * columns. Without props, x is the first text column and y the first numeric one.
+ * columns. Without props, x is the first text column and y the first numeric
+ * one. y may list several fields, each a series.
  */
 export function chartSpec(p: PartView): ChartSpec | null {
   const rows = (Array.isArray(p.value) ? p.value : []).filter((r): r is Record<string, unknown> => !!r && typeof r === "object");
@@ -35,13 +38,21 @@ export function chartSpec(p: PartView): ChartSpec | null {
   const first = (c: string) => rows.map((r) => r[c]).find((v) => v != null);
   const prop = (k: string) => (typeof p.props?.[k] === "string" ? (p.props[k] as string) : "");
   const x = prop("x") || cols.find((c) => typeof first(c) === "string") || cols[0];
-  const y = prop("y") || cols.find((c) => typeof first(c) === "number");
-  if (!x || !y) return null;
-  const points = rows.flatMap((r) => {
-    const v = typeof r[y] === "number" ? r[y] : Number(r[y]);
-    return r[y] == null || r[y] === "" || !Number.isFinite(v) ? [] : [{ x: display(r[x]), y: v as number }];
-  });
-  return { type: prop("type") === "line" ? "line" : "bar", x, y, points };
+  const listed = Array.isArray(p.props?.y) ? (p.props.y as unknown[]).filter((f): f is string => typeof f === "string").slice(0, 8) : [];
+  const ys = listed.length ? listed : [prop("y") || cols.find((c) => typeof first(c) === "number")].filter((f): f is string => !!f);
+  if (!x || ys.length === 0) return null;
+  const num = (v: unknown) => {
+    const n = typeof v === "number" ? v : Number(v);
+    return v == null || v === "" || !Number.isFinite(n) ? null : n;
+  };
+  // Rows with no value in any series are left out.
+  const kept = rows.filter((r) => ys.some((y) => num(r[y]) !== null));
+  return {
+    type: prop("type") === "line" ? "line" : "bar",
+    x,
+    categories: kept.map((r) => display(r[x])),
+    series: ys.map((field) => ({ field, values: kept.map((r) => num(r[field])) })),
+  };
 }
 
 /** niceTicks returns about n round tick values covering 0 and the data. */
@@ -65,10 +76,11 @@ export function mountChart(wrap: HTMLElement): (p: PartView) => void {
   const caption = el("div", { class: "table-caption chart-caption" });
   const toggle = el("button", { type: "button", class: "chart-toggle", "aria-pressed": "false" }, "Table");
   const head = el("div", { class: "chart-head" }, caption, toggle);
+  const legend = el("ul", { class: "chart-legend", hidden: "" });
   const plot = el("div", { class: "chart-plot" });
   const tip = el("div", { class: "chart-tip", role: "tooltip", hidden: "" });
   const table = el("div", { class: "table-scroll chart-table", hidden: "" });
-  wrap.append(head, plot, table);
+  wrap.append(head, legend, plot, table);
   plot.append(tip);
 
   let last: PartView | null = null;
@@ -88,8 +100,15 @@ export function mountChart(wrap: HTMLElement): (p: PartView) => void {
     if (last && !showTable) draw(last);
   }).observe(plot);
 
-  function showTip(target: SVGElement, pt: Point, spec: ChartSpec, cx: number, cy: number) {
-    tip.replaceChildren(el("div", { class: "chart-tip-x" }, pt.x || "—"), el("div", {}, `${humanize(spec.y)}: `, el("strong", {}, full.format(pt.y))));
+  function showTip(target: SVGElement, i: number, spec: ChartSpec, cx: number, cy: number) {
+    const rows = spec.series.flatMap((s, k) => {
+      const v = s.values[i];
+      if (v === null) return [];
+      const name = el("span", {}, `${humanize(s.field)}: `);
+      if (spec.series.length > 1) name.prepend(el("span", { class: `chart-swatch series-${k + 1}`, "aria-hidden": "true" }));
+      return [el("div", {}, name, el("strong", {}, full.format(v)))];
+    });
+    tip.replaceChildren(el("div", { class: "chart-tip-x" }, spec.categories[i] || "—"), ...rows);
     tip.hidden = false;
     const w = plot.clientWidth;
     tip.style.left = `${Math.min(Math.max(cx, 60), w - 60)}px`;
@@ -103,17 +122,23 @@ export function mountChart(wrap: HTMLElement): (p: PartView) => void {
 
   function draw(p: PartView) {
     const spec = chartSpec(p);
+    const multi = (spec?.series.length ?? 0) > 1;
     caption.textContent = p.label;
     caption.hidden = !p.label;
     plot.hidden = showTable;
     table.hidden = !showTable;
     tip.hidden = true;
+    // Several series get a legend; one is named by the caption.
+    legend.hidden = !multi || showTable;
+    legend.replaceChildren(
+      ...(multi ? spec!.series.map((s, k) => el("li", {}, el("span", { class: `chart-swatch series-${k + 1}`, "aria-hidden": "true" }), humanize(s.field))) : []),
+    );
     // A redraw keeps keyboard focus on the same mark.
     const old = plot.querySelector("svg");
     const focused = old ? [...old.querySelectorAll(".chart-mark")].indexOf(document.activeElement as Element) : -1;
     old?.remove();
     plot.querySelector(".table-empty")?.remove();
-    if (!spec || spec.points.length === 0) {
+    if (!spec || spec.categories.length === 0) {
       table.replaceChildren(el("div", { class: "table-empty" }, "No data"));
       plot.append(el("div", { class: "table-empty" }, "No data"));
       return;
@@ -123,8 +148,14 @@ export function mountChart(wrap: HTMLElement): (p: PartView) => void {
         el(
           "table",
           { class: "table" },
-          el("thead", {}, el("tr", {}, el("th", { scope: "col" }, humanize(spec.x)), el("th", { scope: "col", class: "num" }, humanize(spec.y)))),
-          el("tbody", {}, ...spec.points.map((pt) => el("tr", {}, el("td", {}, pt.x), el("td", { class: "num" }, full.format(pt.y))))),
+          el("thead", {}, el("tr", {}, el("th", { scope: "col" }, humanize(spec.x)), ...spec.series.map((s) => el("th", { scope: "col", class: "num" }, humanize(s.field))))),
+          el(
+            "tbody",
+            {},
+            ...spec.categories.map((c, i) =>
+              el("tr", {}, el("td", {}, c), ...spec.series.map((s) => el("td", { class: "num" }, s.values[i] === null ? "" : full.format(s.values[i]!)))),
+            ),
+          ),
         ),
       );
       return;
@@ -132,8 +163,8 @@ export function mountChart(wrap: HTMLElement): (p: PartView) => void {
 
     const W = Math.max(plot.clientWidth, 120);
     const H = Math.max(plot.clientHeight, 80);
-    const ys = spec.points.map((pt) => pt.y);
-    const ticks = niceTicks(Math.min(...ys), Math.max(...ys));
+    const all = spec.series.flatMap((s) => s.values.filter((v): v is number => v !== null));
+    const ticks = niceTicks(Math.min(...all), Math.max(...all));
     const lo = ticks[0];
     const hi = ticks[ticks.length - 1];
     const left = Math.max(...ticks.map((t) => compact.format(t).length)) * 7 + 12;
@@ -141,13 +172,14 @@ export function mountChart(wrap: HTMLElement): (p: PartView) => void {
     const iw = W - m.left - m.right;
     const ih = H - m.top - m.bottom;
     const yAt = (v: number) => m.top + ih - ((v - lo) / (hi - lo)) * ih;
-    const n = spec.points.length;
+    const n = spec.categories.length;
     const band = iw / n;
     const xAt = (i: number) => m.left + band * (i + 0.5);
 
     const root = svg("svg", { class: "chart", width: W, height: H, viewBox: `0 0 ${W} ${H}`, role: "img" });
     const title = svg("title");
-    title.textContent = `${p.label || "Chart"}: ${humanize(spec.y)} by ${humanize(spec.x)}, ${n} ${n === 1 ? "value" : "values"}`;
+    const what = spec.series.map((s) => humanize(s.field)).join(", ");
+    title.textContent = `${p.label || "Chart"}: ${what} by ${humanize(spec.x)}, ${n} ${n === 1 ? "value" : "values"}`;
     root.append(title);
     root.setAttribute("aria-label", title.textContent);
 
@@ -160,39 +192,62 @@ export function mountChart(wrap: HTMLElement): (p: PartView) => void {
     }
     // Category labels: as many as fit without overlapping.
     const every = Math.max(1, Math.ceil(n / Math.max(1, Math.floor(iw / 72))));
-    spec.points.forEach((pt, i) => {
+    spec.categories.forEach((c, i) => {
       if (i % every) return;
       const label = svg("text", { class: "chart-axis", x: xAt(i), y: H - 6, "text-anchor": "middle" });
       const max = Math.max(4, Math.floor((band * every) / 7));
-      label.textContent = pt.x.length > max ? `${pt.x.slice(0, max - 1)}…` : pt.x;
+      label.textContent = c.length > max ? `${c.slice(0, max - 1)}…` : c;
       root.append(label);
     });
 
     const zero = yAt(Math.max(lo, Math.min(0, hi)));
+    const colour = (k: number) => (multi ? `series-${k + 1}` : "series-accent");
     if (spec.type === "line") {
-      const d = spec.points.map((pt, i) => `${i ? "L" : "M"}${xAt(i).toFixed(1)},${yAt(pt.y).toFixed(1)}`).join("");
-      root.append(svg("path", { class: "chart-line", d }));
+      spec.series.forEach((s, k) => {
+        let d = "";
+        let pen = "M";
+        s.values.forEach((v, i) => {
+          if (v === null) {
+            pen = "M"; // a gap where a value is missing
+            return;
+          }
+          d += `${pen}${xAt(i).toFixed(1)},${yAt(v).toFixed(1)}`;
+          pen = "L";
+        });
+        root.append(svg("path", { class: `chart-line ${colour(k)}`, d }));
+      });
     }
-    spec.points.forEach((pt, i) => {
-      const g = svg("g", { class: "chart-mark", tabindex: 0, role: "graphics-symbol", "aria-label": `${pt.x}: ${full.format(pt.y)}` });
+    // Bars side by side in each category, 2px apart.
+    const groupW = Math.min(24 * spec.series.length + 2 * (spec.series.length - 1), Math.max(2, band - 4));
+    const barW = Math.max(2, (groupW - 2 * (spec.series.length - 1)) / spec.series.length);
+    spec.categories.forEach((c, i) => {
+      const values = spec.series.map((s) => s.values[i]);
+      const label = spec.series
+        .flatMap((s, k) => (values[k] === null ? [] : [`${multi ? humanize(s.field) + " " : ""}${full.format(values[k]!)}`]))
+        .join(", ");
+      const g = svg("g", { class: "chart-mark", tabindex: 0, role: "graphics-symbol", "aria-label": `${c}: ${label}` });
       const x = xAt(i);
-      const y = yAt(pt.y);
-      if (spec.type === "bar") {
-        const w = Math.min(24, Math.max(2, band - 4));
-        const h = Math.abs(zero - y);
-        const r = Math.min(4, w / 2, h);
-        // Rounded at the data end, square at the baseline.
-        const up = pt.y >= 0;
-        const x0 = x - w / 2;
-        const s = up ? 1 : -1;
-        const d = `M${x0},${zero}V${y + s * r}Q${x0},${y} ${x0 + r},${y}H${x0 + w - r}Q${x0 + w},${y} ${x0 + w},${y + s * r}V${zero}Z`;
-        g.append(svg("path", { class: "chart-bar", d }));
-      } else {
-        g.append(svg("circle", { class: "chart-dot", cx: x, cy: y, r: 4 }));
-      }
-      // A hit target the full height of the band, behind the mark.
+      let top = zero;
+      spec.series.forEach((_, k) => {
+        const v = values[k];
+        if (v === null) return;
+        const y = yAt(v);
+        top = Math.min(top, y);
+        if (spec.type === "bar") {
+          const x0 = x - groupW / 2 + k * (barW + 2);
+          const h = Math.abs(zero - y);
+          const r = Math.min(4, barW / 2, h);
+          // Rounded at the data end, square at the baseline.
+          const sgn = v >= 0 ? 1 : -1;
+          const d = `M${x0},${zero}V${y + sgn * r}Q${x0},${y} ${x0 + r},${y}H${x0 + barW - r}Q${x0 + barW},${y} ${x0 + barW},${y + sgn * r}V${zero}Z`;
+          g.append(svg("path", { class: `chart-bar ${colour(k)}`, d }));
+        } else {
+          g.append(svg("circle", { class: `chart-dot ${colour(k)}`, cx: x, cy: y, r: 4 }));
+        }
+      });
+      // A hit target the full height of the band, behind the marks.
       g.prepend(svg("rect", { class: "chart-hit", x: x - band / 2, y: m.top, width: band, height: ih }));
-      const on = () => showTip(g, pt, spec, x, Math.min(y, zero));
+      const on = () => showTip(g, i, spec, x, top);
       const off = () => hideTip(g);
       g.addEventListener("pointerenter", on);
       g.addEventListener("pointerleave", off);

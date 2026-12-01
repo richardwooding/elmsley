@@ -600,6 +600,18 @@ func (s *Session) name(p *stack.Part) string {
 	return p.ID
 }
 
+// tone is a button's or text part's tone: as a script set it, else its
+// tone prop, else "default".
+func (s *Session) tone(p *stack.Part) string {
+	if v, ok := s.partProp(p, "tone"); ok {
+		return string(v.(interp.Text))
+	}
+	if t, ok := p.Props["tone"].(string); ok && t != "" {
+		return t
+	}
+	return "default"
+}
+
 func (s *Session) label(p *stack.Part) string {
 	if v, ok := s.partProp(p, "label"); ok {
 		return string(v.(interp.Text))

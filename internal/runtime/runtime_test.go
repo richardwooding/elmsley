@@ -783,3 +783,49 @@ func TestSaveHandlersSeeTheSavedRecord(t *testing.T) {
 		t.Errorf("stored tasks = %s", got)
 	}
 }
+
+// Scripts read and change a button's or text part's tone (issue #44).
+func TestTones(t *testing.T) {
+	rt := writeStack(t, map[string]string{
+		"stack.yaml": "name: S\n",
+		"cards/one/card.yaml": "name: One\nparts:\n" +
+			"  - id: go\n    kind: button\n    label: Go\n    row: 1\n    props: {tone: primary}\n" +
+			"  - id: note\n    kind: text\n    row: 2\n" +
+			"  - id: pic\n    kind: image\n    row: 3\n",
+		"cards/one/parts/go.pat": `on click
+  notify button "Go".tone & " " & text "note".tone
+  set button "Go".tone to "danger"
+  set text "note".tone to "warning"
+  try
+    set text "note".tone to "loud"
+  catch err
+    notify err.message
+  end try
+  try
+    set image "pic".tone to "info"
+  catch err
+    notify err.message
+  end try
+end click
+`,
+	})
+	c := &fakeClient{}
+	s, err := rt.NewSession(ctx, c, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Event(ctx, "go", "click"); err != nil {
+		t.Fatal(err)
+	}
+	want := `primary default|a text's tone must be one of default, info, success, warning, danger|an image has no property "tone"`
+	if got := strings.Join(c.notes, "|"); got != want {
+		t.Errorf("notes:\n%s\nwant:\n%s", got, want)
+	}
+	v := view(t, s)
+	if tone := partView(t, v, "go").Props["tone"]; tone != "danger" {
+		t.Errorf("button tone = %v", tone)
+	}
+	if tone := partView(t, v, "note").Props["tone"]; tone != "warning" {
+		t.Errorf("text tone = %v", tone)
+	}
+}

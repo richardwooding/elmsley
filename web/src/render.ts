@@ -257,6 +257,9 @@ export class Renderer {
       update: (p) => {
         b.textContent = p.label || p.id;
         b.disabled = !p.enabled;
+        // tone: default | primary (accent fill) | danger (red fill, for what can't be undone).
+        const tone = p.props?.tone;
+        b.className = `btn part-btn${tone === "primary" ? " btn-primary" : tone === "danger" ? " btn-danger-fill" : ""}`;
       },
     };
   }
@@ -332,10 +335,22 @@ export class Renderer {
       fieldKey,
       wrap,
       update: (p) => {
-        t.textContent = p.value == null || p.value === "" ? p.label : display(p.value);
-        // style: body (default) | heading | note; align: left (default) | center | right.
+        const words = p.value == null || p.value === "" ? p.label : display(p.value);
+        // style: body (default) | heading | note; align: left (default) | center | right;
+        // tone: default | info | success | warning | danger, shown as a banner.
         const prop = (k: string, values: string[]) => (values.includes(p.props?.[k] as string) ? (p.props![k] as string) : values[0]);
-        t.className = `text text-${prop("style", ["body", "heading", "note"])} text-align-${prop("align", ["left", "center", "right"])}`;
+        const tone = prop("tone", ["default", "info", "success", "warning", "danger"]);
+        if (tone === "default") {
+          t.textContent = words;
+        } else {
+          // The tone is told by an icon and, for screen readers, a word: never by colour alone.
+          t.replaceChildren(
+            el("span", { class: "tone-icon", "aria-hidden": "true" }, TONE_ICONS[tone]),
+            el("span", { class: "sr-only" }, `${TONE_WORDS[tone]}: `),
+            el("span", {}, words),
+          );
+        }
+        t.className = `text text-${prop("style", ["body", "heading", "note"])} text-align-${prop("align", ["left", "center", "right"])}${tone === "default" ? "" : ` text-tone text-tone-${tone}`}`;
         wrap.classList.toggle("part-tall", p.height > 1);
       },
     };
@@ -401,6 +416,9 @@ export class Renderer {
     };
   }
 }
+
+const TONE_ICONS: Record<string, string> = { info: "i", success: "✓", warning: "!", danger: "✕" };
+const TONE_WORDS: Record<string, string> = { info: "Note", success: "Done", warning: "Warning", danger: "Problem" };
 
 /** imageURL returns what an image part shows: its value if a script set
  *  one, or else its src setting. Only https:, inline images and the stack's

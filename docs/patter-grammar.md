@@ -376,7 +376,7 @@ is the card with ID `3`). It is an error if it names nothing:
 the reference, not the name: `button named ("cell-" & n).label` is the button's
 label. (`text (x)` without `named` stays a call to the `text` conversion.) In a value context a part reference evaluates to the part's
 value; `.ident` after a part reference accesses a **part property**
-(`.visible`, `.enabled`, `.label`, `.selection`, …), never a field of its value.
+(`.visible`, `.enabled`, `.label`, `.tone` on buttons and text, `.selection`, …), never a field of its value.
 
 ### 5.6 Data
 

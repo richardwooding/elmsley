@@ -170,13 +170,15 @@ Part settings (`props`) by kind; anything else is kept but ignored:
 | table | `columns` | list of the fields to show, in order; default: the first row's fields |
 | chart | `type` | `bar` (default) or `line` |
 | chart | `x` | the field across the bottom; default: the first text field |
-| chart | `y` | the numeric field plotted; default: the first number field |
+| chart | `y` | the numeric field plotted, default the first number field; or a list of up to 8 fields, each a series in a fixed palette order, with a legend |
+| button | `tone` | `default`, `primary` (filled with the accent: the card's main action) or `danger` (filled red: for what can't be undone) |
 | embed | `url` | the page to show; must start with `http://` or `https://` |
 | image | `src` | `assets/<path>`, a file in the stack's `assets/` directory, or an `https://` address |
 | image | `alt` | what the picture shows, for people who can't see it; defaults to the label |
 | image | `fit` | `contain` (default: the whole picture, letterboxed) or `cover` (fills the part, cropping) |
 | text | `style` | `body` (default), `heading` (a larger title with a rule beneath, to start a section of the card) or `note` (small and muted) |
 | text | `align` | `left` (default), `center` or `right` |
+| text | `tone` | `default`, or `info`, `success`, `warning` or `danger`: a banner with a coloured edge and an icon, so the tone never rests on colour alone |
 
 A text part one row tall lines up with the buttons and fields beside it; a
 taller one starts at the top of its area. It shows its value, or its label
@@ -187,7 +189,10 @@ move up, so hidden parts leave no gap; rows no part uses are kept as spacing.
 Edit mode shows the full grid.
 
 A chart's value is a list of records (`set chart "Sales" to rows`) drawn as
-one series, with a table view of the same values. An embed shows its value if
+one series in the accent colour, or one per field when `y` lists several, with
+a legend, a tooltip naming every series, and a table view of the same values.
+Scripts can change a button's or text part's tone: `set button "Delete".tone to
+"danger"`. An embed shows its value if
 it has one, otherwise its `url`, in a sandboxed frame that cannot reach the
 Elmsley page.
 

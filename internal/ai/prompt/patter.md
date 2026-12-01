@@ -28,7 +28,7 @@ end total
 ```patter
 set x to 1 + 2                -- the only assignment; creates x on first use
 set field "Total" to x        -- a part's value
-set button "Save".visible to false   -- a part property: visible, enabled, label, value
+set button "Save".visible to false   -- a part property: visible, enabled, label, value, tone
 set r.status to "approved"    -- a record field
 if a is 1 then … else if b then … else … end if
 repeat for each row in rows … end repeat

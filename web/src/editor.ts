@@ -498,8 +498,12 @@ export class Editor {
       );
     }
     if (p.kind === "image") rows.push(...this.imageSettings(p, v, prop, setProp));
+    if (p.kind === "button") {
+      rows.push(row("Tone", select(prop("tone") || "default", ["default", "primary", "danger"], (t) => setProp("tone", t === "default" ? "" : t))));
+    }
     if (p.kind === "text") {
-      // The defaults (body, left) are written as no setting.
+      // The defaults (body, left, default) are written as no setting.
+      rows.push(row("Tone", select(prop("tone") || "default", ["default", "info", "success", "warning", "danger"], (t) => setProp("tone", t === "default" ? "" : t))));
       rows.push(
         row("Style", select(prop("style") || "body", ["body", "heading", "note"], (s) => setProp("style", s === "body" ? "" : s))),
         row("Align", select(prop("align") || "left", ["left", "center", "right"], (a) => setProp("align", a === "left" ? "" : a))),

@@ -8,6 +8,7 @@ import (
 	"github.com/chromedp/chromedp"
 	"github.com/chromedp/chromedp/kb"
 
+	"github.com/richardwooding/elmsley/internal/edit"
 	"github.com/richardwooding/elmsley/internal/stack"
 )
 
@@ -25,6 +26,7 @@ func TestAccessibilityAudit(t *testing.T) {
 	}
 	for _, scheme := range []string{"light", "dark"} {
 		e := start(t)
+		e.setUp(showcase()...)
 		e.colorScheme(scheme)
 		audit := func(screen string) {
 			t.Helper()
@@ -93,4 +95,26 @@ func TestKeyboard(t *testing.T) {
 	// Leaving edit mode gives the controls back.
 	e.click("Done")
 	e.waitFor(`!document.querySelector('[data-part="refresh"] .part-btn').closest("[inert]")`)
+}
+
+// showcase adds to the dashboard one of each look a part can have (button
+// and text tones, a picture, a chart of two series), for audits and
+// screenshots.
+func showcase() []edit.Op {
+	str := func(s string) *string { return &s }
+	num := func(n int) *int { return &n }
+	add := func(id, kind, label string, row, col, span, height int, props map[string]any) edit.Op {
+		return edit.Op{Op: "addPart", Card: "dashboard", Part: id, Set: &edit.PartChanges{Kind: str(kind), Label: str(label), Row: num(row), Col: num(col), Span: num(span), Height: num(height), Props: props}}
+	}
+	return []edit.Op{
+		add("save-all", "button", "Save all", 11, 1, 3, 1, map[string]any{"tone": "primary"}),
+		add("purge", "button", "Delete everything", 11, 4, 3, 1, map[string]any{"tone": "danger"}),
+		add("t-info", "text", "Refunds are reviewed daily.", 12, 1, 6, 1, map[string]any{"tone": "info"}),
+		add("t-success", "text", "All payments went through.", 12, 7, 6, 1, map[string]any{"tone": "success"}),
+		add("t-warning", "text", "Two refunds are over 500.", 13, 1, 6, 1, map[string]any{"tone": "warning"}),
+		add("t-danger", "text", "The payment service is down.", 13, 7, 6, 1, map[string]any{"tone": "danger"}),
+		add("pic", "image", "A picture", 14, 1, 4, 2, map[string]any{"src": "https://127.0.0.1:1/none.png", "alt": "Nothing"}),
+		// The dashboard's chart, whose script fills it, as two series.
+		{Op: "updatePart", Card: "dashboard", Part: "pending-amounts", Set: &edit.PartChanges{Props: map[string]any{"type": "bar", "x": "customerEmail", "y": []any{"amount", "customerId"}}}},
+	}
 }

@@ -814,6 +814,34 @@ func TestStackAccent(t *testing.T) {
 	}
 }
 
+// Buttons and text take tones, and a chart can show several series with a
+// legend (issue #44).
+func TestTonesAndSeries(t *testing.T) {
+	e := start(t)
+	e.setUp(showcase()...)
+	e.run(chromedp.Navigate(e.url + "/#dashboard"))
+	e.waitFor(`!!document.querySelector('[data-part="t-danger"] .text')`)
+	if got := eval[string](e, `document.querySelector('[data-part="purge"] button').className`); got != "btn part-btn btn-danger-fill" {
+		t.Errorf("danger button = %q", got)
+	}
+	if got := eval[string](e, `document.querySelector('[data-part="save-all"] button').className`); got != "btn part-btn btn-primary" {
+		t.Errorf("primary button = %q", got)
+	}
+	// A tone is told by an icon and words too, not colour alone.
+	if got := eval[string](e, `document.querySelector('[data-part="t-warning"] .text').textContent`); got != "!Warning: Two refunds are over 500." {
+		t.Errorf("warning text = %q", got)
+	}
+	// The chart has a legend naming both series, and a bar for each.
+	e.waitFor(`document.querySelectorAll('[data-part="pending-amounts"] .chart-legend li').length === 2`)
+	if got := e.text(`[data-part="pending-amounts"] .chart-legend`); !strings.Contains(got, "Amount") || !strings.Contains(got, "Customer id") {
+		t.Errorf("legend = %q", got)
+	}
+	if n := eval[int](e, `document.querySelectorAll('[data-part="pending-amounts"] .chart-bar').length`); n != 6 {
+		t.Errorf("bars = %d, want 6 (3 refunds x 2 series)", n)
+	}
+	e.screenshot("main", "showcase-"+"light")
+}
+
 func TestScriptEditor(t *testing.T) {
 	e := start(t)
 	e.run(chromedp.Navigate(e.url + "/?edit#dashboard"))

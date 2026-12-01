@@ -219,6 +219,14 @@ func (s *Session) View(ctx context.Context) (*View, error) {
 			Props:     p.Props,
 			Agents:    agents[p],
 		}
+		if _, set := s.partProp(p, "tone"); set {
+			// A script changed the tone: send it in place of the prop.
+			pv.Props = maps.Clone(p.Props)
+			if pv.Props == nil {
+				pv.Props = map[string]any{}
+			}
+			pv.Props["tone"] = s.tone(p)
+		}
 		if f := s.boundField(p); f != nil {
 			pv.Field = &FieldView{Type: f.Type, Enum: f.Enum, Multiline: f.Multiline, Required: f.Required}
 			if d, ok := s.partValue(p).(interp.Date); ok && d.DateOnly {

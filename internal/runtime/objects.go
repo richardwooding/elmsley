@@ -3,6 +3,8 @@ package runtime
 import (
 	"context"
 	"fmt"
+	"slices"
+	"strings"
 
 	"github.com/richardwooding/elmsley/internal/patter/interp"
 	"github.com/richardwooding/elmsley/internal/stack"
@@ -59,6 +61,10 @@ func (o *partObject) Get(ctx context.Context, prop string) (interp.Value, error)
 		return interp.Bool(o.s.enabled(o.p)), nil
 	case "label":
 		return interp.Text(o.s.label(o.p)), nil
+	case "tone":
+		if tones := partTones(o.p.Kind); tones != nil {
+			return interp.Text(o.s.tone(o.p)), nil
+		}
 	case "value":
 		return o.GetValue(ctx)
 	case "id":
@@ -66,7 +72,7 @@ func (o *partObject) Get(ctx context.Context, prop string) (interp.Value, error)
 	case "kind":
 		return interp.Text(o.p.Kind), nil
 	}
-	return nil, fmt.Errorf("a %s has no property %q", o.p.Kind, prop)
+	return nil, fmt.Errorf("%s has no property %q", aKind(o.p.Kind), prop)
 }
 
 func (o *partObject) Set(ctx context.Context, prop string, v interp.Value) error {
@@ -80,12 +86,23 @@ func (o *partObject) Set(ctx context.Context, prop string, v interp.Value) error
 	case "label":
 		o.s.setPartProp(o.p, prop, interp.Text(interp.FormatText(v)))
 		return nil
+	case "tone":
+		tones := partTones(o.p.Kind)
+		if tones == nil {
+			break
+		}
+		t, ok := v.(interp.Text)
+		if !ok || !slices.Contains(tones, string(t)) {
+			return fmt.Errorf("%s's tone must be one of %s", aKind(o.p.Kind), strings.Join(tones, ", "))
+		}
+		o.s.setPartProp(o.p, prop, t)
+		return nil
 	case "value":
 		return o.SetValue(ctx, v)
 	case "id", "kind":
 		return fmt.Errorf("%s cannot be changed", prop)
 	}
-	return fmt.Errorf("a %s has no property %q", o.p.Kind, prop)
+	return fmt.Errorf("%s has no property %q", aKind(o.p.Kind), prop)
 }
 
 // object is a card, background or stack as scripts see it. A card object
@@ -141,4 +158,23 @@ func (o *object) Get(_ context.Context, prop string) (interp.Value, error) {
 
 func (o *object) Set(context.Context, string, interp.Value) error {
 	return fmt.Errorf("a %s's properties cannot be changed", o.kind)
+}
+
+// partTones are the tones a kind of part takes, or nil for none.
+func partTones(kind string) []string {
+	switch kind {
+	case "button":
+		return stack.ButtonTones
+	case "text":
+		return stack.TextTones
+	}
+	return nil
+}
+
+// aKind is "a button", "an image".
+func aKind(kind string) string {
+	if strings.ContainsAny(kind[:1], "aeiou") {
+		return "an " + kind
+	}
+	return "a " + kind
 }

@@ -376,7 +376,22 @@ func (v *validator) props(file, what string, p *Part) {
 			v.errorf(file, "%s: chart type must be bar or line", what)
 		}
 		str("x")
-		str("y")
+		switch y := p.Props["y"].(type) {
+		case nil, string:
+		case []any:
+			// Several series, one per field, in the palette's fixed order.
+			if len(y) == 0 || len(y) > MaxSeries {
+				v.errorf(file, "%s: y lists 1 to %d fields, not %d", what, MaxSeries, len(y))
+			}
+			for _, f := range y {
+				if _, ok := f.(string); !ok {
+					v.errorf(file, "%s: y lists field names, which are text", what)
+					break
+				}
+			}
+		default:
+			v.errorf(file, "%s: y must be a field name or a list of them", what)
+		}
 	case "embed":
 		if u, ok := str("url"); ok && u != "" && !strings.HasPrefix(u, "https://") && !strings.HasPrefix(u, "http://") {
 			v.errorf(file, "%s: url must start with http:// or https://", what)
@@ -396,7 +411,14 @@ func (v *validator) props(file, what string, p *Part) {
 		if f, ok := str("fit"); ok && f != "" && !slices.Contains(ImageFits, f) {
 			v.errorf(file, "%s: image fit must be contain or cover", what)
 		}
+	case "button":
+		if t, ok := str("tone"); ok && t != "" && !slices.Contains(ButtonTones, t) {
+			v.errorf(file, "%s: button tone must be default, primary or danger", what)
+		}
 	case "text":
+		if t, ok := str("tone"); ok && t != "" && !slices.Contains(TextTones, t) {
+			v.errorf(file, "%s: text tone must be default, info, success, warning or danger", what)
+		}
 		if s, ok := str("style"); ok && s != "" && !slices.Contains(TextStyles, s) {
 			v.errorf(file, "%s: text style must be body, heading or note", what)
 		}
