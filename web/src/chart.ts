@@ -3,7 +3,7 @@
 // with a tooltip on hover and focus and a table view of the same rows.
 
 import type { PartView } from "./protocol";
-import { display, humanize } from "./render";
+import { display, emptyText, humanize } from "./render";
 import { el } from "./ui";
 
 const SVG = "http://www.w3.org/2000/svg";
@@ -139,8 +139,8 @@ export function mountChart(wrap: HTMLElement): (p: PartView) => void {
     old?.remove();
     plot.querySelector(".table-empty")?.remove();
     if (!spec || spec.categories.length === 0) {
-      table.replaceChildren(el("div", { class: "table-empty" }, "No data"));
-      plot.append(el("div", { class: "table-empty" }, "No data"));
+      table.replaceChildren(el("div", { class: "table-empty" }, emptyText(p.label, "data")));
+      plot.append(el("div", { class: "table-empty" }, emptyText(p.label, "data")));
       return;
     }
     if (showTable) {

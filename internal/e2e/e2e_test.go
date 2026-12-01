@@ -929,6 +929,32 @@ func TestTables(t *testing.T) {
 	e.waitFor(`location.hash === "#refund-request/2"`)
 }
 
+// Empty tables name what is missing, and a background with no records
+// offers a new one (issue #49).
+func TestEmptyStates(t *testing.T) {
+	e := start(t)
+	e.run(chromedp.Navigate(e.url + "/#refund-request/2"))
+	e.waitFor(`!!document.querySelector('[data-part="history"] .table-empty')`)
+	if got := e.text(`[data-part="history"] .table-empty`); got != "No history" {
+		t.Errorf("empty history = %q", got)
+	}
+	// Delete every refund (each asks first; the test accepts).
+	for i := 4; i > 0; i-- {
+		e.click("Delete")
+		if i > 1 {
+			e.waitFor(fmt.Sprintf(`document.querySelector(".position")?.textContent.endsWith("of %d")`, i-1))
+		}
+	}
+	e.waitFor(`!document.querySelector(".empty").hidden`)
+	if got := e.text(".empty p"); got != "There are no Refund Request records yet." {
+		t.Errorf("empty background = %q", got)
+	}
+	e.screenshot("main", "empty-background")
+	e.run(chromedp.Click(css(".empty button")))
+	e.waitText(".position", "New record")
+	e.waitFor(`document.querySelector(".empty").hidden`)
+}
+
 func TestScriptEditor(t *testing.T) {
 	e := start(t)
 	e.run(chromedp.Navigate(e.url + "/?edit#dashboard"))

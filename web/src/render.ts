@@ -44,8 +44,8 @@ export class Renderer {
   constructor(root: HTMLElement, private readonly send: Send) {
     this.main.append(
       el("section", { class: "card-head" }, el("div", { class: "heading" }, this.title, this.position, this.dirty), this.actions),
-      this.grid,
       this.empty,
+      this.grid,
     );
     // Until the first view arrives, a skeleton of a card.
     this.grid.classList.add("loading");
@@ -110,7 +110,16 @@ export class Renderer {
     this.renderActions(v);
 
     this.empty.hidden = !v.none;
-    this.empty.textContent = v.none ? `No ${v.title} records yet.` : "";
+    // A background's parts are about a record; with none, only the editor shows them.
+    this.grid.hidden = !!v.none && !this.editMode;
+    if (v.none) {
+      // A background with no records: say so, and offer the way forward.
+      const add = el("button", { type: "button", class: "btn btn-primary" }, "New record");
+      add.addEventListener("click", () => this.send({ type: "new" }));
+      this.empty.replaceChildren(el("p", {}, `There are no ${v.title} records yet.`), add);
+    } else {
+      this.empty.replaceChildren();
+    }
 
     // Parts belong to one card or background; moving elsewhere starts afresh.
     const scope = `${v.kind}:${v.background ?? ""}:${v.kind === "card" ? v.title : ""}`;
@@ -312,7 +321,7 @@ export class Renderer {
         const rows = Array.isArray(p.value) ? (p.value as unknown[]) : [];
         const cols = p.columns ?? [];
         if (rows.length === 0) {
-          scroller.replaceChildren(el("div", { class: "table-empty" }, "No rows"));
+          scroller.replaceChildren(el("div", { class: "table-empty" }, emptyText(p.label, "rows")));
           return;
         }
         // Right-align numeric columns, judged by the first row with a value.
@@ -506,6 +515,13 @@ export function display(v: unknown): string {
       .map(([k, x]) => `${k}: ${display(x)}`)
       .join(", ");
   return String(v);
+}
+
+/** emptyText says a table or chart has nothing to show, naming what is
+ *  missing from its label: "Pending refunds" gives "No pending refunds". */
+export function emptyText(label: string, what: string): string {
+  const l = label.trim();
+  return l ? `No ${l.charAt(0).toLowerCase()}${l.slice(1)}` : `No ${what} to show`;
 }
 
 /** compareCells orders two table values: numbers by value, text naturally
