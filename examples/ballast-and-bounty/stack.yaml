@@ -1,0 +1,36 @@
+name: Ballast & Bounty
+description: >-
+  Captain the cargo airship Wren around five floating islands for one
+  twenty-day season. Buy low, sell high, chase rumours, ride out storms and
+  sky raiders, and earn a Guild charter.
+start: bridge
+sources:
+  guild-ledger:                     # seed data works without a database
+    kind: postgres
+mcp:
+  records: read
+  actions:
+    - new-game
+    - buy-tea
+    - sell-tea
+    - buy-copper
+    - sell-copper
+    - buy-orchids
+    - sell-orchids
+    - buy-clockwork
+    - sell-clockwork
+    - buy-salt
+    - sell-salt
+    - sail-halcyon
+    - sail-cinderreach
+    - sail-ironspire
+    - sail-gullhaven
+    - sail-mistfall
+    - pay-toll
+    - fight
+    - repair
+    - expand-hold
+    - retire
+    - open-almanac
+    - back-to-bridge
+    - ledger-back

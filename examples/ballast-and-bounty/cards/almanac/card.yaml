@@ -1,0 +1,29 @@
+name: Almanac
+parts:
+  - id: rules
+    kind: text
+    label: How to play
+    row: 1
+    span: 12
+    height: 5
+  - id: islands
+    kind: table
+    label: The islands
+    row: 6
+    span: 12
+    height: 6
+    props:
+      columns: [island, makes, wants, fromHalcyon]
+  - id: full-ledger
+    kind: table
+    label: Every season in the Guild ledger
+    row: 12
+    span: 12
+    height: 6
+    props:
+      columns: [captain, score, outcome, days, playedOn]
+  - id: back-to-bridge
+    kind: button
+    label: Back to the bridge
+    row: 18
+    span: 4

@@ -1,0 +1,70 @@
+name: Guild Ledger
+source: guild-ledger
+table: captains
+key: id
+fields:
+  - name: id
+    type: number
+  - name: captain
+    type: text
+    label: Captain
+    required: true
+  - name: score
+    type: number
+    label: Final purse
+    required: true
+  - name: outcome
+    type: text
+    label: Outcome
+    enum: [chartered, grounded, stranded, wrecked]
+    required: true
+  - name: days
+    type: number
+    label: Days sailed
+  - name: playedOn
+    type: date
+    label: Season ended
+parts:
+  - id: heading
+    kind: text
+    label: Heading
+    row: 1
+    span: 12
+  - id: captain
+    kind: field
+    label: Captain
+    bind: captain
+    row: 2
+    span: 6
+  - id: outcome
+    kind: field
+    label: Outcome
+    bind: outcome
+    row: 2
+    col: 7
+    span: 3
+  - id: score
+    kind: field
+    label: Final purse
+    bind: score
+    row: 2
+    col: 10
+    span: 3
+  - id: days
+    kind: field
+    label: Days sailed
+    bind: days
+    row: 3
+    span: 6
+  - id: played-on
+    kind: field
+    label: Season ended
+    bind: playedOn
+    row: 3
+    col: 7
+    span: 6
+  - id: ledger-back
+    kind: button
+    label: Back to the bridge
+    row: 4
+    span: 4

@@ -49,6 +49,12 @@ loan desk with items and loans, check-out and returns, overdue reminders, and
 a dashboard. It won an agent hackathon held to find a livelier example; see
 [its README](examples/loan-desk/README.md).
 
+Or play a game: `elmsley serve examples/ballast-and-bounty` is a sky-trading
+game, where you captain a cargo airship for a 20-day season among floating
+islands, buying low, selling high and dodging squalls and raiders. It won an
+agent games hackathon; see [its README](examples/ballast-and-bounty/README.md).
+AI agents can play it too, with `elmsley mcp examples/ballast-and-bounty`.
+
 With Docker, mount a stack and listen on all interfaces:
 
 ```sh

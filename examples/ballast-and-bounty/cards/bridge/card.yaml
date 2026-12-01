@@ -1,0 +1,199 @@
+name: The Bridge
+parts:
+  - id: status
+    kind: text
+    label: Status
+    row: 1
+    span: 12
+  - id: news
+    kind: text
+    label: Ship's log
+    row: 2
+    span: 12
+    height: 2
+  - id: tea-info
+    kind: text
+    label: Cloud tea market
+    row: 4
+    span: 6
+  - id: buy-tea
+    kind: button
+    label: Buy Cloud tea
+    row: 4
+    col: 7
+    span: 3
+    enabled: false
+  - id: sell-tea
+    kind: button
+    label: Sell Cloud tea
+    row: 4
+    col: 10
+    span: 3
+    enabled: false
+  - id: copper-info
+    kind: text
+    label: Copper coil market
+    row: 5
+    span: 6
+  - id: buy-copper
+    kind: button
+    label: Buy Copper coil
+    row: 5
+    col: 7
+    span: 3
+    enabled: false
+  - id: sell-copper
+    kind: button
+    label: Sell Copper coil
+    row: 5
+    col: 10
+    span: 3
+    enabled: false
+  - id: orchids-info
+    kind: text
+    label: Glass orchids market
+    row: 6
+    span: 6
+  - id: buy-orchids
+    kind: button
+    label: Buy Glass orchids
+    row: 6
+    col: 7
+    span: 3
+    enabled: false
+  - id: sell-orchids
+    kind: button
+    label: Sell Glass orchids
+    row: 6
+    col: 10
+    span: 3
+    enabled: false
+  - id: clockwork-info
+    kind: text
+    label: Clockwork larks market
+    row: 7
+    span: 6
+  - id: buy-clockwork
+    kind: button
+    label: Buy Clockwork larks
+    row: 7
+    col: 7
+    span: 3
+    enabled: false
+  - id: sell-clockwork
+    kind: button
+    label: Sell Clockwork larks
+    row: 7
+    col: 10
+    span: 3
+    enabled: false
+  - id: salt-info
+    kind: text
+    label: Storm salt market
+    row: 8
+    span: 6
+  - id: buy-salt
+    kind: button
+    label: Buy Storm salt
+    row: 8
+    col: 7
+    span: 3
+    enabled: false
+  - id: sell-salt
+    kind: button
+    label: Sell Storm salt
+    row: 8
+    col: 10
+    span: 3
+    enabled: false
+  - id: sail-halcyon
+    kind: button
+    label: Sail to Port Halcyon
+    row: 9
+    span: 4
+    enabled: false
+  - id: sail-cinderreach
+    kind: button
+    label: Sail to Cinderreach
+    row: 9
+    col: 5
+    span: 4
+    enabled: false
+  - id: sail-ironspire
+    kind: button
+    label: Sail to Ironspire
+    row: 9
+    col: 9
+    span: 4
+    enabled: false
+  - id: sail-gullhaven
+    kind: button
+    label: Sail to Gullhaven
+    row: 10
+    span: 4
+    enabled: false
+  - id: sail-mistfall
+    kind: button
+    label: Sail to Mistfall
+    row: 10
+    col: 5
+    span: 4
+    enabled: false
+  - id: repair
+    kind: button
+    label: Repair the hull
+    row: 10
+    col: 9
+    span: 4
+    enabled: false
+  - id: expand-hold
+    kind: button
+    label: Expand the hold
+    row: 11
+    span: 4
+    enabled: false
+  - id: retire
+    kind: button
+    label: Close the books
+    row: 11
+    col: 5
+    span: 4
+    enabled: false
+  - id: new-game
+    kind: button
+    label: New game
+    row: 11
+    col: 9
+    span: 4
+  - id: pay-toll
+    kind: button
+    label: Pay the raiders
+    row: 12
+    span: 6
+    visible: false
+  - id: fight
+    kind: button
+    label: Fight them off
+    row: 12
+    col: 7
+    span: 6
+    visible: false
+  - id: open-almanac
+    kind: button
+    label: Almanac and rules
+    row: 13
+    span: 4
+  - id: ledger
+    kind: table
+    label: Guild ledger
+    row: 14
+    span: 12
+    height: 6
+    props:
+      columns: [captain, score, outcome, days, playedOn]
+  - id: state
+    kind: text
+    label: Game state
+    row: 20
+    span: 12
+    visible: false

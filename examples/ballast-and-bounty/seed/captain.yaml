@@ -1,0 +1,30 @@
+- id: 1
+  captain: Old Marrow Quill
+  score: 41250
+  outcome: chartered
+  days: 20
+  playedOn: 2026-11-02
+- id: 2
+  captain: Ysolde Fairwind
+  score: 27800
+  outcome: chartered
+  days: 20
+  playedOn: 2026-11-09
+- id: 3
+  captain: Tamsin Brack
+  score: 14320
+  outcome: grounded
+  days: 20
+  playedOn: 2026-11-14
+- id: 4
+  captain: Dov Kettleby
+  score: 6115
+  outcome: grounded
+  days: 17
+  playedOn: 2026-11-21
+- id: 5
+  captain: Pell Harrow
+  score: 0
+  outcome: wrecked
+  days: 11
+  playedOn: 2026-11-27

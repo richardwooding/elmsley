@@ -1,0 +1,9 @@
+# Optional workspace for keeping the Guild ledger in Postgres, so every
+# player shares one high-score table. Copy to elmsley.yaml (it is git-ignored):
+#   export GUILD_DB_URL=postgres://user:pass@localhost:5432/guild
+#   psql "$GUILD_DB_URL" -f schema.sql
+#   elmsley serve .
+# Without elmsley.yaml, Elmsley runs on the seed/ data in memory.
+sources:
+  guild-ledger:
+    url: ${GUILD_DB_URL}
