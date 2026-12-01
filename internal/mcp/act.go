@@ -345,6 +345,69 @@ func (h *handlers) openCardTool() tool {
 	}
 }
 
+// setFieldTool types into a field on the screen the session is on, as a
+// person would: the field's change script runs, and hidden or disabled
+// fields are refused. A field bound to a record changes that record (unsaved
+// until a script saves it), so it needs records: write, as update_ does.
+func (h *handlers) setFieldTool() tool {
+	return tool{
+		tool: &sdk.Tool{
+			Name:  "set_field",
+			Title: "Type into a field",
+			Description: "Type a value into a field on the card you are on (open it with open_card first; the screen lists its fields), " +
+				"as a person would; the field's change script runs. Returns the screen afterwards. An empty string clears the field. " +
+				"Buttons read what you typed when you press them.",
+			InputSchema: map[string]any{
+				"type": "object",
+				"properties": func() map[string]any {
+					props := map[string]any{
+						"part":  map[string]any{"type": "string", "description": "The field's id, as the screen shows it"},
+						"value": map[string]any{"type": []string{"string", "number", "boolean"}, "description": "What to type"},
+					}
+					for k, v := range dialogProps {
+						props[k] = v
+					}
+					return props
+				}(),
+				"required":             []string{"part", "value"},
+				"additionalProperties": false,
+			},
+			Annotations: &sdk.ToolAnnotations{DestructiveHint: ptr(false)},
+		},
+		run: h.wrap("set_field", func(ctx context.Context, req *sdk.CallToolRequest, raw json.RawMessage) (any, error) {
+			var args struct {
+				dialogArgs
+				Part  string `json:"part"`
+				Value any    `json:"value"`
+			}
+			if err := decodeStrict(raw, &args); err != nil {
+				return nil, err
+			}
+			switch args.Value.(type) {
+			case string, float64, bool:
+			default:
+				return nil, errors.New("bad arguments: value must be text, a number, or true or false")
+			}
+			return h.act(ctx, req, args.dialogArgs, func(s *runtime.Session) error {
+				v, err := s.View(ctx)
+				if err != nil {
+					return err
+				}
+				for _, p := range v.Parts {
+					if p.ID == args.Part && p.Kind == "field" && p.Field != nil && h.rt.Stack().MCPRecords() != stack.RecordsWrite {
+						name := p.Label
+						if name == "" {
+							name = p.ID
+						}
+						return fmt.Errorf("the field %q is part of a %s record, and this stack doesn't let agents change records", name, v.Title)
+					}
+				}
+				return s.Change(ctx, args.Part, args.Value)
+			})
+		}),
+	}
+}
+
 func quoteAll(prompts []string) string {
 	q := make([]string, len(prompts))
 	for i, p := range prompts {

@@ -5,7 +5,7 @@
 //   - describe_stack
 //   - list_<bg> and get_<bg> for each bound background (records: read)
 //   - create_<bg>, update_<bg> and delete_<bg> as well (records: write)
-//   - <owner>_<button> for each listed action
+//   - <owner>_<button> for each listed action, with open_card and set_field
 //
 // Records are read through the runtime's Store with the same query
 // semantics as `query … where`, so in-memory and live data behave alike.
@@ -89,9 +89,10 @@ func newHandlers(rt *runtime.Runtime, opts Options) (*handlers, error) {
 		instructions += " Changes are saved as soon as a tool succeeds, and the tool's checks (beforeSave) apply."
 	}
 	if opts.Live || len(s.MCPActions()) > 0 {
-		instructions += " Action tools press a button as a person would. If its script asks for confirmation, the call fails" +
-			" with the question unless you pass confirm: true; pass answers for questions it asks." +
-			" Their results include the screen: what a person would see after. open_card shows a card before you act."
+		instructions += " Action tools press a button as a person would. Pass confirm: true to say yes to confirmations its script asks for," +
+			" and answers for its questions; any left unanswered are cancelled, as a person's Cancel would be, the script carries on," +
+			" and the result lists them under cancelled. Results include the screen: what a person would see after." +
+			" open_card shows a card before you act, and set_field types into a field on it."
 	}
 	if opts.Live {
 		instructions += " The tool is being edited while it runs, so its tools may change; describe_stack always says what they are now."
@@ -233,7 +234,7 @@ func (h *handlers) tools() []tool {
 		out = append(out, h.actionTool(a))
 	}
 	if len(s.MCPActions()) > 0 {
-		out = append(out, h.openCardTool())
+		out = append(out, h.openCardTool(), h.setFieldTool())
 	}
 	return out
 }

@@ -73,7 +73,10 @@ then offers:
   or `owner/part` (a card or background ID, then the part) where the ID alone
   is used in more than one place. A stack with actions also offers
   `open_card`, which goes to a card or record so the agent can look before it
-  acts. Action results (and creates, updates and deletes) include the
+  acts, and `set_field`, which types into a visible, enabled field on the card
+  the agent is on and runs its `change` script. A field bound to a record
+  changes that record (left unsaved, as a person's typing is), so it needs
+  `records: write`. Action results (and creates, updates and deletes) include the
   `screen`: each visible part's label, value and whether it can be used, as a
   person would see them (a table shows its first 25 rows).
 

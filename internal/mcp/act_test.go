@@ -245,7 +245,7 @@ func TestActionsOnly(t *testing.T) {
 	for _, tl := range res.Tools {
 		names = append(names, tl.Name)
 	}
-	if got := strings.Join(names, " "); got != "dashboard_refresh describe_stack open_card" {
+	if got := strings.Join(names, " "); got != "dashboard_refresh describe_stack open_card set_field" {
 		t.Errorf("tools = %s", got)
 	}
 	got := call(t, cs, "dashboard_refresh", nil)
@@ -382,6 +382,19 @@ parts:
     kind: button
     label: Look
     row: 5
+  - id: captain
+    kind: field
+    label: Captain
+    row: 6
+  - id: locked
+    kind: field
+    label: Locked
+    row: 7
+    enabled: false
+`,
+		"cards/the-jetty/parts/captain.pat": `on change
+  notify "Aye, captain " & field "captain"
+end change
 `,
 		"cards/the-jetty/card.pat": `on openCard
   if text "opened" is empty then
@@ -397,7 +410,8 @@ end openCard
   if name is empty then
     set name to "Anonymous"
   end if
-  set text "player" to name
+  set part to "play" & "er"
+  set text named part to name
   notify "Welcome, " & name
 end click
 `,
@@ -480,5 +494,72 @@ func TestTheName(t *testing.T) {
 		if got := theName(name, "card"); got != want {
 			t.Errorf("theName(%q) = %q, want %q", name, got, want)
 		}
+	}
+}
+
+// Agents type into fields as people do: the change script runs, and hidden,
+// disabled and non-field parts are refused (issue #31).
+func TestSetField(t *testing.T) {
+	call := gameWorld(t)
+	call("open_card", map[string]any{"card": "the-jetty"})
+	got := call("set_field", map[string]any{"part": "captain", "value": "Ada"})
+	if c := onScreen(t, got, "captain"); c["value"] != "Ada" || fmt.Sprint(field(t, got, "notes")) != "[Aye, captain Ada]" {
+		t.Errorf("set_field: %s", got)
+	}
+	// Typing doesn't re-open the card (opened when the visit started, then by open_card).
+	if o := onScreen(t, got, "opened"); o["value"] != 2.0 {
+		t.Errorf("opened = %v", o)
+	}
+	for _, tt := range []struct {
+		args any
+		want string
+	}{
+		{map[string]any{"part": "locked", "value": "x"}, `error: the field "Locked" is disabled here`},
+		{map[string]any{"part": "secret", "value": "x"}, `error: the text "secret" is hidden here`},
+		{map[string]any{"part": "look", "value": "x"}, `error: the button "Look" is not a field, so it can't be typed into`},
+		{map[string]any{"part": "nope", "value": "x"}, `error: no part "nope" here`},
+		{map[string]any{"part": "captain", "value": []string{"x"}}, "error: bad arguments: value must be text, a number, or true or false"},
+		{map[string]any{"part": "captain"}, "error: bad arguments: value must be text, a number, or true or false"},
+	} {
+		if got := call("set_field", tt.args); got != tt.want {
+			t.Errorf("set_field %v:\ngot  %s\nwant %s", tt.args, got, tt.want)
+		}
+	}
+}
+
+// A field bound to a record changes the record, so it needs records: write.
+func TestSetFieldOnRecords(t *testing.T) {
+	w := newWorld(t, "manager")
+	w.call("open_card", map[string]any{"card": "refund-request", "key": 4})
+	got := w.call("set_field", map[string]any{"part": "amount", "value": 75})
+	if field(t, got, "record", "amount") != 75.0 || field(t, got, "unsaved") != true {
+		t.Errorf("typed into a record: %s", got)
+	}
+	if a := w.stored(t, 4).Get("amount"); a != interp.Number(89) {
+		t.Errorf("stored amount = %v; typing shouldn't save", a)
+	}
+	got = w.call("set_field", map[string]any{"part": "amount", "value": "lots"})
+	if got != "error: amount must be a number" {
+		t.Errorf("not a number: %s", got)
+	}
+
+	s, err := stack.Load("../../examples/refunds")
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.MCP = &stack.MCP{Records: stack.RecordsRead, Actions: []string{"approve"}}
+	rt, err := runtime.New(s, runtime.NewMemStore(s))
+	if err != nil {
+		t.Fatal(err)
+	}
+	srv, err := NewServer(rt, Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	cs := connectServer(t, srv)
+	call(t, cs, "open_card", map[string]any{"card": "refund-request", "key": 4})
+	got = call(t, cs, "set_field", map[string]any{"part": "amount", "value": 75})
+	if got != `error: the field "Amount" is part of a Refund Request record, and this stack doesn't let agents change records` {
+		t.Errorf("read-only records: %s", got)
 	}
 }

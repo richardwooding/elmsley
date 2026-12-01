@@ -323,9 +323,9 @@ func (s *Session) usablePart(partID string) (*stack.Part, error) {
 	case p == nil:
 		return nil, fmt.Errorf("no part %q here", partID)
 	case !s.visible(p):
-		return nil, fmt.Errorf("the %s %q is hidden here", p.Kind, s.label(p))
+		return nil, fmt.Errorf("the %s %q is hidden here", p.Kind, s.name(p))
 	case !s.enabled(p):
-		return nil, fmt.Errorf("the %s %q is disabled here", p.Kind, s.label(p))
+		return nil, fmt.Errorf("the %s %q is disabled here", p.Kind, s.name(p))
 	}
 	return p, nil
 }
@@ -358,6 +358,9 @@ func (s *Session) Change(ctx context.Context, partID string, raw any) error {
 	p, err := s.usablePart(partID)
 	if err != nil {
 		return err
+	}
+	if p.Kind != "field" {
+		return fmt.Errorf("the %s %q is not a field, so it can't be typed into", p.Kind, s.name(p))
 	}
 	v, err := fromInput(raw, s.boundField(p))
 	if err != nil {
@@ -587,6 +590,14 @@ func (s *Session) enabled(p *stack.Part) bool {
 		return bool(v.(interp.Bool))
 	}
 	return p.Enabled == nil || *p.Enabled
+}
+
+// name is how errors refer to a part: its label, or its ID if it has none.
+func (s *Session) name(p *stack.Part) string {
+	if l := s.label(p); l != "" {
+		return l
+	}
+	return p.ID
 }
 
 func (s *Session) label(p *stack.Part) string {
