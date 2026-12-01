@@ -32,6 +32,8 @@ type View struct {
 	Sources        []SourceInfo    `json:"sources"`
 	// What the stack offers agents over MCP (stack.yaml's mcp section).
 	MCP MCPInfo `json:"mcp"`
+	// Theme is the stack's accent colour and default colour theme.
+	Theme ThemeInfo `json:"theme"`
 	// Emails are the stack's email templates, for the editor.
 	Emails []EmailInfo `json:"emails"`
 	// Assets are the stack's pictures ("assets/ship.svg"), for the editor.
@@ -44,6 +46,12 @@ type EmailInfo struct {
 	Background string `json:"background,omitempty"`
 	Subject    string `json:"subject"`
 	Body       string `json:"body"`
+}
+
+// ThemeInfo is how a stack looks.
+type ThemeInfo struct {
+	Accent string `json:"accent,omitempty"` // "#rrggbb"; "" for Elmsley's
+	Mode   string `json:"mode"`             // system, light or dark
 }
 
 // MCPInfo is what a stack offers agents: record access and the buttons
@@ -138,6 +146,13 @@ func (s *Session) View(ctx context.Context) (*View, error) {
 			v.Fields = append(v.Fields, FieldInfo{Name: f.Name, Type: f.Type, Label: f.Label, Enum: f.Enum, Required: f.Required, Multiline: f.Multiline})
 		}
 		v.BackgroundInfo = &BackgroundInfo{Name: s.bg.Name, Source: s.bg.Source, Table: s.bg.Table, Path: s.bg.Path, Key: s.bg.Key}
+	}
+	v.Theme = ThemeInfo{Mode: "system"}
+	if t := s.v.stack.Theme; t != nil {
+		v.Theme.Accent = t.Accent
+		if t.Mode != "" {
+			v.Theme.Mode = t.Mode
+		}
 	}
 	v.MCP = MCPInfo{Records: s.v.stack.MCPRecords(), Actions: []string{}}
 	agents := map[*stack.Part]bool{}

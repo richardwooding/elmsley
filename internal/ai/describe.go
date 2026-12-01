@@ -17,6 +17,7 @@ type StackSummary struct {
 	MCP            *MCPSummary         `json:"mcp,omitempty"` // what AI agents may do over MCP; absent: nothing
 	Emails         []EmailSummary      `json:"emails,omitempty"`
 	Assets         []string            `json:"assets,omitempty"` // the stack's pictures, for image src
+	Theme          *stack.Theme        `json:"theme,omitempty"`
 }
 
 // EmailSummary is an email template.
@@ -103,6 +104,7 @@ func Describe(s *stack.Stack) StackSummary {
 		out.Backgrounds = append(out.Backgrounds, bs)
 	}
 	out.Assets = s.Assets
+	out.Theme = s.Theme
 	for _, e := range s.Emails {
 		out.Emails = append(out.Emails, EmailSummary{Name: e.Name, Background: e.Background, Subject: e.Subject, Body: e.Body})
 	}

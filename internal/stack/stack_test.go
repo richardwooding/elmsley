@@ -236,6 +236,8 @@ func TestValidation(t *testing.T) {
 		{"bad source name", map[string]string{"stack.yaml": "name: S\nsources:\n  My_DB:\n    kind: rest\n"}, `source "My_DB": names must be lower-case kebab-case`},
 		{"bad start", map[string]string{"stack.yaml": "name: S\nstart: nowhere\n"}, `start "nowhere" is not a card or background`},
 		{"bad mcp records", map[string]string{"stack.yaml": "name: S\nmcp:\n  records: all\n"}, `stack.yaml: mcp: records must be none, read or write, not "all"`},
+		{"bad theme accent", map[string]string{"stack.yaml": "name: S\ntheme:\n  accent: teal\n"}, `stack.yaml: theme: accent must be a colour written #rrggbb, like #2f7d6d, not "teal"`},
+		{"bad theme mode", map[string]string{"stack.yaml": "name: S\ntheme:\n  mode: dim\n"}, `stack.yaml: theme: mode must be system, light or dark, not "dim"`},
 		{"unknown mcp key", map[string]string{"stack.yaml": "name: S\nmcp:\n  tools: all\n"}, "stack.yaml: line 3: field tools not found"},
 		{"mcp action names nothing", mcpStack("mcp:\n  actions: [nope]\n"), `stack.yaml: mcp: action "nope" names no part`},
 		{"mcp action ambiguous", mcpStack("mcp:\n  actions: [go]\n"), `stack.yaml: mcp: action "go" is ambiguous; write one of b/go, u/go, c/go`},

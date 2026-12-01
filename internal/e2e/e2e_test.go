@@ -768,6 +768,52 @@ func TestThemeToggle(t *testing.T) {
 	e.screenshot(".topbar", "theme-picker")
 }
 
+// A stack's accent colour is used with contrast kept, however pale or dark,
+// and its default theme shows until people choose their own (issue #43).
+func TestStackAccent(t *testing.T) {
+	// contrast is the WCAG ratio of two colours, as the page computes them.
+	const contrast = `((a, b) => {
+		const lum = (c) => {
+			const m = c.trim().match(/^#(..)(..)(..)$/) ?? [];
+			const lin = (h) => { const s = parseInt(h, 16) / 255; return s <= 0.03928 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4 };
+			return 0.2126 * lin(m[1]) + 0.7152 * lin(m[2]) + 0.0722 * lin(m[3]);
+		};
+		const [x, y] = [lum(a), lum(b)].sort((p, q) => q - p);
+		return (x + 0.05) / (y + 0.05);
+	})`
+	token := func(e *env, name string) string {
+		return eval[string](e, `getComputedStyle(document.documentElement).getPropertyValue("`+name+`").trim()`)
+	}
+	check := func(e *env, accent, theme string) {
+		t.Helper()
+		ink, fill, text, soft := token(e, "--accent-ink"), token(e, "--accent"), token(e, "--accent-text"), token(e, "--accent-soft")
+		surfaces := []string{"#f7f7f8", "#ffffff", "#f2f2f4", soft}
+		if theme == "dark" {
+			surfaces = []string{"#111114", "#18181c", "#1f1f24", soft}
+		}
+		for _, bg := range surfaces {
+			if r := eval[float64](e, fmt.Sprintf(`%s(%q, %q)`, contrast, ink, bg)); r < 4.5 {
+				t.Errorf("%s accent, %s theme: ink %s on %s is %.2f:1", accent, theme, ink, bg, r)
+			}
+		}
+		if r := eval[float64](e, fmt.Sprintf(`%s(%q, %q)`, contrast, text, fill)); r < 4.5 {
+			t.Errorf("%s accent, %s theme: button text %s on %s is %.2f:1", accent, theme, text, fill, r)
+		}
+	}
+	for _, accent := range []string{"#f5e663", "#141414", "#2f7d6d"} {
+		e := start(t)
+		e.setUp(edit.Op{Op: "setTheme", ThemeSet: &edit.ThemeChanges{Accent: &accent, Mode: func() *string { s := "dark"; return &s }()}})
+		e.colorScheme("light")
+		e.run(chromedp.Navigate(e.url + "/#dashboard"))
+		// The stack's default (dark) shows though the system is light.
+		e.waitFor(`document.documentElement.dataset.theme === "dark"`)
+		check(e, accent, "dark")
+		eval[bool](e, `(() => { const s = document.querySelector(".theme-pick"); s.value = "light"; s.dispatchEvent(new Event("change", {bubbles: true})); return true })()`)
+		e.waitFor(`document.documentElement.dataset.theme === "light"`)
+		check(e, accent, "light")
+	}
+}
+
 func TestScriptEditor(t *testing.T) {
 	e := start(t)
 	e.run(chromedp.Navigate(e.url + "/?edit#dashboard"))

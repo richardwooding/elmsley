@@ -15,6 +15,7 @@ type Stack struct {
 	Start       string             `yaml:"start,omitempty"`
 	Sources     map[string]*Source `yaml:"sources,omitempty"`
 	MCP         *MCP               `yaml:"mcp,omitempty"` // nil: not exposed over MCP
+	Theme       *Theme             `yaml:"theme,omitempty"`
 
 	Script      *Script       `yaml:"-"` // stack.pat; nil if absent
 	Backgrounds []*Background `yaml:"-"` // sorted by ID
@@ -32,6 +33,16 @@ type Stack struct {
 type Source struct {
 	Kind string `yaml:"kind"` // postgres | rest
 }
+
+// Theme is how a stack looks: its accent colour and the colour theme people
+// see until they choose their own.
+type Theme struct {
+	Accent string `yaml:"accent,omitempty"` // "#rrggbb"; "" for Elmsley's
+	Mode   string `yaml:"mode,omitempty"`   // one of ThemeModes; "" for system
+}
+
+// ThemeModes are the values of theme.mode; the first is the default.
+var ThemeModes = []string{"system", "light", "dark"}
 
 // MCP says what of a stack external agents may use over MCP.
 type MCP struct {

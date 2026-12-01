@@ -760,3 +760,39 @@ func TestAssetEdits(t *testing.T) {
 		t.Errorf("notes.txt = %q", data)
 	}
 }
+
+// setTheme sets the stack's accent and default theme (issue #43).
+func TestThemeEdits(t *testing.T) {
+	dir := copyExample(t)
+	read := func() string {
+		data, _ := os.ReadFile(filepath.Join(dir, "stack.yaml"))
+		_, theme, _ := strings.Cut(string(data), "theme:")
+		theme, _, _ = strings.Cut(theme, "\nmcp:")
+		return strings.TrimSpace(theme)
+	}
+	steps := []struct {
+		op   Op
+		want string
+	}{
+		{Op{Op: "setTheme", ThemeSet: &ThemeChanges{Accent: str("#2F7D6D")}}, "accent: '#2f7d6d'"},
+		{Op{Op: "setTheme", ThemeSet: &ThemeChanges{Mode: str("dark")}}, "accent: '#2f7d6d'\n  mode: dark"},
+		{Op{Op: "setTheme", ThemeSet: &ThemeChanges{Accent: str("green")}}, "error: theme: accent must be a colour written #rrggbb, like #2f7d6d, not \"green\""},
+		{Op{Op: "setTheme", ThemeSet: &ThemeChanges{Accent: str(""), Mode: str("system")}}, ""},
+		{Op{Op: "setTheme"}, "error: setTheme needs themeSet"},
+	}
+	for i, st := range steps {
+		s := load(t, dir)
+		got := ""
+		if _, err := Apply(s, st.op); err != nil {
+			got = "error: " + err.Error()
+		} else {
+			if err := stack.Save(s, dir); err != nil {
+				t.Fatal(err)
+			}
+			got = read()
+		}
+		if got != st.want {
+			t.Errorf("step %d (%s):\ngot  %q\nwant %q", i, Describe(st.op), got, st.want)
+		}
+	}
+}

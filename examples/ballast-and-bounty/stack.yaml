@@ -4,6 +4,9 @@ description: >-
   twenty-day season. Buy low, sell high, chase rumours, ride out storms and
   sky raiders, and earn a Guild charter.
 start: bridge
+theme:
+  accent: "#c8742c"                 # sunset over the islands
+  mode: dark                        # until the player picks a theme
 sources:
   guild-ledger:                     # seed data works without a database
     kind: postgres

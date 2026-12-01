@@ -60,10 +60,19 @@ sources:                            # references only; connections and secrets
     kind: postgres                  # postgres | rest
   payments:
     kind: rest
+theme:                              # optional; how the stack looks
+  accent: "#2f7d6d"                 # its accent colour; default Elmsley's
+  mode: system                      # system (default) | light | dark: the theme people see until they choose
 mcp:                                # optional; what agents may use over MCP
   records: write                    # none (default) | read | write
   actions: [approve, reject]        # buttons agents may press
 ```
+
+**theme.** The accent colour fills primary buttons and marks selections, links
+and charts. Elmsley derives each theme's shades from it and adjusts them until
+button text and accent-coloured text reach 4.5:1 contrast, so any colour stays
+readable. `mode` sets the theme a stack opens in; people can still pick their
+own in the top bar, which their browser remembers.
 
 **mcp.** Without this section the stack offers nothing over MCP. `elmsley mcp`
 then offers:

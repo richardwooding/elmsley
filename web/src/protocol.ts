@@ -58,6 +58,8 @@ export interface View {
   sources: { name: string; kind: "postgres" | "rest" }[] | null;
   /** What the stack offers agents over MCP. */
   mcp: { records: "none" | "read" | "write"; actions: string[] | null };
+  /** The stack's accent colour and default colour theme. */
+  theme?: { accent?: string; mode: "system" | "light" | "dark" };
   /** The stack's email templates; only the editing tab gets them. */
   emails?: EmailTemplate[] | null;
   /** The stack's pictures ("assets/ship.svg"); only the editing tab gets them. */
@@ -161,6 +163,7 @@ export interface EditOp {
   emailSet?: { subject?: string; body?: string; background?: string };
   agents?: boolean;
   data?: string;
+  themeSet?: { accent?: string; mode?: "system" | "light" | "dark" };
 }
 
 export type ServerMsg =

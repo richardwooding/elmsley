@@ -647,7 +647,7 @@ export class Editor {
       }),
     );
     out.push(el("h3", { class: "insp-sub" }, "Add a part"), palette);
-    out.push(...this.backgroundPanel(v), ...this.sourcesPanel(v), ...this.emailsPanel(v), ...this.picturesPanel(v), ...this.agentsPanel(v));
+    out.push(...this.backgroundPanel(v), ...this.sourcesPanel(v), ...this.lookPanel(v), ...this.emailsPanel(v), ...this.picturesPanel(v), ...this.agentsPanel(v));
 
     const scripts: HTMLElement[] = [];
     const scriptButton = (label: string, op: EditOp, title: string) => {
@@ -885,6 +885,32 @@ export class Editor {
     if (src && !prop("alt")) out.push(el("p", { class: "insp-note insp-warn" }, "Add alt text, so people who can't see the picture know what it shows."));
     out.push(row("Fit", fit));
     return out;
+  }
+
+  /** lookPanel sets the stack's accent colour and default theme. */
+  private lookPanel(v: View): HTMLElement[] {
+    const accent = v.theme?.accent ?? "";
+    const colour = el("input", { type: "color", class: "colour-pick", "aria-label": "Accent colour" });
+    colour.value = accent || "#5e6ad2";
+    onCommit(colour, () => this.edit({ op: "setTheme", themeSet: { accent: colour.value } }));
+    const reset = el("button", { type: "button", class: "btn btn-link" }, "Use Elmsley's");
+    reset.disabled = accent === "";
+    reset.addEventListener("click", () => this.edit({ op: "setTheme", themeSet: { accent: "" } }));
+    const mode = el(
+      "select",
+      { class: "input" },
+      el("option", { value: "system" }, "The system's"),
+      el("option", { value: "light" }, "Light"),
+      el("option", { value: "dark" }, "Dark"),
+    );
+    mode.value = v.theme?.mode ?? "system";
+    onCommit(mode, () => this.edit({ op: "setTheme", themeSet: { mode: mode.value as "system" | "light" | "dark" } }));
+    return [
+      el("h3", { class: "insp-sub" }, "Look"),
+      el("div", { class: "insp-row" }, el("span", {}, "Accent colour"), el("div", { class: "colour-row" }, colour, el("code", {}, accent || "Elmsley's"), reset)),
+      el("label", { class: "insp-row" }, el("span", {}, "Theme until people choose"), mode),
+      el("p", { class: "insp-note" }, "Buttons and accent text stay readable: Elmsley adjusts the shade where the colour is too pale or too dark."),
+    ];
   }
 
   /** picturesPanel lists the stack's pictures, to delete ones no longer

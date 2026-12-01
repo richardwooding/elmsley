@@ -24,6 +24,8 @@ type validator struct {
 // Error paths are relative to s.Dir.
 func Validate(s *Stack) Errors { return validate(s) }
 
+var hexColour = regexp.MustCompile(`^#[0-9a-fA-F]{6}$`)
+
 func validate(s *Stack) Errors {
 	v := &validator{s: s}
 	v.stack()
@@ -116,6 +118,14 @@ func (v *validator) stack() {
 			if len(found) == 1 {
 				seen[found[0].Part] = true
 			}
+		}
+	}
+	if t := v.s.Theme; t != nil {
+		if t.Accent != "" && !hexColour.MatchString(t.Accent) {
+			v.errorf(file, "theme: accent must be a colour written #rrggbb, like #2f7d6d, not %q", t.Accent)
+		}
+		if t.Mode != "" && !slices.Contains(ThemeModes, t.Mode) {
+			v.errorf(file, "theme: mode must be system, light or dark, not %q", t.Mode)
 		}
 	}
 	if v.s.Start != "" && v.s.Card(v.s.Start) == nil && v.s.Background(v.s.Start) == nil {

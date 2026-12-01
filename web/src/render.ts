@@ -3,7 +3,8 @@
 
 import { mountChart } from "./chart";
 import type { ClientMsg, Direction, NavItem, PartView, View } from "./protocol";
-import { themeControl } from "./theme";
+import { applyAccent } from "./accent";
+import { setStackTheme, themeControl } from "./theme";
 import { el } from "./ui";
 
 type Send = (m: ClientMsg) => void;
@@ -69,6 +70,8 @@ export class Renderer {
     this.view = v;
     document.title = `${v.title} · ${v.stack}`;
     this.stackName.textContent = v.stack;
+    applyAccent(v.theme?.accent);
+    setStackTheme(v.theme?.mode ?? "system");
     this.renderNav(v.nav ?? []);
     this.title.textContent = v.title;
     this.position.textContent = this.positionText(v);

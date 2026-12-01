@@ -19,6 +19,16 @@ export function chosenTheme(): Theme | null {
   }
 }
 
+// The stack's default theme, shown until the person chooses their own.
+let stackDefault: Theme = "system";
+
+/** setStackTheme records the stack's default theme and, unless this browser
+ *  chose one, shows it. */
+export function setStackTheme(t: Theme): void {
+  stackDefault = THEMES.includes(t) ? t : "system";
+  if (chosenTheme() === null) applyTheme(stackDefault);
+}
+
 /** applyTheme shows t; "system" follows the system's preference. */
 export function applyTheme(t: Theme): void {
   if (t === "system") document.documentElement.removeAttribute("data-theme");
@@ -30,7 +40,7 @@ export function themeControl(): HTMLSelectElement {
   const s = el(
     "select",
     { class: "input theme-pick", "aria-label": "Colour theme", title: "Colour theme" },
-    el("option", { value: "system" }, "System theme"),
+    el("option", { value: "system" }, "Default theme"),
     el("option", { value: "light" }, "Light"),
     el("option", { value: "dark" }, "Dark"),
   );
@@ -43,7 +53,7 @@ export function themeControl(): HTMLSelectElement {
     } catch {
       // not remembered, but still shown
     }
-    applyTheme(t);
+    applyTheme(t === "system" ? stackDefault : t);
   });
   return s;
 }

@@ -40,6 +40,7 @@ import (
 //	            action, written as its bare ID when that is unambiguous)
 //	setEmail    name, emailSet (subject and body required for a new template)
 //	deleteEmail name
+//	setTheme    themeSet: accent ("#rrggbb", "" for Elmsley's) and/or mode
 //	addAsset    name (a file name, e.g. "ship.png"), data (base64): adds a
 //	            picture to assets/ under a safe, unused name (Result.Asset)
 //	deleteAsset name ("assets/ship.png"): not while an image part shows it
@@ -63,6 +64,14 @@ type Op struct {
 	EmailSet      *EmailChanges      `json:"emailSet,omitempty"`
 	Agents        *bool              `json:"agents,omitempty"`
 	Data          string             `json:"data,omitempty"`
+	ThemeSet      *ThemeChanges      `json:"themeSet,omitempty"`
+}
+
+// ThemeChanges are the theme settings a setTheme edit changes; nil fields
+// stay as they are, and "" resets one.
+type ThemeChanges struct {
+	Accent *string `json:"accent,omitempty"`
+	Mode   *string `json:"mode,omitempty"`
 }
 
 // EmailChanges are the email template settings a setEmail edit changes;
@@ -176,6 +185,30 @@ func apply(s *stack.Stack, op Op) (Result, error) {
 			return Result{}, fmt.Errorf("no email template %q", op.Name)
 		}
 		s.Emails = slices.Delete(s.Emails, i, i+1)
+		return Result{}, nil
+
+	case "setTheme":
+		c := op.ThemeSet
+		if c == nil {
+			return Result{}, errors.New("setTheme needs themeSet")
+		}
+		t := stack.Theme{}
+		if s.Theme != nil {
+			t = *s.Theme
+		}
+		if c.Accent != nil {
+			t.Accent = strings.ToLower(*c.Accent)
+		}
+		if c.Mode != nil {
+			t.Mode = *c.Mode
+			if t.Mode == "system" {
+				t.Mode = ""
+			}
+		}
+		s.Theme = &t
+		if t == (stack.Theme{}) {
+			s.Theme = nil
+		}
 		return Result{}, nil
 
 	case "addAsset":

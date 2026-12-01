@@ -3,6 +3,8 @@ description: >-
   Lend laptops, cameras and other kit to staff, see what is overdue at a
   glance, take returns, and chase late borrowers by email.
 start: dashboard
+theme:
+  accent: "#2f7d6d"                 # a calm teal
 sources:
   kit-db:                           # connection lives in elmsley.yaml; seed data works without it
     kind: postgres

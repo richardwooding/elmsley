@@ -1,4 +1,6 @@
-/* Elmsley client styles. Colours are tokens on :root, redefined for dark mode. */
+/* Elmsley client styles. Colours are tokens on :root, redefined for dark mode.
+   A stack's own accent arrives as --sl-* (light) and --sd-* (dark) custom
+   properties on <html>, set by accent.ts with contrast already checked. */
 
 :root {
   --bg: #f7f7f8;
@@ -9,18 +11,18 @@
   --text: #1c1c21;
   --text-2: #5f5f6b;
   --text-3: #6b6b77;
-  --accent: #5e6ad2;
-  --accent-text: #ffffff;
-  --accent-soft: #eef0fc;
-  --accent-ink: #4f5bc4; /* accent-coloured text: 4.5:1 on every surface */
+  --accent: var(--sl-accent, #5e6ad2);
+  --accent-text: var(--sl-accent-text, #ffffff);
+  --accent-soft: var(--sl-accent-soft, #eef0fc);
+  --accent-ink: var(--sl-accent-ink, #4f5bc4); /* accent-coloured text: 4.5:1 on every surface */
   --danger: #d1453b;
   --warn-soft: #fdf3dc;
   --warn-text: #8a5a00;
   --shadow: 0 1px 2px rgb(0 0 0 / 0.04), 0 4px 16px rgb(0 0 0 / 0.06);
   --radius: 8px;
   --row: 64px;
-  --guide: rgb(94 106 210 / 0.07);
-  --guide-line: rgb(94 106 210 / 0.25);
+  --guide: var(--sl-guide, rgb(94 106 210 / 0.07));
+  --guide-line: var(--sl-guide-line, rgb(94 106 210 / 0.25));
   --warn: #b7791f;
   --code-kw: #4f5bc4;
   --code-str: #2c7a4b;
@@ -40,16 +42,16 @@
     --text: #ececf1;
     --text-2: #a4a4b0;
     --text-3: #8f8f9a;
-    --accent: #7c85e8;
-    --accent-text: #0e0f1a;
-    --accent-soft: #23253d;
-    --accent-ink: #8f97ee;
+    --accent: var(--sd-accent, #7c85e8);
+    --accent-text: var(--sd-accent-text, #0e0f1a);
+    --accent-soft: var(--sd-accent-soft, #23253d);
+    --accent-ink: var(--sd-accent-ink, #8f97ee);
     --danger: #f0675d;
     --warn-soft: #3a2f14;
     --warn-text: #f3c969;
     --shadow: 0 1px 2px rgb(0 0 0 / 0.3), 0 8px 24px rgb(0 0 0 / 0.35);
-    --guide: rgb(124 133 232 / 0.08);
-    --guide-line: rgb(124 133 232 / 0.3);
+    --guide: var(--sd-guide, rgb(124 133 232 / 0.08));
+    --guide-line: var(--sd-guide-line, rgb(124 133 232 / 0.3));
     --warn: #f3c969;
     --code-kw: #9ea6f2;
     --code-str: #7fcf9c;
@@ -67,16 +69,16 @@
   --text: #ececf1;
   --text-2: #a4a4b0;
   --text-3: #8f8f9a;
-  --accent: #7c85e8;
-  --accent-text: #0e0f1a;
-  --accent-soft: #23253d;
-  --accent-ink: #8f97ee;
+  --accent: var(--sd-accent, #7c85e8);
+  --accent-text: var(--sd-accent-text, #0e0f1a);
+  --accent-soft: var(--sd-accent-soft, #23253d);
+  --accent-ink: var(--sd-accent-ink, #8f97ee);
   --danger: #f0675d;
   --warn-soft: #3a2f14;
   --warn-text: #f3c969;
   --shadow: 0 1px 2px rgb(0 0 0 / 0.3), 0 8px 24px rgb(0 0 0 / 0.35);
-  --guide: rgb(124 133 232 / 0.08);
-  --guide-line: rgb(124 133 232 / 0.3);
+  --guide: var(--sd-guide, rgb(124 133 232 / 0.08));
+  --guide-line: var(--sd-guide-line, rgb(124 133 232 / 0.3));
   --warn: #f3c969;
   --code-kw: #9ea6f2;
   --code-str: #7fcf9c;
@@ -642,3 +644,8 @@ body {
 .asset[aria-pressed="true"] { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); color: var(--text); }
 .asset:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 .asset-thumb { width: 28px; height: 28px; object-fit: cover; border-radius: 4px; }
+
+/* The stack's accent colour in the inspector. */
+.colour-row { display: flex; align-items: center; gap: 8px; }
+.colour-pick { width: 40px; height: 32px; padding: 2px; border: 1px solid var(--border-strong); border-radius: 6px; background: var(--surface); cursor: pointer; }
+.colour-row code { font-size: 12px; color: var(--text-2); }

@@ -84,6 +84,8 @@ The edit tool takes one operation at a time:
   background whose records fill it, so its placeholders are checked). Creates or changes an email template;
   {{field}} in the subject or body is filled from the record a script passes as data:, {{a.b}} reaches inside.
   Scripts send it with email.send(to: …, template: "name", data: record).  deleteEmail: name.
+- setTheme: themeSet.accent (a colour #rrggbb; "" for Elmsley's) and/or themeSet.mode (system, light or
+  dark: the theme people see until they choose their own). Elmsley keeps text readable whatever the accent.
 - setMCP: mcpSet.records (none, read, write: whether agents may read, or also create, change and delete,
   records) and/or mcpSet.actions (the whole list of buttons). Change what agents may do only when asked,
   and say in your summary what agents can now do.
@@ -344,7 +346,15 @@ var authorTools = []anthropic.BetaToolUnionParam{
 			"required":             []string{"op"},
 			"properties": map[string]any{
 				"op": map[string]any{"type": "string", "enum": []string{"addPart", "updatePart", "deletePart", "setScript", "addCard", "renameCard", "deleteCard",
-					"addField", "updateField", "deleteField", "updateBackground", "setSource", "setMCP", "setAction", "setEmail", "deleteEmail"}},
+					"addField", "updateField", "deleteField", "updateBackground", "setSource", "setMCP", "setAction", "setEmail", "deleteEmail", "setTheme"}},
+				"themeSet": map[string]any{
+					"type":                 "object",
+					"additionalProperties": false,
+					"properties": map[string]any{
+						"accent": map[string]any{"type": "string"},
+						"mode":   map[string]any{"type": "string", "enum": stack.ThemeModes},
+					},
+				},
 				"emailSet": map[string]any{
 					"type":                 "object",
 					"additionalProperties": false,

@@ -122,6 +122,17 @@ func Describe(op Op) string {
 			}
 		}
 		return strings.TrimSuffix(fmt.Sprintf("Change background %s: %s", op.Background, strings.Join(what, ", ")), ": ")
+	case "setTheme":
+		var what []string
+		if c := op.ThemeSet; c != nil {
+			if c.Accent != nil {
+				what = append(what, "accent to "+cmp.Or(*c.Accent, "Elmsley's"))
+			}
+			if c.Mode != nil {
+				what = append(what, "theme to "+cmp.Or(*c.Mode, "system"))
+			}
+		}
+		return strings.TrimSuffix("Look: "+strings.Join(what, ", "), ": ")
 	case "addAsset":
 		return fmt.Sprintf("Add picture %s", op.Name)
 	case "deleteAsset":
