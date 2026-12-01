@@ -238,8 +238,8 @@ func (s *Server) serveWS(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if s.opts.Editor != nil {
-		// Editing sends pictures (edit.MaxAssetSize, base64 in JSON).
-		ws.SetReadLimit(edit.MaxAssetSize*4/3 + 1<<20)
+		// Editing sends files (up to edit.MaxMediaSize, base64 in JSON).
+		ws.SetReadLimit(edit.MaxMediaSize*4/3 + 1<<20)
 	}
 	defer ws.CloseNow()
 

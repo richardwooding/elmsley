@@ -320,6 +320,8 @@ func TestStackAssets(t *testing.T) {
 		"assets/ship.svg":  "<svg xmlns='http://www.w3.org/2000/svg'><script>alert(1)</script></svg>",
 		"assets/a/b.png":   "\x89PNG",
 		"assets/notes.txt": "not an image",
+		"assets/theme.mp3": "ID3 and some audio",
+		"assets/intro.vtt": "WEBVTT\n",
 	} {
 		os.MkdirAll(filepath.Dir(filepath.Join(dir, rel)), 0o755)
 		os.WriteFile(filepath.Join(dir, rel), []byte(content), 0o644)
@@ -354,6 +356,21 @@ func TestStackAssets(t *testing.T) {
 	resp, _ = get("/assets/ship.svg")
 	if resp.StatusCode != 200 || resp.Header.Get("Content-Type") != "image/svg+xml" || resp.Header.Get("Content-Security-Policy") != svgPolicy {
 		t.Errorf("ship.svg: %d %v", resp.StatusCode, resp.Header)
+	}
+	// Audio and video are served in ranges, for seeking; captions as WebVTT.
+	req, _ := http.NewRequest("GET", ts.URL+"/assets/theme.mp3", nil)
+	req.Header.Set("Range", "bytes=0-2")
+	if resp, err := http.DefaultClient.Do(req); err != nil {
+		t.Fatal(err)
+	} else {
+		body, _ := io.ReadAll(resp.Body)
+		resp.Body.Close()
+		if resp.StatusCode != http.StatusPartialContent || string(body) != "ID3" || resp.Header.Get("Content-Type") != "audio/mpeg" {
+			t.Errorf("theme.mp3 range: %d %q %v", resp.StatusCode, body, resp.Header)
+		}
+	}
+	if resp, _ := get("/assets/intro.vtt"); resp.StatusCode != 200 || resp.Header.Get("Content-Type") != "text/vtt" {
+		t.Errorf("intro.vtt: %d %v", resp.StatusCode, resp.Header)
 	}
 	for _, path := range []string{"/assets/notes.txt", "/assets/../secret.png", "/assets/%2e%2e/secret.png", "/assets/a/../../secret.png", "/assets/nope.png", "/assets/a"} {
 		if resp, _ := get(path); resp.StatusCode != http.StatusNotFound && resp.StatusCode != http.StatusMovedPermanently {

@@ -238,7 +238,7 @@ type Part struct {
 
 // PartKinds are the valid values of Part.Kind (grammar §5.5, minus the
 // object kinds card, background and stack).
-var PartKinds = []string{"field", "button", "table", "chart", "image", "text", "embed"}
+var PartKinds = []string{"field", "button", "table", "chart", "image", "text", "embed", "audio", "video"}
 
 // ButtonTones and TextTones are the values of the tone prop; the first of
 // each is the default. MaxSeries is how many fields a chart's y may list.

@@ -19,6 +19,27 @@ var AssetTypes = map[string]string{
 	".gif":  "image/gif",
 	".webp": "image/webp",
 	".svg":  "image/svg+xml",
+	".mp3":  "audio/mpeg",
+	".m4a":  "audio/mp4",
+	".ogg":  "audio/ogg",
+	".wav":  "audio/wav",
+	".mp4":  "video/mp4",
+	".webm": "video/webm",
+	".vtt":  "text/vtt", // captions for videos
+}
+
+// AssetKind is what an asset is for, from its type: "image", "audio",
+// "video" or "captions"; "" if assets of that kind are not served.
+func AssetKind(name string) string {
+	typ := AssetType(name)
+	switch {
+	case typ == "text/vtt":
+		return "captions"
+	case typ == "":
+		return ""
+	}
+	kind, _, _ := strings.Cut(typ, "/")
+	return kind
 }
 
 // ImageFits are the values of an image part's fit prop; the first is the

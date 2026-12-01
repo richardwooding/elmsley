@@ -146,7 +146,7 @@ layout:
   columns: 12                       # grid width; default 12
 parts:
   - id: amount
-    kind: field                     # field | button | table | chart | image | text | embed
+    kind: field                     # field | button | table | chart | image | text | embed | audio | video
     label: Amount                   # how scripts usually refer to it
     bind: amount                    # field parts only: a background field
     row: 1                          # grid position, 1-based; required
@@ -176,6 +176,10 @@ Part settings (`props`) by kind; anything else is kept but ignored:
 | image | `src` | `assets/<path>`, a file in the stack's `assets/` directory, or an `https://` address |
 | image | `alt` | what the picture shows, for people who can't see it; defaults to the label |
 | image | `fit` | `contain` (default: the whole picture, letterboxed) or `cover` (fills the part, cropping) |
+| audio | `src` | `assets/<path>` (mp3, m4a, ogg or wav) or an `https://` address |
+| video | `src` | `assets/<path>` (mp4 or webm) or an `https://` address |
+| video | `poster` | a picture shown before it plays: `assets/<path>` or `https://` |
+| video | `captions` | a WebVTT captions file in `assets/` (`.vtt`) |
 | text | `style` | `body` (default), `heading` (a larger title with a rule beneath, to start a section of the card) or `note` (small and muted) |
 | text | `align` | `left` (default), `center` or `right` |
 | text | `tone` | `default`, or `info`, `success`, `warning` or `danger`: a banner with a coloured edge and an icon, so the tone never rests on colour alone |
@@ -253,18 +257,28 @@ must include the key, keys must be unique, and values must match field types.
 
 ## 5a. Assets
 
-`assets/` holds the pictures a stack shows: png, jpg, gif, webp and svg files,
-in subdirectories if you like. Image parts name them by path,
-`src: assets/photos/dock.jpg`, and a missing file is an error when the stack
-loads. `elmsley serve` serves them at `/assets/<path>`, refusing any path that
+`assets/` holds the files a stack shows, in subdirectories if you like:
+pictures (png, jpg, gif, webp, svg), audio (mp3, m4a, ogg, wav), video (mp4,
+webm) and captions (WebVTT `.vtt`). Parts name them by path,
+`src: assets/photos/dock.jpg`; a missing file, or one of the wrong kind (a
+video's `src` naming a picture), is an error when the stack loads. Audio and
+video are served in ranges, so they can be skipped through.
+
+Audio and video parts show the browser's own controls and never play by
+themselves; their label names them for screen readers. A video can have a
+poster and captions, and the inspector asks for captions when there are none.
+A script can set either part's value to an `https:` address or an `assets/`
+path, which then plays instead of `src`. `elmsley serve` serves them at `/assets/<path>`, refusing any path that
 would leave the directory and any other kind of file; an SVG is served
 sandboxed, so scripts inside it never run.
 
-In edit mode, an image part's settings pick one of the stack's pictures, upload
-a new one (up to 5 MB, of a kind its content must match; it gets a lower-case
-name in `assets/`, numbered if taken), or take an `https:` address, and set the
-alt text and fit. The card's settings list the pictures to delete one, which is
-refused while an image part shows it. Adding and deleting pictures can be
+In edit mode, an image, audio or video part's settings pick one of the stack's
+files of its kind, upload a new one (pictures up to 5 MB, audio and video up to
+25 MB, captions up to 1 MB, of a kind its content must match; it gets a
+lower-case name in `assets/`, numbered if taken), or take an `https:` address.
+Images also take alt text and fit; videos a poster and captions. Larger files
+can be put in `assets/` directly. The card's settings list the files to delete
+one, which is refused while a part uses it. Adding and deleting pictures can be
 undone like any edit. Other files kept in `assets/` are never touched.
 
 A script can also set an image part's value to an `https:` address, a

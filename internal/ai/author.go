@@ -62,7 +62,9 @@ The edit tool takes one operation at a time:
   the main action, danger for what can't be undone);
   table columns; embed url; image src (one of the stack's pictures, listed as assets, or an https://
   address; you cannot add pictures, so ask the person to upload one if none fits),
-  alt (what the picture shows; always set it) and fit (contain, cover); text style (body, heading: a larger section title with a rule beneath,
+  alt (what the picture shows; always set it) and fit (contain, cover); audio src and video src, poster
+  (a picture) and captions (a .vtt file in assets; give videos captions), from the stack's assets or
+  https://; text style (body, heading: a larger section title with a rule beneath,
   note: small and muted), align (left, center, right) and tone (default, or info, success, warning, danger
   for a status banner). Text lines up with buttons and fields in
   its row; start each group of parts with a heading text part.
@@ -424,17 +426,19 @@ var authorTools = []anthropic.BetaToolUnionParam{
 							"additionalProperties": false,
 							"description":          "Replaces all of the part's settings.",
 							"properties": map[string]any{
-								"type":    map[string]any{"type": "string", "enum": []string{"bar", "line"}},
-								"x":       map[string]any{"type": "string"},
-								"y":       map[string]any{"description": "a field, or a list of up to 8 fields for several series", "anyOf": []any{map[string]any{"type": "string"}, map[string]any{"type": "array", "items": map[string]any{"type": "string"}}}},
-								"url":     map[string]any{"type": "string"},
-								"columns": map[string]any{"type": "array", "items": map[string]any{"type": "string"}},
-								"src":     map[string]any{"type": "string"},
-								"alt":     map[string]any{"type": "string"},
-								"fit":     map[string]any{"type": "string", "enum": stack.ImageFits},
-								"tone":    map[string]any{"type": "string", "description": "button: default, primary, danger; text: default, info, success, warning, danger"},
-								"style":   map[string]any{"type": "string", "enum": stack.TextStyles},
-								"align":   map[string]any{"type": "string", "enum": stack.TextAligns},
+								"type":     map[string]any{"type": "string", "enum": []string{"bar", "line"}},
+								"x":        map[string]any{"type": "string"},
+								"y":        map[string]any{"description": "a field, or a list of up to 8 fields for several series", "anyOf": []any{map[string]any{"type": "string"}, map[string]any{"type": "array", "items": map[string]any{"type": "string"}}}},
+								"url":      map[string]any{"type": "string"},
+								"columns":  map[string]any{"type": "array", "items": map[string]any{"type": "string"}},
+								"src":      map[string]any{"type": "string"},
+								"alt":      map[string]any{"type": "string"},
+								"fit":      map[string]any{"type": "string", "enum": stack.ImageFits},
+								"poster":   map[string]any{"type": "string"},
+								"captions": map[string]any{"type": "string"},
+								"tone":     map[string]any{"type": "string", "description": "button: default, primary, danger; text: default, info, success, warning, danger"},
+								"style":    map[string]any{"type": "string", "enum": stack.TextStyles},
+								"align":    map[string]any{"type": "string", "enum": stack.TextAligns},
 							},
 						},
 					},

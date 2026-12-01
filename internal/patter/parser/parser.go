@@ -833,7 +833,7 @@ func (p *parser) parseArgList(inCall bool) []*ast.Arg {
 
 var partKinds = map[string]bool{
 	"field": true, "button": true, "table": true, "chart": true, "image": true,
-	"text": true, "embed": true, "card": true, "background": true, "stack": true,
+	"text": true, "embed": true, "audio": true, "video": true, "card": true, "background": true, "stack": true,
 }
 
 func canStartPrimary(t token.Token) bool {

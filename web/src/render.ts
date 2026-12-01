@@ -238,6 +238,9 @@ export class Renderer {
         return { kind: p.kind, fieldKey, wrap, update: mountChart(wrap) };
       case "embed":
         return this.mountEmbed(p, wrap, fieldKey);
+      case "audio":
+      case "video":
+        return this.mountMedia(p, wrap, fieldKey);
     }
     wrap.append(el("div", { class: "placeholder" }, `${p.kind} parts are not available yet`));
     return { kind: p.kind, fieldKey, wrap, update: () => {} };
@@ -429,6 +432,55 @@ export class Renderer {
     };
   }
 
+  /** mountMedia draws an audio or video part: the browser's own controls,
+   *  never playing by itself; a video's poster and captions. */
+  private mountMedia(p: PartView, wrap: HTMLElement, fieldKey: string): Mounted {
+    const video = p.kind === "video";
+    const caption = el("div", { class: "table-caption" });
+    const media = video ? el("video", { class: "media", controls: "", playsinline: "", preload: "metadata" }) : el("audio", { class: "media", controls: "", preload: "metadata" });
+    const empty = el("div", { class: "placeholder" }, video ? "No video yet" : "No audio yet");
+    const broken = el("div", { class: "placeholder placeholder-error", hidden: "" });
+    let shown = "";
+    media.addEventListener("error", () => {
+      if (!shown) return;
+      media.hidden = true;
+      broken.hidden = false;
+    });
+    media.addEventListener("loadedmetadata", () => {
+      media.hidden = false;
+      broken.hidden = true;
+    });
+    wrap.append(caption, media, empty, broken);
+    return {
+      kind: p.kind,
+      fieldKey,
+      wrap,
+      update: (p) => {
+        caption.textContent = p.label;
+        caption.hidden = !p.label;
+        media.setAttribute("aria-label", p.label || (video ? "Video" : "Audio"));
+        broken.textContent = video ? "This video could not be loaded" : "This audio could not be loaded";
+        const src = assetURL(typeof p.value === "string" && p.value !== "" ? p.value : p.props?.src);
+        const poster = video ? assetURL(p.props?.poster) : "";
+        const captions = video ? assetURL(p.props?.captions) : "";
+        empty.hidden = src !== "";
+        const key = [src, poster, captions].join("|");
+        if (key === shown) return;
+        shown = key;
+        broken.hidden = true;
+        media.hidden = src === "";
+        if (poster) media.setAttribute("poster", poster);
+        else media.removeAttribute("poster");
+        media.replaceChildren();
+        if (captions) media.append(el("track", { kind: "captions", src: captions, label: "Captions", srclang: document.documentElement.lang || "en", default: "" }));
+        if (src) media.setAttribute("src", src);
+        else media.removeAttribute("src");
+        media.load();
+        if (!src) shown = "";
+      },
+    };
+  }
+
   private mountEmbed(p: PartView, wrap: HTMLElement, fieldKey: string): Mounted {
     // No allow-same-origin: the embedded page cannot reach this one.
     const frame = el("iframe", { class: "embed", sandbox: "allow-scripts allow-forms allow-popups", referrerpolicy: "no-referrer", loading: "lazy" });
@@ -498,8 +550,15 @@ const TONE_WORDS: Record<string, string> = { info: "Note", success: "Done", warn
  *  own assets; never script URLs. */
 export function imageURL(p: PartView): string {
   const v = typeof p.value === "string" && p.value !== "" ? p.value : p.props?.src;
+  if (typeof v === "string" && /^data:image\//i.test(v)) return v;
+  return assetURL(v);
+}
+
+/** assetURL is where a file setting points: an https: address, or one of
+ *  the stack's assets; anything else (script URLs among them) is "". */
+export function assetURL(v: unknown): string {
   if (typeof v !== "string") return "";
-  if (/^(https:|data:image\/)/i.test(v)) return v;
+  if (/^https:/i.test(v)) return v;
   if (/^assets\/[^?#]+$/.test(v) && !v.split("/").includes("..")) return "/" + v.split("/").map(encodeURIComponent).join("/");
   return "";
 }

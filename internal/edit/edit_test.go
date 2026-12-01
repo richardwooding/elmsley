@@ -711,9 +711,15 @@ func TestAssetEdits(t *testing.T) {
 		{"my ship.png", b64(png), "assets/my-ship-2.png"},
 		{`C:\pics\flag.svg`, b64(svg), "assets/flag.svg"},
 		{"photo.jpeg", b64(png), `error: "photo.jpeg" is not a jpeg file`},
-		{"notes.txt", b64("hi"), `error: "notes.txt" is not a picture Elmsley can show; use png, jpg, gif, webp or svg`},
-		{"empty.png", "", "error: the picture is empty"},
-		{"big.png", b64("\x89PNG\r\n\x1a\n" + strings.Repeat("x", MaxAssetSize)), "error: the picture is 5.0 MB; the most is 5 MB"},
+		{"notes.txt", b64("hi"), `error: "notes.txt" is not a file Elmsley can use; pictures are png, jpg, gif, webp or svg, audio mp3, m4a, ogg or wav, video mp4 or webm, and captions vtt`},
+		{"empty.png", "", "error: the file is empty"},
+		{"big.png", b64("\x89PNG\r\n\x1a\n" + strings.Repeat("x", MaxAssetSize)), "error: big.png is 5.0 MB; the most is 5 MB (larger files can be put in the stack's assets/ directly)"},
+		// Audio, video and captions, recognised by their signatures.
+		{"Theme Song.mp3", b64("ID3" + strings.Repeat("x", 10)), "assets/theme-song.mp3"},
+		{"intro.mp4", b64("\x00\x00\x00\x18ftypmp42" + strings.Repeat("x", 10)), "assets/intro.mp4"},
+		{"intro.vtt", b64("WEBVTT\n\n00:00.000 --> 00:01.000\nHello\n"), "assets/intro.vtt"},
+		{"clip.webm", b64("not a webm"), `error: "clip.webm" is not a webm file`},
+		{"long.mp4", b64("\x00\x00\x00\x18ftyp" + strings.Repeat("x", MaxMediaSize)), "error: long.mp4 is 25.0 MB; the most is 25 MB (larger files can be put in the stack's assets/ directly)"},
 		{"x.png", "%%%", "error: addAsset: data must be base64"},
 	} {
 		if got := add(tt.name, tt.data); got != tt.want {
@@ -723,7 +729,7 @@ func TestAssetEdits(t *testing.T) {
 	if data, _ := os.ReadFile(filepath.Join(dir, "assets/my-ship.png")); string(data) != png {
 		t.Errorf("my-ship.png on disk = %q", data)
 	}
-	if got := strings.Join(rt.Stack().Assets, " "); got != "assets/flag.svg assets/my-ship-2.png assets/my-ship.png" {
+	if got := strings.Join(rt.Stack().Assets, " "); got != "assets/flag.svg assets/intro.mp4 assets/intro.vtt assets/my-ship-2.png assets/my-ship.png assets/theme-song.mp3" {
 		t.Errorf("served assets = %s", got)
 	}
 
@@ -746,7 +752,7 @@ func TestAssetEdits(t *testing.T) {
 	if exists(dir, "assets/my-ship-2.png") {
 		t.Error("my-ship-2.png should be gone")
 	}
-	if out, err := ed.Undo("a"); err != nil || out.Undid != "Delete picture assets/my-ship-2.png" {
+	if out, err := ed.Undo("a"); err != nil || out.Undid != "Delete file assets/my-ship-2.png" {
 		t.Fatalf("undo: %+v %v", out, err)
 	}
 	if data, _ := os.ReadFile(filepath.Join(dir, "assets/my-ship-2.png")); string(data) != png {

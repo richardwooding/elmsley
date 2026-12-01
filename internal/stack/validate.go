@@ -397,20 +397,17 @@ func (v *validator) props(file, what string, p *Part) {
 			v.errorf(file, "%s: url must start with http:// or https://", what)
 		}
 	case "image":
-		if src, ok := str("src"); ok && src != "" {
-			switch {
-			case strings.HasPrefix(src, "assets/"):
-				if !v.s.HasAsset(src) {
-					v.errorf(file, "%s: src %q is not a file in the stack's assets/ (of type png, jpg, gif, webp or svg)", what, src)
-				}
-			case !strings.HasPrefix(src, "https://"):
-				v.errorf(file, "%s: src must be a file in assets/ (assets/ship.png) or start with https://", what)
-			}
-		}
+		v.mediaSrc(file, what, str, "src", "image", true)
 		str("alt")
 		if f, ok := str("fit"); ok && f != "" && !slices.Contains(ImageFits, f) {
 			v.errorf(file, "%s: image fit must be contain or cover", what)
 		}
+	case "audio":
+		v.mediaSrc(file, what, str, "src", "audio", true)
+	case "video":
+		v.mediaSrc(file, what, str, "src", "video", true)
+		v.mediaSrc(file, what, str, "poster", "image", true)
+		v.mediaSrc(file, what, str, "captions", "captions", false)
 	case "button":
 		if t, ok := str("tone"); ok && t != "" && !slices.Contains(ButtonTones, t) {
 			v.errorf(file, "%s: button tone must be default, primary or danger", what)
@@ -498,4 +495,34 @@ func sortedKeys[V any](m map[string]V) []string {
 	}
 	slices.Sort(keys)
 	return keys
+}
+
+// mediaExamples name a file of each kind, for error messages.
+var mediaExamples = map[string]string{
+	"image":    "assets/ship.png (png, jpg, gif, webp or svg)",
+	"audio":    "assets/theme.mp3 (mp3, m4a, ogg or wav)",
+	"video":    "assets/intro.mp4 (mp4 or webm)",
+	"captions": "assets/intro.vtt (WebVTT)",
+}
+
+// mediaSrc checks a part setting that names a file: one of the stack's
+// assets of the right kind, or, if web is true, an https:// address.
+func (v *validator) mediaSrc(file, what string, str func(string) (string, bool), key, kind string, web bool) {
+	src, ok := str(key)
+	if !ok || src == "" {
+		return
+	}
+	switch {
+	case strings.HasPrefix(src, "assets/"):
+		if !v.s.HasAsset(src) {
+			v.errorf(file, "%s: %s %q is not a file in the stack's assets/", what, key, src)
+		} else if AssetKind(src) != kind {
+			v.errorf(file, "%s: %s must be %s, not %s", what, key, mediaExamples[kind], src)
+		}
+	case web && strings.HasPrefix(src, "https://"):
+	case web:
+		v.errorf(file, "%s: %s must be a file in assets/, like %s, or start with https://", what, key, mediaExamples[kind])
+	default:
+		v.errorf(file, "%s: %s must be a file in assets/, like %s", what, key, mediaExamples[kind])
+	}
 }

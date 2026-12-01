@@ -363,7 +363,7 @@ message being handled.
 
 ```
 PartRef     = PartKind ( string | "named" Primary ) .
-PartKind    = "field" | "button" | "table" | "chart" | "image" | "text" | "embed"
+PartKind    = "field" | "button" | "table" | "chart" | "image" | "text" | "embed" | "audio" | "video"
             | "card" | "background" | "stack" .
 ```
 

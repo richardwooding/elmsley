@@ -42,8 +42,9 @@ import (
 //	deleteEmail name
 //	setTheme    themeSet: accent ("#rrggbb", "" for Elmsley's) and/or mode
 //	addAsset    name (a file name, e.g. "ship.png"), data (base64): adds a
-//	            picture to assets/ under a safe, unused name (Result.Asset)
-//	deleteAsset name ("assets/ship.png"): not while an image part shows it
+//	            picture, audio, video or captions file to assets/ under a
+//	            safe, unused name (Result.Asset)
+//	deleteAsset name ("assets/ship.png"): not while a part uses it
 //
 // Every op keeps the stack's mcp actions in step: an entry whose button is
 // deleted (or is no longer a button) goes, and a bare ID another part makes
@@ -583,8 +584,24 @@ func followActions(s *stack.Stack, before map[string]string) {
 	setMCP(s, m)
 }
 
-// MaxAssetSize is the largest picture an edit may add.
-const MaxAssetSize = 5 << 20
+// The largest file an edit may add: a picture, or audio or video, or
+// captions. Larger files can be put in assets/ directly.
+const (
+	MaxAssetSize    = 5 << 20
+	MaxMediaSize    = 25 << 20
+	MaxCaptionsSize = 1 << 20
+)
+
+// maxSize is the largest upload of an asset kind.
+func maxSize(kind string) int {
+	switch kind {
+	case "audio", "video":
+		return MaxMediaSize
+	case "captions":
+		return MaxCaptionsSize
+	}
+	return MaxAssetSize
+}
 
 var unsafeName = regexp.MustCompile(`[^a-z0-9._-]+`)
 
@@ -596,16 +613,16 @@ func newAsset(s *stack.Stack, name, encoded string) (string, []byte, error) {
 		return "", nil, errors.New("addAsset: data must be base64")
 	}
 	if len(data) == 0 {
-		return "", nil, errors.New("the picture is empty")
-	}
-	if len(data) > MaxAssetSize {
-		return "", nil, fmt.Errorf("the picture is %.1f MB; the most is %d MB", float64(len(data))/(1<<20), MaxAssetSize>>20)
+		return "", nil, errors.New("the file is empty")
 	}
 	base := path.Base(strings.ReplaceAll(name, "\\", "/"))
 	ext := strings.ToLower(path.Ext(base))
 	typ := stack.AssetTypes[ext]
 	if typ == "" {
-		return "", nil, fmt.Errorf("%q is not a picture Elmsley can show; use png, jpg, gif, webp or svg", base)
+		return "", nil, fmt.Errorf("%q is not a file Elmsley can use; pictures are png, jpg, gif, webp or svg, audio mp3, m4a, ogg or wav, video mp4 or webm, and captions vtt", base)
+	}
+	if max := maxSize(stack.AssetKind(base)); len(data) > max {
+		return "", nil, fmt.Errorf("%s is %.1f MB; the most is %d MB (larger files can be put in the stack's assets/ directly)", base, float64(len(data))/(1<<20), max>>20)
 	}
 	if !looksLike(data, typ) {
 		return "", nil, fmt.Errorf("%q is not a %s file", base, strings.TrimPrefix(ext, "."))
@@ -627,20 +644,38 @@ func newAsset(s *stack.Stack, name, encoded string) (string, []byte, error) {
 // looksLike reports whether data's content matches the media type its name
 // claims, so a renamed file of another kind is refused.
 func looksLike(data []byte, typ string) bool {
-	if typ == "image/svg+xml" {
+	at := func(i int, sig string) bool { return len(data) >= i+len(sig) && string(data[i:i+len(sig)]) == sig }
+	switch typ {
+	case "image/svg+xml":
 		head := strings.ToLower(string(data[:min(len(data), 1024)]))
 		return strings.Contains(head, "<svg")
+	case "audio/mpeg": // an ID3 tag, or straight into an MPEG frame
+		return at(0, "ID3") || len(data) > 1 && data[0] == 0xFF && data[1]&0xE0 == 0xE0
+	case "audio/mp4", "video/mp4":
+		return at(4, "ftyp")
+	case "audio/ogg":
+		return at(0, "OggS")
+	case "audio/wav":
+		return at(0, "RIFF") && at(8, "WAVE")
+	case "video/webm":
+		return at(0, "\x1a\x45\xdf\xa3")
+	case "text/vtt":
+		return at(0, "WEBVTT") || at(0, "\xef\xbb\xbfWEBVTT")
 	}
 	return http.DetectContentType(data) == typ
 }
 
-// assetUsers names the image parts whose src is the asset.
+// assetUsers names the parts that show the asset: as an image's or a
+// medium's src, or a video's poster or captions.
 func assetUsers(s *stack.Stack, rel string) []string {
 	var out []string
 	check := func(owner string, parts []*stack.Part) {
 		for _, p := range parts {
-			if src, _ := p.Props["src"].(string); p.Kind == "image" && src == rel {
-				out = append(out, fmt.Sprintf("part %s on %s", p.ID, owner))
+			for _, key := range []string{"src", "poster", "captions"} {
+				if v, _ := p.Props[key].(string); v == rel {
+					out = append(out, fmt.Sprintf("part %s on %s", p.ID, owner))
+					break
+				}
 			}
 		}
 	}

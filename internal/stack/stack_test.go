@@ -273,7 +273,7 @@ func TestValidation(t *testing.T) {
 		{"bad chart type", bg("name: B\nparts:\n  - id: c\n    kind: chart\n    row: 1\n    props: {type: pie}\n"), `part "c": chart type must be bar or line`},
 		{"chart axis not text", bg("name: B\nparts:\n  - id: c\n    kind: chart\n    row: 1\n    props: {x: 3}\n"), `part "c": x must be text`},
 		{"image asset missing", bg("name: B\nparts:\n  - id: i\n    kind: image\n    row: 1\n    props: {src: assets/ship.png}\n"), `part "i": src "assets/ship.png" is not a file in the stack's assets/`},
-		{"image src http", bg("name: B\nparts:\n  - id: i\n    kind: image\n    row: 1\n    props: {src: \"http://example.com/a.png\"}\n"), `part "i": src must be a file in assets/ (assets/ship.png) or start with https://`},
+		{"image src http", bg("name: B\nparts:\n  - id: i\n    kind: image\n    row: 1\n    props: {src: \"http://example.com/a.png\"}\n"), `part "i": src must be a file in assets/, like assets/ship.png (png, jpg, gif, webp or svg), or start with https://`},
 		{"image bad fit", bg("name: B\nparts:\n  - id: i\n    kind: image\n    row: 1\n    props: {fit: stretch}\n"), `part "i": image fit must be contain or cover`},
 		{"image alt not text", bg("name: B\nparts:\n  - id: i\n    kind: image\n    row: 1\n    props: {alt: 3}\n"), `part "i": alt must be text`},
 		{"bad button tone", bg("name: B\nparts:\n  - id: b\n    kind: button\n    row: 1\n    props: {tone: loud}\n"), `part "b": button tone must be default, primary or danger`},
@@ -531,5 +531,36 @@ func TestAssets(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(dir, "assets/notes.txt")); err != nil {
 		t.Errorf("notes.txt: %v", err)
+	}
+}
+
+// Audio and video parts name assets of their own kind (issue #54).
+func TestMediaParts(t *testing.T) {
+	files := func(card string) map[string]string {
+		return map[string]string{
+			"stack.yaml":        "name: S\n",
+			"assets/theme.mp3":  "ID3",
+			"assets/intro.mp4":  "mp4",
+			"assets/intro.vtt":  "WEBVTT",
+			"assets/poster.png": "png",
+			"cards/c/card.yaml": "name: C\nparts:\n" + card,
+		}
+	}
+	ok := "  - id: a\n    kind: audio\n    row: 1\n    props: {src: assets/theme.mp3}\n" +
+		"  - id: v\n    kind: video\n    row: 2\n    props: {src: assets/intro.mp4, poster: assets/poster.png, captions: assets/intro.vtt}\n" +
+		"  - id: w\n    kind: video\n    row: 3\n    props: {src: \"https://example.com/talk.webm\"}\n"
+	if _, err := Load(writeStack(t, files(ok))); err != nil {
+		t.Fatal(err)
+	}
+	for _, tt := range []struct{ part, want string }{
+		{"  - id: a\n    kind: audio\n    row: 1\n    props: {src: assets/intro.mp4}\n", `part "a": src must be assets/theme.mp3 (mp3, m4a, ogg or wav), not assets/intro.mp4`},
+		{"  - id: v\n    kind: video\n    row: 1\n    props: {poster: assets/theme.mp3}\n", `part "v": poster must be assets/ship.png (png, jpg, gif, webp or svg), not assets/theme.mp3`},
+		{"  - id: v\n    kind: video\n    row: 1\n    props: {captions: \"https://example.com/c.vtt\"}\n", `part "v": captions must be a file in assets/, like assets/intro.vtt (WebVTT)`},
+		{"  - id: v\n    kind: video\n    row: 1\n    props: {src: \"http://example.com/a.mp4\"}\n", `part "v": src must be a file in assets/, like assets/intro.mp4 (mp4 or webm), or start with https://`},
+	} {
+		_, err := Load(writeStack(t, files(tt.part)))
+		if err == nil || !strings.Contains(err.Error(), tt.want) {
+			t.Errorf("got %v\nwant %s", err, tt.want)
+		}
 	}
 }

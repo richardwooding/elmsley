@@ -134,9 +134,9 @@ func Describe(op Op) string {
 		}
 		return strings.TrimSuffix("Look: "+strings.Join(what, ", "), ": ")
 	case "addAsset":
-		return fmt.Sprintf("Add picture %s", op.Name)
+		return fmt.Sprintf("Add file %s", op.Name)
 	case "deleteAsset":
-		return fmt.Sprintf("Delete picture %s", op.Name)
+		return fmt.Sprintf("Delete file %s", op.Name)
 	case "setEmail":
 		return fmt.Sprintf("Write email template %s", op.Name)
 	case "deleteEmail":

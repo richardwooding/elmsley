@@ -27,6 +27,13 @@ func TestAccessibilityAudit(t *testing.T) {
 	for _, scheme := range []string{"light", "dark"} {
 		e := start(t)
 		e.setUp(showcase()...)
+		// Audio and video, with a poster and captions.
+		writeMedia(t, e.dir)
+		e.setUp(
+			edit.Op{Op: "addPart", Card: "dashboard", Part: "chime", Set: &edit.PartChanges{Kind: ptr("audio"), Label: ptr("Chime"), Row: num(21), Span: num(6), Props: map[string]any{"src": "assets/chime.wav"}}},
+			edit.Op{Op: "addPart", Card: "dashboard", Part: "intro", Set: &edit.PartChanges{Kind: ptr("video"), Label: ptr("Introduction"), Row: num(22), Span: num(6), Height: num(4),
+				Props: map[string]any{"src": "https://127.0.0.1:1/intro.mp4", "poster": "assets/poster.svg", "captions": "assets/intro.vtt"}}},
+		)
 		e.colorScheme(scheme)
 		audit := func(screen string) {
 			t.Helper()
@@ -136,3 +143,6 @@ func showcase() []edit.Op {
 		{Op: "updatePart", Card: "dashboard", Part: "pending-amounts", Set: &edit.PartChanges{Props: map[string]any{"type": "bar", "x": "customerEmail", "y": []any{"amount", "customerId"}}}},
 	}
 }
+
+func ptr(s string) *string { return &s }
+func num(n int) *int       { return &n }

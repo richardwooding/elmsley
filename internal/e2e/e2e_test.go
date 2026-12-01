@@ -5,6 +5,7 @@ package e2e
 
 import (
 	"context"
+	"encoding/binary"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -1086,6 +1087,84 @@ func TestShortcutsAndGoTo(t *testing.T) {
 	e.run(chromedp.KeyEvent("zzz"))
 	e.waitFor(`document.querySelector("dialog[open] .goto-status")?.textContent === 'Nothing matches "zzz"'`)
 	e.screenshot("dialog[open]", "goto-empty")
+}
+
+// wav is a tenth of a second of silence, as a WAV file.
+func wav() []byte {
+	const rate, n = 8000, 800
+	b := make([]byte, 44+n)
+	copy(b, "RIFF")
+	binary.LittleEndian.PutUint32(b[4:], uint32(36+n))
+	copy(b[8:], "WAVEfmt ")
+	binary.LittleEndian.PutUint32(b[16:], 16)
+	binary.LittleEndian.PutUint16(b[20:], 1) // PCM
+	binary.LittleEndian.PutUint16(b[22:], 1) // mono
+	binary.LittleEndian.PutUint32(b[24:], rate)
+	binary.LittleEndian.PutUint32(b[28:], rate)
+	binary.LittleEndian.PutUint16(b[32:], 1)
+	binary.LittleEndian.PutUint16(b[34:], 8)
+	copy(b[36:], "data")
+	binary.LittleEndian.PutUint32(b[40:], n)
+	for i := 44; i < len(b); i++ {
+		b[i] = 128 // silence, 8-bit
+	}
+	return b
+}
+
+// writeMedia puts a sound, a poster and captions in a stack's assets/.
+func writeMedia(t *testing.T, dir string) {
+	t.Helper()
+	os.MkdirAll(filepath.Join(dir, "assets"), 0o755)
+	for name, data := range map[string][]byte{
+		"chime.wav":  wav(),
+		"poster.svg": []byte(`<svg xmlns="http://www.w3.org/2000/svg" width="16" height="9"><rect width="16" height="9" fill="#246"/></svg>`),
+		"intro.vtt":  []byte("WEBVTT\n\n00:00.000 --> 00:01.000\nHello\n"),
+	} {
+		if err := os.WriteFile(filepath.Join(dir, "assets", name), data, 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+// Audio and video parts show the browser's controls, never play by
+// themselves, and a video has its poster and captions (issue #54).
+func TestMedia(t *testing.T) {
+	e := start(t)
+	writeMedia(t, e.dir)
+	str := func(s string) *string { return &s }
+	num := func(n int) *int { return &n }
+	e.setUp(
+		edit.Op{Op: "addPart", Card: "dashboard", Part: "chime", Set: &edit.PartChanges{Kind: str("audio"), Label: str("Chime"), Row: num(11), Span: num(6), Props: map[string]any{"src": "assets/chime.wav"}}},
+		edit.Op{Op: "addPart", Card: "dashboard", Part: "intro", Set: &edit.PartChanges{Kind: str("video"), Label: str("Introduction"), Row: num(12), Span: num(6), Height: num(4),
+			Props: map[string]any{"src": "https://127.0.0.1:1/intro.mp4", "poster": "assets/poster.svg", "captions": "assets/intro.vtt"}}},
+		edit.Op{Op: "addPart", Card: "dashboard", Part: "silent", Set: &edit.PartChanges{Kind: str("audio"), Label: str("Silent"), Row: num(16), Span: num(6)}},
+	)
+	e.run(chromedp.Navigate(e.url + "/#dashboard"))
+	e.waitFor(`document.querySelector('[data-part="chime"] audio')?.readyState >= 1`)
+	if got := eval[string](e, `(() => { const a = document.querySelector('[data-part="chime"] audio'); return [a.controls, a.autoplay, a.getAttribute("aria-label"), new URL(a.src).pathname].join("|") })()`); got != "true|false|Chime|/assets/chime.wav" {
+		t.Errorf("audio = %s", got)
+	}
+	v := eval[string](e, `(() => { const v = document.querySelector('[data-part="intro"] video'); const tr = v.querySelector("track"); return [v.controls, v.autoplay, new URL(v.poster).pathname, tr.kind, new URL(tr.src).pathname].join("|") })()`)
+	if v != "true|false|/assets/poster.svg|captions|/assets/intro.vtt" {
+		t.Errorf("video = %s", v)
+	}
+	// A video that can't be loaded says so; a part with no file says that.
+	e.waitFor(`!document.querySelector('[data-part="intro"] .placeholder-error').hidden`)
+	if got := e.text(`[data-part="silent"] .placeholder`); got != "No audio yet" {
+		t.Errorf("empty audio = %q", got)
+	}
+	e.screenshot("main", "media")
+
+	// The inspector offers the stack's files of each kind.
+	e.run(chromedp.Navigate(e.url + "/?edit#dashboard"))
+	e.waitText(".topbar-actions button:last-child", "Done")
+	e.run(chromedp.Click(css(`[data-part="intro"] .edit-overlay`)))
+	e.waitFor(`[...document.querySelectorAll(".inspector .insp-sub")].some(h => h.textContent === "Video")`)
+	got := eval[string](e, `[...document.querySelectorAll(".inspector .insp-row")].filter(r => ["Poster", "Captions"].includes(r.firstChild.textContent)).map(r => r.firstChild.textContent + ":" + [...r.querySelectorAll("option")].map(o => o.value).join(",")).join(" ")`)
+	if got != "Poster:,assets/poster.svg Captions:,assets/intro.vtt" {
+		t.Errorf("poster and captions choices = %q", got)
+	}
+	e.screenshot(".inspector", "media-settings")
 }
 
 func TestScriptEditor(t *testing.T) {

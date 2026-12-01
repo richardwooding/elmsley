@@ -10,7 +10,21 @@ import { confirmDanger, dialog, el, toast } from "./ui";
 
 type Send = (m: ClientMsg) => void;
 
-const PART_KINDS = ["field", "button", "table", "text", "image", "chart", "embed"];
+const PART_KINDS = ["field", "button", "table", "text", "image", "chart", "embed", "audio", "video"];
+
+/** The asset kinds by file extension, as the server serves them
+ *  (stack.AssetKind), with their upload limits in MB. */
+const ASSET_KINDS: Record<string, { exts: string[]; max: number }> = {
+  image: { exts: [".png", ".jpg", ".jpeg", ".gif", ".webp", ".svg"], max: 5 },
+  audio: { exts: [".mp3", ".m4a", ".ogg", ".wav"], max: 25 },
+  video: { exts: [".mp4", ".webm"], max: 25 },
+  captions: { exts: [".vtt"], max: 1 },
+};
+
+function assetKind(name: string): string {
+  const ext = name.slice(name.lastIndexOf(".")).toLowerCase();
+  return Object.keys(ASSET_KINDS).find((k) => ASSET_KINDS[k].exts.includes(ext)) ?? "";
+}
 const FIELD_TYPES: FieldInfo["type"][] = ["text", "number", "boolean", "date"];
 
 export class Editor {
@@ -35,7 +49,7 @@ export class Editor {
   private aiNoteEl: HTMLElement | null = null; // the note being written, updated in place
   private aiProposal: Proposal | null = null;
   // An image part waiting for the picture uploaded for it.
-  private uploadFor: { op: EditOp; props: Record<string, unknown> } | null = null;
+  private uploadFor: { op: EditOp; props: Record<string, unknown>; key: string } | null = null;
 
   constructor(
     private readonly r: Renderer,
@@ -66,9 +80,9 @@ export class Editor {
   onEdited(o: Outcome): void {
     if (o.result.asset && this.uploadFor) {
       // Show the picture just uploaded in the part it was uploaded for.
-      const { op, props } = this.uploadFor;
+      const { op, props, key } = this.uploadFor;
       this.uploadFor = null;
-      this.edit({ ...op, op: "updatePart", set: { props: { ...props, src: o.result.asset } } });
+      this.edit({ ...op, op: "updatePart", set: { props: { ...props, [key]: o.result.asset } } });
     }
     this.diagnostics = o.diagnostics ?? [];
     if (o.result.part) this.selected = o.result.part;
@@ -120,16 +134,16 @@ export class Editor {
   /** onError ends anything waiting on the server, such as an AI run. */
   /** upload sends a picture file as an addAsset edit; when it is saved,
    *  the image part then shows it. */
-  private upload(file: File, p: PartView): void {
-    const max = 5 << 20;
+  private upload(file: File, p: PartView, key = "src"): void {
+    const max = (ASSET_KINDS[assetKind(file.name)]?.max ?? 5) << 20;
     if (file.size > max) {
-      toast(`${file.name} is ${(file.size / (1 << 20)).toFixed(1)} MB; the most is 5 MB`, "error");
+      toast(`${file.name} is ${(file.size / (1 << 20)).toFixed(1)} MB; the most is ${max >> 20} MB. Larger files can go in the stack's assets/ folder directly.`, "error");
       return;
     }
     const reader = new FileReader();
     reader.addEventListener("load", () => {
       const url = String(reader.result);
-      this.uploadFor = { op: { ...this.owner(p), part: p.id }, props: { ...p.props } };
+      this.uploadFor = { op: { ...this.owner(p), part: p.id }, props: { ...p.props }, key };
       this.edit({ op: "addAsset", name: file.name, data: url.slice(url.indexOf(",") + 1) });
     });
     reader.addEventListener("error", () => toast(`Could not read ${file.name}`, "error"));
@@ -498,6 +512,7 @@ export class Editor {
       );
     }
     if (p.kind === "image") rows.push(...this.imageSettings(p, v, prop, setProp));
+    if (p.kind === "audio" || p.kind === "video") rows.push(...this.mediaSettings(p, v, prop, setProp));
     if (p.kind === "button") {
       rows.push(row("Tone", select(prop("tone") || "default", ["default", "primary", "danger"], (t) => setProp("tone", t === "default" ? "" : t))));
     }
@@ -850,7 +865,7 @@ export class Editor {
    *  upload, or a web address), its alt text and how it fits. */
   private imageSettings(p: PartView, v: View, prop: (k: string) => string, setProp: (k: string, value: string) => void): HTMLElement[] {
     const src = prop("src");
-    const assets = v.assets ?? [];
+    const assets = (v.assets ?? []).filter((a) => assetKind(a) === "image");
     const grid = el("div", { class: "asset-grid", role: "group", "aria-label": "The stack's pictures", "data-key": "assets" });
     for (const a of assets) {
       const name = a.slice("assets/".length);
@@ -921,24 +936,74 @@ export class Editor {
     ];
   }
 
-  /** picturesPanel lists the stack's pictures, to delete ones no longer
+  /** mediaSettings choose an audio or video part's file (one of the stack's,
+   *  an upload, or a web address), and a video's poster and captions. */
+  private mediaSettings(p: PartView, v: View, prop: (k: string) => string, setProp: (k: string, value: string) => void): HTMLElement[] {
+    const row = (label: string, control: HTMLElement) => el("label", { class: "insp-row" }, el("span", {}, label), control);
+    const assets = v.assets ?? [];
+    // A select of the stack's files of one kind, with none; then an upload.
+    const pick = (key: string, kind: string, label: string, none: string) => {
+      const files = assets.filter((a) => assetKind(a) === kind);
+      const current = prop(key);
+      // A file from the web is set in its own box; here it shows as none.
+      const web = current.startsWith("https://");
+      const s = el("select", { class: "input" }, el("option", { value: "" }, web ? "From the web (below)" : none), ...files.map((a) => el("option", { value: a }, a.slice("assets/".length))));
+      if (current && !web && !files.includes(current)) s.append(el("option", { value: current }, current));
+      s.value = web ? "" : current;
+      onCommit(s, () => setProp(key, s.value));
+      const file = el("input", { type: "file", accept: ASSET_KINDS[kind].exts.join(","), class: "sr-only", "aria-label": `Upload ${label.toLowerCase()}` });
+      file.addEventListener("change", () => {
+        const f = file.files?.[0];
+        if (f) this.upload(f, p, key);
+        file.value = "";
+      });
+      const up = el("button", { type: "button", class: "btn" }, "Upload…");
+      up.addEventListener("click", () => file.click());
+      return [row(label, s), el("div", { class: "insp-actions insp-actions-tight" }, up, file)];
+    };
+    const kind = p.kind;
+    const out: HTMLElement[] = [el("h3", { class: "insp-sub" }, kind === "video" ? "Video" : "Audio"), ...pick("src", kind, "File", "None")];
+    const web = el("input", { class: "input", type: "url", placeholder: "https://…", "aria-label": `${kind} from the web` });
+    web.value = prop("src").startsWith("https://") ? prop("src") : "";
+    onCommit(web, () => {
+      const url = web.value.trim();
+      if (url === "" || url.startsWith("https://")) setProp("src", url);
+      else toast("A file from the web needs an https:// address", "error");
+    });
+    out.push(row("Or from the web", web));
+    if (kind === "video") {
+      out.push(...pick("poster", "image", "Poster", "None"), ...pick("captions", "captions", "Captions", "None"));
+      if (prop("src") && !prop("captions")) out.push(el("p", { class: "insp-note insp-warn" }, "Add captions (a WebVTT .vtt file), so people who can't hear the video can follow it."));
+    }
+    out.push(el("p", { class: "insp-note" }, "The label names it for screen readers. It never plays by itself."));
+    return out;
+  }
+
+  /** picturesPanel lists the stack's files (pictures, audio, video and
+   *  captions), to delete ones no longer
    *  wanted (one an image part shows is refused). Uploading is done from an
    *  image part. */
   private picturesPanel(v: View): HTMLElement[] {
     const assets = v.assets ?? [];
-    const out: HTMLElement[] = [el("h3", { class: "insp-sub" }, "Pictures")];
+    const out: HTMLElement[] = [el("h3", { class: "insp-sub" }, "Files")];
     if (assets.length === 0) {
-      out.push(el("p", { class: "insp-note" }, "None yet. Add an image part, then upload a picture from its settings."));
+      out.push(el("p", { class: "insp-note" }, "None yet. Add an image, audio or video part, then upload a file from its settings."));
       return out;
     }
     const list = el("ul", { class: "source-list" });
     for (const a of assets) {
       const name = a.slice("assets/".length);
-      const del = el("button", { type: "button", class: "btn btn-link", "aria-label": `Delete picture ${name}`, "data-key": `asset:${a}` }, "Delete");
+      const kind = assetKind(a);
+      const del = el("button", { type: "button", class: "btn btn-link", "aria-label": `Delete ${name}`, "data-key": `asset:${a}` }, "Delete");
       del.addEventListener("click", async () => {
-        if (await confirmDanger(`Delete the picture ${name}?`, "It goes from the stack's assets. You can undo this.", "Delete picture")) this.edit({ op: "deleteAsset", name: a });
+        if (await confirmDanger(`Delete ${name}?`, "It goes from the stack's assets. You can undo this.", "Delete file")) this.edit({ op: "deleteAsset", name: a });
       });
-      list.append(el("li", {}, el("img", { class: "asset-thumb", src: "/" + a.split("/").map(encodeURIComponent).join("/"), alt: "" }), el("span", { class: "field-name" }, name), del));
+      // Pictures get a thumbnail; other files say what they are.
+      const thumb =
+        kind === "image"
+          ? el("img", { class: "asset-thumb", src: "/" + a.split("/").map(encodeURIComponent).join("/"), alt: "" })
+          : el("span", { class: "asset-thumb asset-kind", "aria-hidden": "true" }, { audio: "♪", video: "▶", captions: "CC" }[kind] ?? "?");
+      list.append(el("li", {}, thumb, el("span", { class: "field-name" }, name), del));
     }
     out.push(list);
     return out;
