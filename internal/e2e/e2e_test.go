@@ -893,6 +893,42 @@ func TestConnectionStates(t *testing.T) {
 	e.waitFor(`document.querySelector(".position")?.textContent === "2 of 4" && location.hash === "#refund-request/2"`)
 }
 
+// Tables sort by a column, wrap long text, and a row click still opens the
+// row clicked after sorting (issue #48).
+func TestTables(t *testing.T) {
+	e := start(t)
+	e.run(chromedp.Navigate(e.url + "/#dashboard"))
+	e.waitFor(`document.querySelectorAll('[data-part="pending"] tbody tr').length === 3`)
+	amounts := func() string {
+		return eval[string](e, `[...document.querySelectorAll('[data-part="pending"] tbody tr')].map(tr => tr.children[4].textContent).join(",")`)
+	}
+	before := amounts()
+	sortBy := func(name string) {
+		eval[bool](e, `(() => { [...document.querySelectorAll('[data-part="pending"] th .sort')].find(b => b.textContent.startsWith("`+name+`")).click(); return true })()`)
+	}
+	sortBy("Amount")
+	if got := amounts(); got != "89,120,640" {
+		t.Errorf("ascending by amount = %s (was %s)", got, before)
+	}
+	sortBy("Amount")
+	if got := amounts(); got != "640,120,89" {
+		t.Errorf("descending by amount = %s", got)
+	}
+	if got := eval[string](e, `document.querySelector('[data-part="pending"] th[aria-sort="descending"]')?.textContent ?? ""`); !strings.HasPrefix(got, "Amount") {
+		t.Errorf("aria-sort is on %q", got)
+	}
+	// Long text wraps, with the whole of it on hover.
+	if ws := eval[string](e, `getComputedStyle(document.querySelector('[data-part="pending"] td .cell')).whiteSpace`); ws == "nowrap" {
+		t.Error("text cells should wrap")
+	}
+	if got := eval[string](e, `[...document.querySelectorAll('[data-part="pending"] td[title]')].map(td => td.title).join("|")`); !strings.Contains(got, "Wrong size, returned unopened") {
+		t.Errorf("titles = %q", got)
+	}
+	// The first row is now refund 2 (640); clicking it opens refund 2.
+	e.run(chromedp.Click(css(`[data-part="pending"] tbody tr:first-child`)))
+	e.waitFor(`location.hash === "#refund-request/2"`)
+}
+
 func TestScriptEditor(t *testing.T) {
 	e := start(t)
 	e.run(chromedp.Navigate(e.url + "/?edit#dashboard"))

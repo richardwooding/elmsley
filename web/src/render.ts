@@ -298,12 +298,13 @@ export class Renderer {
     wrap.append(caption, scroller);
     // Rebuild only when what the table shows changes, so a focused row keeps focus.
     let key = "";
-    return {
-      kind: p.kind,
-      fieldKey,
-      wrap,
-      update: (p) => {
-        const k = JSON.stringify([p.label, p.value, p.columns, p.rowClicks]);
+    // Sorting is the browser's own: by one column, ascending or descending.
+    let sortBy = "";
+    let sortDir: "ascending" | "descending" = "ascending";
+    let last: PartView = p;
+    const update = (p: PartView) => {
+        last = p;
+        const k = JSON.stringify([p.label, p.value, p.columns, p.rowClicks, sortBy, sortDir]);
         if (k === key) return;
         key = k;
         caption.textContent = p.label;
@@ -321,17 +322,45 @@ export class Renderer {
             return typeof first === "number";
           }),
         );
+        const recs = rows.map((r) => (r && typeof r === "object" && !Array.isArray(r) ? (r as Record<string, unknown>) : {}));
+        // Rows keep their place in the value, which a row click reports.
+        const order = recs.map((_, i) => i);
+        if (sortBy && cols.includes(sortBy)) {
+          order.sort((a, b) => compareCells(recs[a][sortBy], recs[b][sortBy]) * (sortDir === "ascending" ? 1 : -1) || a - b);
+        }
+        const header = (c: string) => {
+          const sorted = c === sortBy;
+          const th = el("th", { scope: "col", class: numeric.has(c) ? "num" : "", "aria-sort": sorted ? sortDir : "none" });
+          const b = el("button", { type: "button", class: "sort", title: `Sort by ${humanize(c)}` }, humanize(c), el("span", { class: "sort-mark", "aria-hidden": "true" }, sorted ? (sortDir === "ascending" ? "▲" : "▼") : ""));
+          b.addEventListener("click", () => {
+            sortDir = sorted && sortDir === "ascending" ? "descending" : "ascending";
+            sortBy = c;
+            update(last);
+            scroller.querySelector<HTMLButtonElement>(`th:nth-child(${cols.indexOf(c) + 1}) .sort`)?.focus();
+          });
+          th.append(b);
+          return th;
+        };
         scroller.replaceChildren(
           el(
             "table",
             p.label ? { class: "table", "aria-labelledby": `caption-${p.id}` } : { class: "table" },
-            el("thead", {}, el("tr", {}, ...cols.map((c) => el("th", { scope: "col", class: numeric.has(c) ? "num" : "" }, humanize(c))))),
+            el("thead", {}, el("tr", {}, ...cols.map(header))),
             el(
               "tbody",
               {},
-              ...rows.map((r, i) => {
-                const rec = r && typeof r === "object" && !Array.isArray(r) ? (r as Record<string, unknown>) : {};
-                const tr = el("tr", {}, ...cols.map((c) => el("td", { class: numeric.has(c) ? "num" : "" }, display(rec[c]))));
+              ...order.map((i) => {
+                const rec = recs[i];
+                const tr = el(
+                  "tr",
+                  {},
+                  ...cols.map((c) => {
+                    const text = display(rec[c]);
+                    if (numeric.has(c)) return el("td", { class: "num" }, text);
+                    // Long text wraps to a few lines; the whole of it is on hover.
+                    return el("td", text.length > 24 ? { title: text } : {}, el("span", { class: "cell" }, text));
+                  }),
+                );
                 if (p.rowClicks) {
                   // Clicking a row, or Enter on a focused one, sends the table "click" with that row.
                   tr.className = "row-click";
@@ -351,8 +380,8 @@ export class Renderer {
             ),
           ),
         );
-      },
     };
+    return { kind: p.kind, fieldKey, wrap, update };
   }
 
   private mountText(p: PartView, wrap: HTMLElement, fieldKey: string): Mounted {
@@ -470,7 +499,22 @@ export function display(v: unknown): string {
   if (v == null) return "";
   if (typeof v === "string") return v;
   if (typeof v === "number" || typeof v === "boolean") return String(v);
-  return JSON.stringify(v);
+  // Lists and records read as text, not JSON: "a, b" and "name: Ada, age: 36".
+  if (Array.isArray(v)) return v.map(display).join(", ");
+  if (typeof v === "object")
+    return Object.entries(v as Record<string, unknown>)
+      .map(([k, x]) => `${k}: ${display(x)}`)
+      .join(", ");
+  return String(v);
+}
+
+/** compareCells orders two table values: numbers by value, text naturally
+ *  ("item 2" before "item 10"), and empty values last. */
+export function compareCells(a: unknown, b: unknown): number {
+  const empty = (v: unknown) => v == null || v === "";
+  if (empty(a) || empty(b)) return empty(a) === empty(b) ? 0 : empty(a) ? 1 : -1;
+  if (typeof a === "number" && typeof b === "number") return a - b;
+  return display(a).localeCompare(display(b), undefined, { numeric: true, sensitivity: "base" });
 }
 
 /** humanize turns a field name like customerEmail into "Customer email". */
