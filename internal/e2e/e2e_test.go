@@ -49,7 +49,13 @@ type env struct {
 // answering from replies) and opens headless Chrome.
 func start(t *testing.T, replies ...string) *env {
 	t.Helper()
-	dir := copyExample(t)
+	return startExample(t, "refunds", replies...)
+}
+
+// startExample is start for any of the examples.
+func startExample(t *testing.T, example string, replies ...string) *env {
+	t.Helper()
+	dir := copyExample(t, example)
 	s, err := stack.Load(dir)
 	if err != nil {
 		t.Fatal(err)
@@ -108,9 +114,9 @@ func start(t *testing.T, replies ...string) *env {
 	return &env{t: t, ctx: ctx, url: ts.URL, dir: dir, ed: ed, srv: srv}
 }
 
-func copyExample(t *testing.T) string {
+func copyExample(t *testing.T, example string) string {
 	t.Helper()
-	src := "../../examples/refunds"
+	src := "../../examples/" + example
 	dir := t.TempDir()
 	err := filepath.WalkDir(src, func(path string, d fs.DirEntry, err error) error {
 		if err != nil || d.IsDir() {

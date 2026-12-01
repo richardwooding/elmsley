@@ -1,0 +1,48 @@
+# Checks every push to main and every pull request: formatting, vet, and the
+# tests, including the browser tests with an accessibility audit (axe-core)
+# and screenshots of every example, kept with the run for people to look
+# over: tests and audits can't tell whether a screen makes sense.
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7.0.1
+
+      - uses: actions/setup-go@v7.0.0
+        with:
+          go-version-file: go.mod
+
+      - name: Format
+        run: |
+          unformatted=$(gofmt -l .)
+          if [ -n "$unformatted" ]; then echo "$unformatted"; exit 1; fi
+
+      - name: Vet
+        run: go vet ./...
+
+      - name: Install axe-core for the accessibility audit
+        run: npm install --no-save --no-audit --no-fund --prefix "$RUNNER_TEMP/axe" axe-core@4.11.4
+
+      - name: Test
+        env:
+          ELMSLEY_AXE: ${{ runner.temp }}/axe/node_modules/axe-core/axe.min.js
+          ELMSLEY_SCREENSHOTS: ${{ runner.temp }}/screenshots
+        run: go test ./...
+
+      - name: Keep the screenshots
+        if: always()
+        uses: actions/upload-artifact@v7.0.2
+        with:
+          name: screenshots
+          path: ${{ runner.temp }}/screenshots
+          if-no-files-found: warn
