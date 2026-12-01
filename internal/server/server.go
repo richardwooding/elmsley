@@ -31,7 +31,8 @@
 //
 // Server to browser:
 //
-//	{"type":"view",   "view":{…}}           after every event; see runtime.View
+//	{"type":"view",   "view":{…}}           after every event; see runtime.View (hidden
+//	                                        parts are emptied unless this tab is editing)
 //	{"type":"notify", "message":"…"}
 //	{"type":"dialog", "id":3, "kind":"ask"|"confirm", "prompt":"…"}
 //	{"type":"error",  "message":"…"}
@@ -184,7 +185,7 @@ func (s *Server) serveWS(w http.ResponseWriter, r *http.Request) {
 
 	ctx, cancel := context.WithCancel(r.Context())
 	defer cancel()
-	c := &conn{ws: ws, id: newID(), events: make(chan inMsg, 64), refresh: make(chan struct{}, 1), answers: map[int]chan inMsg{}}
+	c := &conn{ws: ws, id: newID(), editor: s.opts.Editor, events: make(chan inMsg, 64), refresh: make(chan struct{}, 1), answers: map[int]chan inMsg{}}
 	go func() {
 		c.read(ctx)
 		cancel()
@@ -491,8 +492,9 @@ func handle(ctx context.Context, sess *runtime.Session, m inMsg) error {
 // conn is one browser connection. It implements runtime.Client.
 type conn struct {
 	ws      *websocket.Conn
-	id      string // identifies the tab to the editor lock
-	name    string // the user's name, shown to others while editing
+	id      string       // identifies the tab to the editor lock
+	name    string       // the user's name, shown to others while editing
+	editor  *edit.Editor // nil when editing is off; holding its lock shows hidden parts
 	writeMu sync.Mutex
 	events  chan inMsg
 	refresh chan struct{}
@@ -559,6 +561,9 @@ func (c *conn) sendView(ctx context.Context, sess *runtime.Session) {
 	if err != nil {
 		c.send(ctx, outMsg{Type: "error", Message: err.Error()})
 		return
+	}
+	if c.editor == nil || !c.editor.HeldBy(c.id) {
+		v.HideHidden()
 	}
 	c.send(ctx, outMsg{Type: "view", View: v})
 }

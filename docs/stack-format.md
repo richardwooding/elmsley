@@ -129,6 +129,11 @@ parts:
     props: {}                       # kind-specific settings, below
 ```
 
+A hidden part (`visible: false`, or set so by a script) is a safe place for
+state a person shouldn't see, such as a game's answer: browsers get only its
+position, not its label, value or settings, except in the tab that is editing
+the stack. Over MCP, `screen` leaves hidden parts out.
+
 Part settings (`props`) by kind; anything else is kept but ignored:
 
 | Kind | Setting | Meaning |

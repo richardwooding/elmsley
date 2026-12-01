@@ -204,3 +204,35 @@ func TestEditingDisabled(t *testing.T) {
 		t.Errorf("got %s", got)
 	}
 }
+
+// Hidden parts' contents reach only the tab that is editing (issue #28).
+func TestHiddenPartsStayHidden(t *testing.T) {
+	ts, _ := startEditableServer(t)
+	ada, grace := dialAs(t, ts, "Ada"), dialAs(t, ts, "Grace")
+	part := func(v *runtime.View) runtime.PartView {
+		t.Helper()
+		for _, p := range v.Parts {
+			if p.ID == "text" {
+				return p
+			}
+		}
+		t.Fatalf("no hidden part in %+v", v.Parts)
+		return runtime.PartView{}
+	}
+
+	ada.send(map[string]any{"type": "editStart"})
+	ada.view()
+	ada.send(map[string]any{"type": "edit", "op": map[string]any{
+		"op": "addPart", "card": "dashboard", "set": map[string]any{"kind": "text", "label": "The answer is ROPE", "visible": false},
+	}})
+	if p := part(ada.view()); p.Label != "The answer is ROPE" || p.Visible {
+		t.Errorf("the editor's view: %+v", p)
+	}
+	if p := part(grace.view()); p.Label != "" || p.Value != nil || p.Visible || p.Row == 0 {
+		t.Errorf("a browsing tab's view: %+v", p)
+	}
+	ada.send(map[string]any{"type": "editStop"})
+	if p := part(ada.view()); p.Label != "" {
+		t.Errorf("after editing: %+v", p)
+	}
+}

@@ -222,3 +222,18 @@ func (s *Session) partOwner(p *stack.Part) string {
 	}
 	return "background"
 }
+
+// HideHidden empties the parts the user can't see, keeping only where they
+// are. Hidden parts often hold state a person shouldn't read, such as a
+// game's answer, so a view for someone who isn't editing leaves it out;
+// the editor shows hidden parts and needs everything.
+func (v *View) HideHidden() {
+	for i, p := range v.Parts {
+		if !p.Visible {
+			v.Parts[i] = PartView{
+				ID: p.ID, Kind: p.Kind, Row: p.Row, Col: p.Col, Span: p.Span, Height: p.Height,
+				Enabled: p.Enabled, Field: p.Field, Owner: p.Owner,
+			}
+		}
+	}
+}
