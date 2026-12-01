@@ -10,6 +10,7 @@ import (
 
 	"github.com/richardwooding/elmsley/internal/patter/interp"
 	"github.com/richardwooding/elmsley/internal/patter/parser"
+	"github.com/richardwooding/elmsley/internal/stack"
 )
 
 type fakeMailer struct {
@@ -34,6 +35,15 @@ function shuffleKeepsOriginal
 end shuffleKeepsOriginal
 `
 
+// testTemplates are the email templates eval's scripts can send.
+func testTemplates(name string) *stack.Email {
+	return map[string]*stack.Email{
+		"overdue": {Name: "overdue", Subject: "{{item.name}} is {{ days }} days late",
+			Body: "Hi {{borrower}},\n\nPlease bring back the {{item.name}} (due {{due}}).{{note}}"},
+		"plain": {Name: "plain", Subject: "Hello", Body: "No placeholders."},
+	}[name]
+}
+
 // eval runs `return expr` in a function and renders the result, or the error.
 func eval(t *testing.T, expr string, m Mailer) string {
 	t.Helper()
@@ -43,7 +53,7 @@ func eval(t *testing.T, expr string, m Mailer) string {
 		t.Fatalf("parse %q: %v", expr, errs)
 	}
 	now := time.Date(2026, 11, 28, 9, 30, 5, 0, time.Local)
-	ip := interp.New(interp.Options{Modules: Modules(m), Now: func() time.Time { return now }})
+	ip := interp.New(interp.Options{Modules: Modules(m, testTemplates), Now: func() time.Time { return now }})
 	v, err := ip.Call(context.Background(), []*interp.Script{interp.NewScript("t.pat", file)}, "f")
 	if err != nil {
 		_, msg, _ := strings.Cut(err.Error(), ": ") // drop the position
@@ -142,8 +152,26 @@ func TestEmailSend(t *testing.T) {
 		{"empty replyTo ignored", `email.send(to: "a@example.com", subject: "s", body: "b", replyTo: empty)`,
 			`to=[<a@example.com>] cc=[] replyTo="" subject="s" body="b"`},
 		{"positional", `email.send("a@example.com", "s", "b")`,
-			`error: email.send: takes named arguments: to:, subject:, body:, and optionally cc: and replyTo:`},
-		{"missing", `email.send(to: "a@example.com")`, `error: email.send: needs body:, subject:`},
+			`error: email.send: takes named arguments: to:, and subject: and body: or template: and data:, and optionally cc: and replyTo:`},
+		{"missing", `email.send(to: "a@example.com")`, `error: email.send: needs subject:, body:`},
+
+		// Templates (issue #20).
+		{"template", `email.send(to: "a@example.com", template: "overdue", data: {borrower: "Ansel", days: 6, due: date.parse("2026-11-24"), item: {name: "Sony A7"}, note: empty})`,
+			`to=[<a@example.com>] cc=[] replyTo="" subject="Sony A7 is 6 days late" body="Hi Ansel,\n\nPlease bring back the Sony A7 (due 2026-11-24)."`},
+		{"template without data", `email.send(to: "a@example.com", template: "plain")`,
+			`to=[<a@example.com>] cc=[] replyTo="" subject="Hello" body="No placeholders."`},
+		{"template field missing", `email.send(to: "a@example.com", template: "overdue", data: {borrower: "Ansel"})`,
+			`error: email.send: template "overdue": {{item.name}}: data has no field "item"`},
+		{"template nested field missing", `email.send(to: "a@example.com", template: "overdue", data: {item: {}, days: 1})`,
+			`error: email.send: template "overdue": {{item.name}}: item has no field "name"`},
+		{"template unknown", `email.send(to: "a@example.com", template: "nope")`,
+			`error: email.send: template: there is no email template "nope" (emails/nope.yaml)`},
+		{"template and subject", `email.send(to: "a@example.com", template: "plain", subject: "s")`,
+			`error: email.send: takes template: or subject:, not both; the template has its own`},
+		{"data without template", `email.send(to: "a@example.com", subject: "s", body: "b", data: {})`,
+			`error: email.send: data: fills a template; give template: too`},
+		{"data not a record", `email.send(to: "a@example.com", template: "plain", data: [1])`,
+			`error: email.send: data: needs a record, got list`},
 		{"unknown", `email.send(to: "a@example.com", subject: "s", body: "b", from: "me@example.com")`,
 			`error: email.send: has no argument named "from"`},
 		{"bad address", `email.send(to: "not an address", subject: "s", body: "b")`,
@@ -198,7 +226,7 @@ func TestTimeZones(t *testing.T) {
 		time.Local = loc
 		// Early in the local morning, when UTC is still on another day.
 		now := time.Date(2026, 11, 28, 0, 30, 0, 0, loc)
-		ip := interp.New(interp.Options{Modules: Modules(nil), Now: func() time.Time { return now }})
+		ip := interp.New(interp.Options{Modules: Modules(nil, nil), Now: func() time.Time { return now }})
 		run := func(expr string) string {
 			file, errs := parser.ParseFile([]byte("function f\n  return " + expr + "\nend f\n"))
 			if len(errs) > 0 {

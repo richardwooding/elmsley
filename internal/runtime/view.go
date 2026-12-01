@@ -30,6 +30,25 @@ type View struct {
 	// For editing: the current background's settings and the stack's sources.
 	BackgroundInfo *BackgroundInfo `json:"backgroundInfo,omitempty"`
 	Sources        []SourceInfo    `json:"sources"`
+	// What the stack offers agents over MCP (stack.yaml's mcp section).
+	MCP MCPInfo `json:"mcp"`
+	// Emails are the stack's email templates, for the editor.
+	Emails []EmailInfo `json:"emails"`
+}
+
+// EmailInfo is an email template.
+type EmailInfo struct {
+	Name       string `json:"name"`
+	Background string `json:"background,omitempty"`
+	Subject    string `json:"subject"`
+	Body       string `json:"body"`
+}
+
+// MCPInfo is what a stack offers agents: record access and the buttons
+// they may press.
+type MCPInfo struct {
+	Records string   `json:"records"` // none, read or write
+	Actions []string `json:"actions"` // as written in stack.yaml
 }
 
 // FieldInfo describes a background field.
@@ -89,6 +108,8 @@ type PartView struct {
 	// RowClicks is set for a table whose own script handles click: its rows
 	// can be clicked.
 	RowClicks bool `json:"rowClicks,omitempty"`
+	// Agents is set for a button agents may press over MCP.
+	Agents bool `json:"agents,omitempty"`
 }
 
 // FieldView describes the field a field part shows.
@@ -115,6 +136,18 @@ func (s *Session) View(ctx context.Context) (*View, error) {
 			v.Fields = append(v.Fields, FieldInfo{Name: f.Name, Type: f.Type, Label: f.Label, Enum: f.Enum, Required: f.Required, Multiline: f.Multiline})
 		}
 		v.BackgroundInfo = &BackgroundInfo{Name: s.bg.Name, Source: s.bg.Source, Table: s.bg.Table, Path: s.bg.Path, Key: s.bg.Key}
+	}
+	v.MCP = MCPInfo{Records: s.v.stack.MCPRecords(), Actions: []string{}}
+	agents := map[*stack.Part]bool{}
+	if m := s.v.stack.MCP; m != nil {
+		v.MCP.Actions = append(v.MCP.Actions, m.Actions...)
+		for _, a := range s.v.stack.MCPActions() {
+			agents[a.Part] = true
+		}
+	}
+	v.Emails = []EmailInfo{}
+	for _, e := range s.v.stack.Emails {
+		v.Emails = append(v.Emails, EmailInfo{Name: e.Name, Background: e.Background, Subject: e.Subject, Body: e.Body})
 	}
 	v.Sources = []SourceInfo{}
 	for _, name := range slices.Sorted(maps.Keys(s.v.stack.Sources)) {
@@ -166,6 +199,7 @@ func (s *Session) View(ctx context.Context) (*View, error) {
 			Bind:      p.Bind,
 			HasScript: p.Script != nil,
 			Props:     p.Props,
+			Agents:    agents[p],
 		}
 		if f := s.boundField(p); f != nil {
 			pv.Field = &FieldView{Type: f.Type, Enum: f.Enum, Multiline: f.Multiline, Required: f.Required}
@@ -223,16 +257,17 @@ func (s *Session) partOwner(p *stack.Part) string {
 	return "background"
 }
 
-// HideHidden empties the parts the user can't see, keeping only where they
-// are. Hidden parts often hold state a person shouldn't read, such as a
-// game's answer, so a view for someone who isn't editing leaves it out;
-// the editor shows hidden parts and needs everything.
-func (v *View) HideHidden() {
+// ForBrowsing leaves out what only the editor needs: the contents of parts
+// the user can't see (keeping only where they are) and the email templates.
+// Hidden parts often hold state a person shouldn't read, such as a game's
+// answer; the editor shows hidden parts and needs everything.
+func (v *View) ForBrowsing() {
+	v.Emails = nil
 	for i, p := range v.Parts {
 		if !p.Visible {
 			v.Parts[i] = PartView{
 				ID: p.ID, Kind: p.Kind, Row: p.Row, Col: p.Col, Span: p.Span, Height: p.Height,
-				Enabled: p.Enabled, Field: p.Field, Owner: p.Owner,
+				Enabled: p.Enabled, Field: p.Field, Owner: p.Owner, Agents: p.Agents,
 			}
 		}
 	}

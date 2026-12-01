@@ -317,6 +317,19 @@ func TestValidation(t *testing.T) {
 			return m
 		}(), "cannot unmarshal !!map into []map[string]interface {}"},
 
+		{"email bad name", map[string]string{"stack.yaml": stackYAML, "emails/Late_Notice.yaml": "subject: s\nbody: b\n"}, `emails/Late_Notice.yaml: email template name "Late_Notice" must be lower-case kebab-case`},
+		{"email needs subject", map[string]string{"stack.yaml": stackYAML, "emails/late.yaml": "body: b\n"}, "emails/late.yaml: subject is required"},
+		{"email needs body", map[string]string{"stack.yaml": stackYAML, "emails/late.yaml": "subject: s\n"}, "emails/late.yaml: body is required"},
+		{"email unknown key", map[string]string{"stack.yaml": stackYAML, "emails/late.yaml": "subject: s\nbody: b\nhtml: x\n"}, "emails/late.yaml: line 3: field html not found"},
+		{"email unclosed placeholder", map[string]string{"stack.yaml": stackYAML, "emails/late.yaml": "subject: \"{{name\"\nbody: b\n"}, "emails/late.yaml: subject: a {{ has no closing }}"},
+		{"email bad placeholder", map[string]string{"stack.yaml": stackYAML, "emails/late.yaml": "subject: s\nbody: \"{{1 + 2}}\"\n"}, "emails/late.yaml: body: {{1 + 2}} is not a field name"},
+		{"email unknown background", map[string]string{"stack.yaml": stackYAML, "emails/late.yaml": "background: nope\nsubject: s\nbody: b\n"}, `emails/late.yaml: background "nope" does not exist`},
+		{"email field not in background", func() map[string]string {
+			m := bg(plainBG)
+			m["emails/late.yaml"] = "background: b\nsubject: \"{{title}}\"\nbody: \"{{ titel.x }}\"\n"
+			return m
+		}(), `emails/late.yaml: body: {{titel.x}}: background b has no field "titel"`},
+
 		{"card name required", withCard(plainBG, "background: b\n"), "card.yaml: name is required"},
 		{"card unknown background", withCard(plainBG, "name: C\nbackground: zz\n"), `background "zz" does not exist`},
 		{"card on bound background", withCard("name: B\nsource: db\ntable: t\nkey: id\nfields:\n  - name: id\n    type: number\n", "name: C\nbackground: b\n"), "is bound to a data source"},
@@ -413,5 +426,61 @@ func TestChain(t *testing.T) {
 		if got := names(s.Chain(tt.bg, tt.card, tt.part)); got != tt.want {
 			t.Errorf("Chain(%q, %q, %q) = %s, want %s", tt.bg, tt.card, tt.part, got, tt.want)
 		}
+	}
+}
+
+// Buttons on a bound background, on an unbound (shared) background, and on
+// a card can all be actions (issue #32).
+func TestMCPActions(t *testing.T) {
+	s, err := Load(writeStack(t, mcpStack("mcp:\n  actions: [b/go, u/go, c/go]\n")))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var owners []string
+	for _, a := range s.MCPActions() {
+		owners = append(owners, a.Owner())
+	}
+	if got := strings.Join(owners, " "); got != "b u c" {
+		t.Errorf("owners = %s", got)
+	}
+}
+
+// Email templates load, save, and are removed with the stack's other files
+// (issue #20).
+func TestEmails(t *testing.T) {
+	dir := writeStack(t, map[string]string{
+		"stack.yaml":         "name: S\n",
+		"emails/late.yaml":   "# Sent by the Remind button.\nsubject: \"{{item}} is late\"\nbody: |\n  Hi {{borrower}},\n\n  Please bring it back.\n",
+		"emails/thanks.yaml": "subject: Thanks\nbody: Thank you.\n",
+		"emails/notes.txt":   "not a template",
+	})
+	s, err := Load(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(s.Emails) != 2 || s.Email("late").Body != "Hi {{borrower}},\n\nPlease bring it back.\n" || s.Email("nope") != nil {
+		t.Fatalf("emails = %+v", s.Emails)
+	}
+	_, names, err := Fill(s.Email("late").Subject+s.Email("late").Body, nil)
+	if err != nil || strings.Join(names, ",") != "item,borrower" {
+		t.Errorf("placeholders = %v, %v", names, err)
+	}
+
+	// A change keeps the comment (a changed value is quoted as YAML writes
+	// it); a removed template's file goes.
+	s.Email("late").Subject = "{{item}} is overdue"
+	s.Emails = s.Emails[:1]
+	if err := Save(s, dir); err != nil {
+		t.Fatal(err)
+	}
+	data, _ := os.ReadFile(filepath.Join(dir, "emails/late.yaml"))
+	if got := string(data); got != "# Sent by the Remind button.\nsubject: '{{item}} is overdue'\nbody: |\n  Hi {{borrower}},\n\n  Please bring it back.\n" {
+		t.Errorf("late.yaml:\n%s", got)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "emails/thanks.yaml")); !os.IsNotExist(err) {
+		t.Errorf("thanks.yaml should be gone: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "emails/notes.txt")); err != nil {
+		t.Errorf("notes.txt should stay: %v", err)
 	}
 }

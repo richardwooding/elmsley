@@ -258,7 +258,7 @@ func (e *Editor) step(id string, undo bool) (Outcome, error) {
 }
 
 // ownedRoots are where the files the stack format owns live.
-var ownedRoots = []string{"stack.yaml", "stack.pat", "backgrounds", "cards", "seed"}
+var ownedRoots = []string{"stack.yaml", "stack.pat", "backgrounds", "cards", "seed", "emails"}
 
 // readFiles reads the files the stack format owns in dir.
 func readFiles(dir string) (files, error) {

@@ -367,6 +367,60 @@ func TestAuthorSchemaOps(t *testing.T) {
 	}
 }
 
+// The agent can change what AI agents may do over MCP (issue #22).
+func TestAuthorMCPOps(t *testing.T) {
+	dir := copyExample(t)
+	f := &fakeAPI{replies: []reply{
+		message("tool_use",
+			toolUse("t1", "edit", map[string]any{"op": map[string]any{"op": "setAction", "card": "dashboard", "part": "refresh", "agents": true}}),
+			toolUse("t2", "edit", map[string]any{"op": map[string]any{"op": "setMCP", "mcpSet": map[string]any{"records": "read"}}}),
+		),
+		message("tool_use", toolUse("t3", "describe_stack", map[string]any{})),
+		message("end_turn", textBlock("Agents can now refresh the dashboard, and only read records.")),
+	}}
+	p, err := f.start(t).Author(ctx, dir, "x", Focus{}, nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := strings.Join(p.Changes, "|"); got != "Let agents press button refresh on card dashboard|Agents (MCP): records to read" {
+		t.Errorf("changes = %s", got)
+	}
+	// describe_stack shows the working copy's mcp settings.
+	last := jsonOf(f.requests[len(f.requests)-1]["messages"])
+	if want := `\"mcp\":{\"records\":\"read\",\"actions\":[\"approve\",\"reject\",\"refresh\"]}`; !strings.Contains(last, want) {
+		t.Errorf("describe_stack result lacks %s:\n%s", want, last)
+	}
+}
+
+// The agent writes email templates, and sees them in the stack (issue #20).
+func TestAuthorEmailOps(t *testing.T) {
+	dir := copyExample(t)
+	f := &fakeAPI{replies: []reply{
+		message("tool_use", toolUse("t1", "edit", map[string]any{"op": map[string]any{"op": "setEmail", "name": "approved",
+			"emailSet": map[string]any{"background": "refund-request", "subject": "Refund for order {{orderId}}", "body": "We refunded {{amount}}."}}})),
+		message("tool_use", toolUse("t2", "edit", map[string]any{"op": map[string]any{"op": "setEmail", "name": "rejected",
+			"emailSet": map[string]any{"background": "refund-request", "subject": "About order {{order}}", "body": "Sorry."}}})),
+		message("tool_use", toolUse("t3", "describe_stack", map[string]any{})),
+		message("end_turn", textBlock("Added an approval email.")),
+	}}
+	p, err := f.start(t).Author(ctx, dir, "x", Focus{}, nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := strings.Join(p.Changes, "|"); got != "Write email template approved" {
+		t.Errorf("changes = %s", got)
+	}
+	last := jsonOf(f.requests[len(f.requests)-1]["messages"])
+	for _, want := range []string{
+		`background refund-request has no field \"order\"`, // the refused edit's result
+		`\"emails\":[{\"name\":\"approved\"`,
+	} {
+		if !strings.Contains(last, want) {
+			t.Errorf("conversation lacks %s:\n%s", want, last)
+		}
+	}
+}
+
 func TestAuthorLimits(t *testing.T) {
 	dir := copyExample(t)
 	var replies []reply

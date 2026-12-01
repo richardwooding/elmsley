@@ -174,7 +174,7 @@ func (rt *Runtime) NewSession(ctx context.Context, client Client, user *interp.R
 		values: map[string]map[string]interp.Value{},
 		props:  map[string]map[string]map[string]interp.Value{},
 	}
-	s.ip = interp.New(interp.Options{Host: s, Modules: stdlib.Modules(rt.Mailer)})
+	s.ip = interp.New(interp.Options{Host: s, Modules: stdlib.Modules(rt.Mailer, func(name string) *stack.Email { return s.v.stack.Email(name) })})
 	if err := s.goStart(ctx); err != nil {
 		return nil, err
 	}

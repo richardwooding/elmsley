@@ -18,13 +18,14 @@ import (
 )
 
 // Modules returns the standard modules. Mail goes to m; if m is nil,
-// email.send fails with an error saying email is not set up.
-func Modules(m Mailer) map[string]*interp.Module {
+// email.send fails with an error saying email is not set up. Email
+// templates come from t, which may be nil where there are none.
+func Modules(m Mailer, t Templates) map[string]*interp.Module {
 	return map[string]*interp.Module{
 		"text":   module("text", textFuncs),
 		"date":   module("date", dateFuncs),
 		"format": module("format", formatFuncs),
-		"email":  module("email", emailFuncs(m)),
+		"email":  module("email", emailFuncs(m, t)),
 		"random": module("random", randomFuncs),
 	}
 }
@@ -32,7 +33,7 @@ func Modules(m Mailer) map[string]*interp.Module {
 // Names maps each module to its function names, sorted, for the checker.
 func Names() map[string][]string {
 	out := map[string][]string{}
-	for name, mod := range Modules(nil) {
+	for name, mod := range Modules(nil, nil) {
 		for fn := range mod.Funcs {
 			out[name] = append(out[name], fn)
 		}

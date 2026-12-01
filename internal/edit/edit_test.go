@@ -545,3 +545,137 @@ func TestDescribeSchemaOps(t *testing.T) {
 		}
 	}
 }
+
+// MCP settings are edited by setMCP and setAction, and actions follow the
+// buttons they name through other edits (issue #22).
+func TestMCPEdits(t *testing.T) {
+	actions := func(s *stack.Stack) string {
+		if s.MCP == nil {
+			return "no mcp"
+		}
+		return s.MCP.Records + " " + strings.Join(s.MCP.Actions, ",")
+	}
+	dir := copyExample(t) // records: write, actions [approve, reject]
+	steps := []struct {
+		op   Op
+		want string // actions after, or an error
+	}{
+		{Op{Op: "setMCP", MCPSet: &MCPChanges{Records: str("read")}}, "read approve,reject"},
+		{Op{Op: "setAction", Background: "refund-request", Part: "approve", Agents: flag(false)}, "read reject"},
+		{Op{Op: "setAction", Background: "refund-request", Part: "approve", Agents: flag(true)}, "read reject,approve"},
+		{Op{Op: "setAction", Background: "refund-request", Part: "approve", Agents: flag(true)}, "read reject,approve"}, // already listed
+		{Op{Op: "setAction", Card: "dashboard", Part: "refresh", Agents: flag(true)}, "read reject,approve,refresh"},
+		{Op{Op: "setAction", Card: "dashboard", Part: "pending", Agents: flag(true)}, "error: only buttons can be pressed by agents; pending is a table"},
+		{Op{Op: "setAction", Card: "dashboard", Part: "refresh"}, "error: setAction needs agents (true or false)"},
+		// A second "approve" makes the bare entry ambiguous, so it is written in full.
+		{Op{Op: "addPart", Card: "dashboard", Part: "approve", Set: &PartChanges{Kind: str("button")}}, "read reject,refund-request/approve,refresh"},
+		// A new action on a shared ID is written in full from the start.
+		{Op{Op: "setAction", Card: "dashboard", Part: "approve", Agents: flag(true)}, "read reject,refund-request/approve,refresh,dashboard/approve"},
+		// Deleting a button, its card, or making it something else drops its entry.
+		{Op{Op: "deletePart", Background: "refund-request", Part: "reject"}, "read refund-request/approve,refresh,dashboard/approve"},
+		{Op{Op: "updatePart", Card: "dashboard", Part: "refresh", Set: &PartChanges{Kind: str("text")}}, "read refund-request/approve,dashboard/approve"},
+		{Op{Op: "deleteCard", Card: "dashboard"}, "read refund-request/approve"},
+		// setMCP is taken as written, so a bad list is refused.
+		{Op{Op: "setMCP", MCPSet: &MCPChanges{Actions: &[]string{"nope"}}}, `error: mcp: action "nope" names no part`},
+		{Op{Op: "setMCP", MCPSet: &MCPChanges{Records: str("all")}}, `error: mcp: records must be none, read or write, not "all"`},
+		{Op{Op: "setMCP"}, "error: setMCP needs mcpSet"},
+		// Offering nothing removes the section.
+		{Op{Op: "setMCP", MCPSet: &MCPChanges{Records: str("none"), Actions: &[]string{}}}, "no mcp"},
+		{Op{Op: "setAction", Background: "refund-request", Part: "approve", Agents: flag(true)}, " approve"},
+	}
+	for i, st := range steps {
+		next := load(t, dir) // a fresh copy, as Apply may change it before refusing
+		_, err := Apply(next, st.op)
+		got := actions(next)
+		if err != nil {
+			got = "error: " + err.Error()
+		} else if err := stack.Save(next, dir); err != nil {
+			t.Fatal(err)
+		}
+		if got != st.want {
+			t.Fatalf("step %d, %s:\ngot  %s\nwant %s", i, Describe(st.op), got, st.want)
+		}
+	}
+}
+
+// The mcp section is saved to stack.yaml and removed when it offers nothing.
+func TestMCPEditsSave(t *testing.T) {
+	dir := copyExample(t)
+	s := load(t, dir)
+	rt, err := runtime.New(s, runtime.NewMemStore(s))
+	if err != nil {
+		t.Fatal(err)
+	}
+	ed := NewEditor(dir, rt)
+	if err := ed.Lock("a", "Ada"); err != nil {
+		t.Fatal(err)
+	}
+	read := func() string {
+		data, _ := os.ReadFile(filepath.Join(dir, "stack.yaml"))
+		_, mcp, _ := strings.Cut(string(data), "mcp:")
+		return strings.TrimSpace(mcp)
+	}
+	if _, err := ed.Apply("a", Op{Op: "setAction", Card: "dashboard", Part: "refresh", Agents: flag(true)}); err != nil {
+		t.Fatal(err)
+	}
+	if got := read(); got != "records: write\n  actions: [approve, reject, refresh]" {
+		t.Errorf("stack.yaml mcp:\n%s", got)
+	}
+	if _, err := ed.Apply("a", Op{Op: "setMCP", MCPSet: &MCPChanges{Records: str("none"), Actions: &[]string{}}}); err != nil {
+		t.Fatal(err)
+	}
+	if got := read(); got != "" {
+		t.Errorf("after removing:\n%s", got)
+	}
+	if _, err := ed.Undo("a"); err != nil {
+		t.Fatal(err)
+	}
+	if got := read(); got != "records: write\n  actions: [approve, reject, refresh]" {
+		t.Errorf("after undo:\n%s", got)
+	}
+}
+
+// Email templates are written and deleted by edits, which validate them
+// (issue #20).
+func TestEmailEdits(t *testing.T) {
+	dir := copyExample(t)
+	s := load(t, dir)
+	rt, err := runtime.New(s, runtime.NewMemStore(s))
+	if err != nil {
+		t.Fatal(err)
+	}
+	ed := NewEditor(dir, rt)
+	if err := ed.Lock("a", "Ada"); err != nil {
+		t.Fatal(err)
+	}
+	for _, tt := range []struct {
+		op   Op
+		want string // the file afterwards, "-" for none, or an error
+	}{
+		{Op{Op: "setEmail", Name: "approved", EmailSet: &EmailChanges{Subject: str("Refund approved")}},
+			"error: a new email template needs emailSet.subject and emailSet.body"},
+		{Op{Op: "setEmail", Name: "approved", EmailSet: &EmailChanges{Background: str("refund-request"), Subject: str("Refund for order {{orderId}}"), Body: str("We refunded {{amount}}.\n")}},
+			"background: refund-request\nsubject: Refund for order {{orderId}}\nbody: |\n  We refunded {{amount}}.\n"},
+		{Op{Op: "setEmail", Name: "approved", EmailSet: &EmailChanges{Body: str("We refunded {{amont}}.\n")}},
+			`error: body: {{amont}}: background refund-request has no field "amont"`},
+		{Op{Op: "setEmail", Name: "Approved", EmailSet: &EmailChanges{Subject: str("s"), Body: str("b")}},
+			`error: email template name "Approved" must be lower-case kebab-case, like overdue-reminder`},
+		{Op{Op: "setEmail", Name: "approved", EmailSet: &EmailChanges{Background: str("")}},
+			"subject: Refund for order {{orderId}}\nbody: |\n  We refunded {{amount}}.\n"},
+		{Op{Op: "deleteEmail", Name: "nope"}, `error: no email template "nope"`},
+		{Op{Op: "deleteEmail", Name: "approved"}, "-"},
+	} {
+		got := "-"
+		if _, err := ed.Apply("a", tt.op); err != nil {
+			got = "error: " + err.Error()
+		} else if data, err := os.ReadFile(filepath.Join(dir, "emails/approved.yaml")); err == nil {
+			got = string(data)
+		}
+		if got != tt.want {
+			t.Errorf("%s:\ngot  %q\nwant %q", Describe(tt.op), got, tt.want)
+		}
+	}
+	if exists(dir, "emails") {
+		t.Error("the empty emails directory should be gone")
+	}
+}

@@ -96,7 +96,9 @@ background, following the API's paging and passing simple filters to it. `elmsle
 **Send email and format values.** Scripts call library modules: `text`,
 `date` and `format` for working with values, and
 `email.send(to:, subject:, body:)`, which sends through any SMTP relay set up
-in the `email:` section of `elmsley.yaml`. Without that section, `serve` logs
+in the `email:` section of `elmsley.yaml`. Emails can also be kept as
+templates in the stack (`emails/<name>.yaml`, with `{{field}}` placeholders)
+and sent with `email.send(to:, template:, data:)`. Without that section, `serve` logs
 the messages instead of sending them.
 
 **Let AI agents use a stack.** `elmsley mcp examples/refunds` serves a stack to

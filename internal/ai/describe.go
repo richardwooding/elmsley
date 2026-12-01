@@ -14,6 +14,22 @@ type StackSummary struct {
 	HasStackScript bool                `json:"hasStackScript"`
 	Backgrounds    []BackgroundSummary `json:"backgrounds"`
 	Cards          []CardSummary       `json:"cards"`
+	MCP            *MCPSummary         `json:"mcp,omitempty"` // what AI agents may do over MCP; absent: nothing
+	Emails         []EmailSummary      `json:"emails,omitempty"`
+}
+
+// EmailSummary is an email template.
+type EmailSummary struct {
+	Name       string `json:"name"`
+	Background string `json:"background,omitempty"`
+	Subject    string `json:"subject"`
+	Body       string `json:"body"`
+}
+
+// MCPSummary is a stack's mcp section.
+type MCPSummary struct {
+	Records string   `json:"records"` // none, read or write
+	Actions []string `json:"actions,omitempty"`
 }
 
 // BackgroundSummary describes one background.
@@ -84,6 +100,12 @@ func Describe(s *stack.Stack) StackSummary {
 			bs.Fields = append(bs.Fields, FieldSummary{Name: f.Name, Type: f.Type, Label: f.Label, Enum: f.Enum, Required: f.Required, Multiline: f.Multiline})
 		}
 		out.Backgrounds = append(out.Backgrounds, bs)
+	}
+	for _, e := range s.Emails {
+		out.Emails = append(out.Emails, EmailSummary{Name: e.Name, Background: e.Background, Subject: e.Subject, Body: e.Body})
+	}
+	if s.MCP != nil {
+		out.MCP = &MCPSummary{Records: s.MCPRecords(), Actions: s.MCP.Actions}
 	}
 	for _, c := range s.Cards {
 		out.Cards = append(out.Cards, CardSummary{ID: c.ID, Name: c.Name, Background: c.Background, Parts: parts(c.Parts), HasScript: c.Script != nil})

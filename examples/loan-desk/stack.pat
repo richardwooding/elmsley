@@ -89,28 +89,26 @@ function loanProblem loan: record
   return empty
 end loanProblem
 
--- sendReminder emails a borrower about a loan that is due or overdue and
--- counts the reminder on the loan. It returns false if the email failed.
+-- sendReminder emails a borrower about a loan that is due or overdue, with
+-- the loan-overdue or loan-due-soon template (emails/), and counts the
+-- reminder on the loan. It returns false if the email failed.
 -- Without an email: section in elmsley.yaml the email is logged, not sent.
 function sendReminder loan: record
   set left to daysLeft(loan)
+  set template to "loan-due-soon"
   if left < 0 then
-    set subject to "Overdue: please return " & loan.itemName
-    set when to "was due back on " & date.format(loan.dueDate, "dddd D MMMM")
-      & ", " & plural(-left, "day") & " ago"
-  else
-    set subject to "Reminder: " & loan.itemName & " is due back soon"
-    set when to "is due back on " & date.format(loan.dueDate, "dddd D MMMM")
+    set template to "loan-overdue"
   end if
   try
     email.send(
       to: loan.borrower & " <" & loan.borrowerEmail & ">",
-      subject: subject,
-      body: "Hi " & text.split(loan.borrower, " ")[0] & ",\n\n"
-      & "The " & loan.itemName & " (" & loan.itemTag & ") you borrowed from the loan desk "
-      & when & ".\n\n"
-      & "Please bring it back to the desk, or reply if you need it for longer "
-      & "and we will see whether it can be extended.\n\nThanks,\nThe loan desk",
+      template: template,
+      data: {
+        loan: loan,
+        firstName: text.split(loan.borrower, " ")[0],
+        due: date.format(loan.dueDate, "dddd D MMMM"),
+        late: plural(-left, "day"),
+      },
     )
   catch err
     notify "Could not email " & loan.borrower & ": " & err.message

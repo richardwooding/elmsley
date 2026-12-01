@@ -8,6 +8,7 @@
 package edit
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
 	"regexp"
@@ -31,6 +32,15 @@ import (
 //	deleteField       background, field
 //	updateBackground  background, backgroundSet
 //	setSource         name, kind (postgres | rest; "" removes the source)
+//	setMCP      mcpSet: records (none | read | write) and/or the whole actions list
+//	setAction   card|background, part (a button), agents (true lists it as an
+//	            action, written as its bare ID when that is unambiguous)
+//	setEmail    name, emailSet (subject and body required for a new template)
+//	deleteEmail name
+//
+// Every op keeps the stack's mcp actions in step: an entry whose button is
+// deleted (or is no longer a button) goes, and a bare ID another part makes
+// ambiguous becomes owner/part.
 type Op struct {
 	Op            string             `json:"op"`
 	Card          string             `json:"card,omitempty"`
@@ -43,6 +53,24 @@ type Op struct {
 	FieldSet      *FieldChanges      `json:"fieldSet,omitempty"`
 	BackgroundSet *BackgroundChanges `json:"backgroundSet,omitempty"`
 	Kind          string             `json:"kind,omitempty"`
+	MCPSet        *MCPChanges        `json:"mcpSet,omitempty"`
+	EmailSet      *EmailChanges      `json:"emailSet,omitempty"`
+	Agents        *bool              `json:"agents,omitempty"`
+}
+
+// EmailChanges are the email template settings a setEmail edit changes;
+// nil fields stay as they are.
+type EmailChanges struct {
+	Subject    *string `json:"subject,omitempty"`
+	Body       *string `json:"body,omitempty"`
+	Background *string `json:"background,omitempty"`
+}
+
+// MCPChanges are the mcp settings a setMCP edit changes; nil fields stay as
+// they are.
+type MCPChanges struct {
+	Records *string   `json:"records,omitempty"`
+	Actions *[]string `json:"actions,omitempty"`
 }
 
 // PartChanges are the part settings an edit changes; nil fields stay as
@@ -69,9 +97,13 @@ type Result struct {
 // Apply performs op on s and validates the result. On error s may be
 // partly changed, so callers apply edits to a fresh copy of the stack.
 func Apply(s *stack.Stack, op Op) (Result, error) {
+	before := resolveActions(s)
 	res, err := apply(s, op)
 	if err != nil {
 		return Result{}, err
+	}
+	if op.Op != "setMCP" {
+		followActions(s, before)
 	}
 	if errs := stack.Validate(s); len(errs) > 0 {
 		msgs := make([]string, len(errs))
@@ -88,6 +120,92 @@ func apply(s *stack.Stack, op Op) (Result, error) {
 		return res, err
 	}
 	switch op.Op {
+	case "setMCP":
+		c := op.MCPSet
+		if c == nil {
+			return Result{}, errors.New("setMCP needs mcpSet")
+		}
+		m := stack.MCP{}
+		if s.MCP != nil {
+			m = *s.MCP
+		}
+		if c.Records != nil {
+			m.Records = *c.Records
+		}
+		if c.Actions != nil {
+			m.Actions = slices.Clone(*c.Actions)
+		}
+		setMCP(s, m)
+		return Result{}, nil
+
+	case "setEmail":
+		c := op.EmailSet
+		if c == nil {
+			return Result{}, errors.New("setEmail needs emailSet")
+		}
+		e := s.Email(op.Name)
+		if e == nil {
+			if c.Subject == nil || c.Body == nil {
+				return Result{}, fmt.Errorf("a new email template needs emailSet.subject and emailSet.body")
+			}
+			e = &stack.Email{Name: op.Name}
+			s.Emails = append(s.Emails, e)
+			slices.SortFunc(s.Emails, func(a, b *stack.Email) int { return strings.Compare(a.Name, b.Name) })
+		}
+		for _, kv := range []struct {
+			dst *string
+			src *string
+		}{{&e.Subject, c.Subject}, {&e.Body, c.Body}, {&e.Background, c.Background}} {
+			if kv.src != nil {
+				*kv.dst = *kv.src
+			}
+		}
+		return Result{}, nil
+
+	case "deleteEmail":
+		i := slices.IndexFunc(s.Emails, func(e *stack.Email) bool { return e.Name == op.Name })
+		if i < 0 {
+			return Result{}, fmt.Errorf("no email template %q", op.Name)
+		}
+		s.Emails = slices.Delete(s.Emails, i, i+1)
+		return Result{}, nil
+
+	case "setAction":
+		if op.Agents == nil {
+			return Result{}, errors.New("setAction needs agents (true or false)")
+		}
+		parts, err := owner(s, op)
+		if err != nil {
+			return Result{}, err
+		}
+		p := findPart(*parts, op.Part)
+		if p == nil {
+			return Result{}, fmt.Errorf("no part %q", op.Part)
+		}
+		if p.Kind != "button" {
+			return Result{}, fmt.Errorf("only buttons can be pressed by agents; %s is a %s", p.ID, p.Kind)
+		}
+		m := stack.MCP{}
+		if s.MCP != nil {
+			m = *s.MCP
+		}
+		listed := slices.IndexFunc(m.Actions, func(name string) bool {
+			found := s.FindActions(name)
+			return len(found) == 1 && found[0].Part == p
+		})
+		switch {
+		case *op.Agents && listed < 0:
+			name := p.ID
+			if len(s.FindActions(name)) > 1 {
+				name = cmp.Or(op.Card, op.Background) + "/" + p.ID
+			}
+			m.Actions = append(slices.Clone(m.Actions), name)
+		case !*op.Agents && listed >= 0:
+			m.Actions = slices.Delete(slices.Clone(m.Actions), listed, listed+1)
+		}
+		setMCP(s, m)
+		return Result{Part: p.ID}, nil
+
 	case "addPart":
 		parts, err := owner(s, op)
 		if err != nil {
@@ -343,4 +461,59 @@ func kebab(name string) string {
 // sortCards keeps cards in ID order, as Load returns them.
 func sortCards(s *stack.Stack) {
 	slices.SortFunc(s.Cards, func(a, b *stack.Card) int { return strings.Compare(a.ID, b.ID) })
+}
+
+// setMCP sets the stack's mcp section, removing it when it offers nothing.
+func setMCP(s *stack.Stack, m stack.MCP) {
+	if (m.Records == "" || m.Records == stack.RecordsNone) && len(m.Actions) == 0 {
+		s.MCP = nil
+		return
+	}
+	if m.Records == stack.RecordsNone {
+		m.Records = ""
+	}
+	s.MCP = &m
+}
+
+// resolveActions records which button each mcp action entry names, as
+// owner/part, before an edit.
+func resolveActions(s *stack.Stack) map[string]string {
+	out := map[string]string{}
+	if s.MCP == nil {
+		return out
+	}
+	for _, name := range s.MCP.Actions {
+		if found := s.FindActions(name); len(found) == 1 {
+			out[name] = found[0].Owner() + "/" + found[0].Part.ID
+		}
+	}
+	return out
+}
+
+// followActions keeps the mcp actions pointing at the buttons they named
+// before an edit: an entry made ambiguous by a new part is written in full,
+// and one whose button is gone (or is no longer a button) is dropped.
+func followActions(s *stack.Stack, before map[string]string) {
+	if s.MCP == nil || len(s.MCP.Actions) == 0 {
+		return
+	}
+	var kept []string
+	for _, name := range s.MCP.Actions {
+		was, ok := before[name]
+		if !ok {
+			kept = append(kept, name) // already invalid; validation says so
+			continue
+		}
+		found := s.FindActions(name)
+		if len(found) > 1 {
+			name = was
+			found = s.FindActions(name)
+		}
+		if len(found) == 1 && found[0].Owner()+"/"+found[0].Part.ID == was && found[0].Part.Kind == "button" {
+			kept = append(kept, name)
+		}
+	}
+	m := *s.MCP
+	m.Actions = kept
+	setMCP(s, m)
 }

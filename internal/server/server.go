@@ -563,7 +563,7 @@ func (c *conn) sendView(ctx context.Context, sess *runtime.Session) {
 		return
 	}
 	if c.editor == nil || !c.editor.HeldBy(c.id) {
-		v.HideHidden()
+		v.ForBrowsing()
 	}
 	c.send(ctx, outMsg{Type: "view", View: v})
 }

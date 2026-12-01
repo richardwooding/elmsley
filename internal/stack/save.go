@@ -48,6 +48,9 @@ func Save(s *Stack, dir string) error {
 		w.script(filepath.Join(base, "card.pat"), c.Script)
 		w.partScripts(base, c.Parts)
 	}
+	for _, e := range s.Emails {
+		w.yaml(filepath.Join("emails", e.Name+".yaml"), e)
+	}
 	return w.err
 }
 
@@ -362,6 +365,14 @@ func (w *writer) prune(s *Stack) {
 		}
 		w.remove(filepath.Join("seed", e.Name()))
 	}
+	emails, _ := os.ReadDir(filepath.Join(w.dir, "emails"))
+	for _, e := range emails {
+		if e.IsDir() || filepath.Ext(e.Name()) != ".yaml" || s.Email(strings.TrimSuffix(e.Name(), ".yaml")) != nil {
+			continue
+		}
+		w.remove(filepath.Join("emails", e.Name()))
+	}
+	w.removeDirIfEmpty("emails")
 }
 
 // pruneParts removes parts/<id>.pat files for parts that are gone or have

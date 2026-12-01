@@ -33,7 +33,45 @@ func validate(s *Stack) Errors {
 	for _, c := range s.Cards {
 		v.card(c)
 	}
+	for _, e := range s.Emails {
+		v.email(e)
+	}
 	return v.errs
+}
+
+// email checks a template: its name, that it has a subject and body, and
+// that its placeholders are well formed and, if it names a background,
+// fields of that background.
+func (v *validator) email(e *Email) {
+	file := filepath.Join("emails", e.Name+".yaml")
+	if !idPattern.MatchString(e.Name) {
+		v.errorf(file, "email template name %q must be lower-case kebab-case, like overdue-reminder", e.Name)
+	}
+	if strings.TrimSpace(e.Subject) == "" {
+		v.errorf(file, "subject is required")
+	}
+	if strings.TrimSpace(e.Body) == "" {
+		v.errorf(file, "body is required")
+	}
+	var b *Background
+	if e.Background != "" {
+		if b = v.s.Background(e.Background); b == nil {
+			v.errorf(file, "background %q does not exist", e.Background)
+		}
+	}
+	for _, part := range []struct{ what, text string }{{"subject", e.Subject}, {"body", e.Body}} {
+		_, names, err := Fill(part.text, nil)
+		if err != nil {
+			v.errorf(file, "%s: %v", part.what, err)
+			continue
+		}
+		for _, name := range names {
+			field, _, _ := strings.Cut(name, ".")
+			if b != nil && b.Field(field) == nil {
+				v.errorf(file, "%s: {{%s}}: background %s has no field %q", part.what, name, b.ID, field)
+			}
+		}
+	}
 }
 
 func (v *validator) errorf(rel, format string, args ...any) {

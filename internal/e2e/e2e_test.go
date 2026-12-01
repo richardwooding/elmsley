@@ -13,6 +13,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -541,6 +542,66 @@ func TestSchemaEditing(t *testing.T) {
 	eval[bool](e, `(() => { const s = document.querySelector(".inspector .source-add select"); s.value = "rest"; s.dispatchEvent(new Event("change", {bubbles: true})); return true })()`)
 	eval[bool](e, `(() => { [...document.querySelectorAll(".inspector .source-add button")][0].click(); return true })()`)
 	e.eventually("the new source", func(s *stack.Stack) bool { return s.Sources["crm"] != nil && s.Sources["crm"].Kind == "rest" })
+}
+
+// The inspector shows and sets what agents get over MCP (issue #22).
+func TestAgentsEditing(t *testing.T) {
+	e := start(t)
+	e.run(chromedp.Navigate(e.url + "/?edit#dashboard"))
+	e.waitText(".topbar-actions button:last-child", "Done")
+	e.waitFor(`[...document.querySelectorAll(".inspector .insp-sub")].some(h => h.textContent === "AI agents (MCP)")`)
+	e.waitFor(`[...document.querySelectorAll(".inspector .insp-warn")].some(p => p.textContent === "Agents can read, create, change and delete records and press 2 buttons, acting as the user they connect as.")`)
+
+	// Record access, from the card's panel.
+	eval[bool](e, `(() => { const s = [...document.querySelectorAll(".inspector .insp-row")].find(r => r.textContent.startsWith("Records")).querySelector("select"); s.value = "read"; s.dispatchEvent(new Event("change", {bubbles: true})); return true })()`)
+	e.eventually("records: read", func(s *stack.Stack) bool { return s.MCPRecords() == stack.RecordsRead })
+
+	// A button's panel lets agents press it.
+	e.run(chromedp.Click(css(`[data-part="refresh"] .edit-overlay`)))
+	e.waitFor(`[...document.querySelectorAll(".inspector .insp-check")].some(l => l.textContent === "Agents may press this (MCP)")`)
+	eval[bool](e, `(() => { [...document.querySelectorAll(".inspector .insp-check")].find(l => l.textContent === "Agents may press this (MCP)").querySelector("input").click(); return true })()`)
+	e.eventually("refresh listed", func(s *stack.Stack) bool { return slices.Contains(s.MCP.Actions, "refresh") })
+	e.waitFor(`[...document.querySelectorAll(".inspector .insp-check")].find(l => l.textContent === "Agents may press this (MCP)").querySelector("input").checked`)
+
+	// The card's panel lists it, and removes it.
+	e.click("← Card")
+	e.waitFor(`!!document.querySelector('.inspector [data-key="action:refresh"]')`)
+	e.run(chromedp.Click(css(`.inspector [data-key="action:refresh"]`)))
+	e.eventually("refresh removed", func(s *stack.Stack) bool { return !slices.Contains(s.MCP.Actions, "refresh") })
+}
+
+// Email templates are written in the editor (issue #20).
+func TestEmailTemplates(t *testing.T) {
+	e := start(t)
+	e.run(chromedp.Navigate(e.url + "/?edit#refund-request"))
+	e.waitText(".topbar-actions button:last-child", "Done")
+	e.waitFor(`[...document.querySelectorAll(".inspector .insp-sub")].some(h => h.textContent === "Email templates")`)
+
+	e.click("New template")
+	e.waitFor(`!!document.querySelector("dialog[open] .dialog-input")`)
+	e.run(chromedp.SendKeys(css(`dialog[open] .dialog-input`), "approved"))
+	e.click("OK")
+	e.waitFor(`!!document.querySelector("dialog[open] .email-body")`)
+	// It starts filled from the background on screen.
+	if got := eval[string](e, `document.querySelector("dialog[open] select").value`); got != "refund-request" {
+		t.Errorf("filled from = %q", got)
+	}
+	e.run(
+		chromedp.SendKeys(css(`dialog[open] input[aria-label="Subject"]`), "Refund for order {{orderId}}"),
+		chromedp.SendKeys(css(`dialog[open] .email-body`), "We refunded {{amount}}."),
+	)
+	e.click("Save")
+	got := e.eventually("the template on disk", func(s *stack.Stack) bool { return s.Email("approved") != nil })
+	if m := got.Email("approved"); m.Background != "refund-request" || m.Subject != "Refund for order {{orderId}}" || m.Body != "We refunded {{amount}}." {
+		t.Errorf("template = %+v", m)
+	}
+
+	// It is listed, and opens again for editing.
+	e.waitFor(`!!document.querySelector('.inspector [data-key="email:approved"]')`)
+	e.run(chromedp.Click(css(`.inspector [data-key="email:approved"]`)))
+	e.waitFor(`document.querySelector("dialog[open] .email-body")?.value === "We refunded {{amount}}."`)
+	e.run(chromedp.Click(css(`dialog[open] .btn-danger`)))
+	e.eventually("the template deleted", func(s *stack.Stack) bool { return s.Email("approved") == nil })
 }
 
 func TestScriptEditor(t *testing.T) {

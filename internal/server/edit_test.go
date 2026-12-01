@@ -228,8 +228,13 @@ func TestHiddenPartsStayHidden(t *testing.T) {
 	if p := part(ada.view()); p.Label != "The answer is ROPE" || p.Visible {
 		t.Errorf("the editor's view: %+v", p)
 	}
-	if p := part(grace.view()); p.Label != "" || p.Value != nil || p.Visible || p.Row == 0 {
+	gv := grace.view()
+	if p := part(gv); p.Label != "" || p.Value != nil || p.Visible || p.Row == 0 {
 		t.Errorf("a browsing tab's view: %+v", p)
+	}
+	// Email templates are for the editor too.
+	if gv.Emails != nil {
+		t.Errorf("a browsing tab got email templates: %+v", gv.Emails)
 	}
 	ada.send(map[string]any{"type": "editStop"})
 	if p := part(ada.view()); p.Label != "" {

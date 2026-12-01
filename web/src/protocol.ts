@@ -28,6 +28,8 @@ export interface PartView {
   hasScript: boolean;
   props?: Record<string, unknown>;
   rowClicks?: boolean; // a table whose script handles click
+  /** Agents may press this button over MCP. */
+  agents?: boolean;
 }
 
 export interface NavItem {
@@ -54,6 +56,17 @@ export interface View {
   fields: FieldInfo[] | null;
   backgroundInfo?: { name: string; source?: string; table?: string; path?: string; key?: string };
   sources: { name: string; kind: "postgres" | "rest" }[] | null;
+  /** What the stack offers agents over MCP. */
+  mcp: { records: "none" | "read" | "write"; actions: string[] | null };
+  /** The stack's email templates; only the editing tab gets them. */
+  emails?: EmailTemplate[] | null;
+}
+
+export interface EmailTemplate {
+  name: string;
+  background?: string;
+  subject: string;
+  body: string;
 }
 
 export interface FieldInfo {
@@ -142,6 +155,9 @@ export interface EditOp {
   fieldSet?: { name?: string; type?: FieldType; label?: string; enum?: string[]; required?: boolean; multiline?: boolean };
   backgroundSet?: { name?: string; source?: string; table?: string; path?: string; key?: string };
   kind?: string;
+  mcpSet?: { records?: "none" | "read" | "write"; actions?: string[] };
+  emailSet?: { subject?: string; body?: string; background?: string };
+  agents?: boolean;
 }
 
 export type ServerMsg =

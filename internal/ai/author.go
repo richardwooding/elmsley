@@ -72,6 +72,15 @@ The edit tool takes one operation at a time:
   "" clears one. Binding needs source, table or path, and key together.
 - setSource: name, kind (postgres or rest); kind "" removes the source. Connection details are not part of
   the stack: the person adds them to elmsley.yaml.
+- setAction: card or background, part (a button), agents (true or false): whether AI agents may press
+  the button over MCP ("let agents approve refunds"). The stack's mcp actions list follows.
+- setEmail: name (lower-case kebab-case), emailSet.subject, emailSet.body, emailSet.background (optional: the
+  background whose records fill it, so its placeholders are checked). Creates or changes an email template;
+  {{field}} in the subject or body is filled from the record a script passes as data:, {{a.b}} reaches inside.
+  Scripts send it with email.send(to: …, template: "name", data: record).  deleteEmail: name.
+- setMCP: mcpSet.records (none, read, write: whether agents may read, or also create, change and delete,
+  records) and/or mcpSet.actions (the whole list of buttons). Change what agents may do only when asked,
+  and say in your summary what agents can now do.
 
 ` + "# Patter reference\n\n"
 
@@ -329,7 +338,25 @@ var authorTools = []anthropic.BetaToolUnionParam{
 			"required":             []string{"op"},
 			"properties": map[string]any{
 				"op": map[string]any{"type": "string", "enum": []string{"addPart", "updatePart", "deletePart", "setScript", "addCard", "renameCard", "deleteCard",
-					"addField", "updateField", "deleteField", "updateBackground", "setSource"}},
+					"addField", "updateField", "deleteField", "updateBackground", "setSource", "setMCP", "setAction", "setEmail", "deleteEmail"}},
+				"emailSet": map[string]any{
+					"type":                 "object",
+					"additionalProperties": false,
+					"properties": map[string]any{
+						"subject":    map[string]any{"type": "string"},
+						"body":       map[string]any{"type": "string"},
+						"background": map[string]any{"type": "string"},
+					},
+				},
+				"agents": map[string]any{"type": "boolean"},
+				"mcpSet": map[string]any{
+					"type":                 "object",
+					"additionalProperties": false,
+					"properties": map[string]any{
+						"records": map[string]any{"type": "string", "enum": []string{"none", "read", "write"}},
+						"actions": map[string]any{"type": "array", "items": map[string]any{"type": "string"}},
+					},
+				},
 				"card":       map[string]any{"type": "string"},
 				"background": map[string]any{"type": "string"},
 				"part":       map[string]any{"type": "string"},

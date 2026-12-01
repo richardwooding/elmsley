@@ -19,6 +19,7 @@ type Stack struct {
 	Script      *Script       `yaml:"-"` // stack.pat; nil if absent
 	Backgrounds []*Background `yaml:"-"` // sorted by ID
 	Cards       []*Card       `yaml:"-"` // sorted by ID
+	Emails      []*Email      `yaml:"-"` // emails/<name>.yaml, sorted by name
 }
 
 // Source is a reference to a data source. Connection details live in the

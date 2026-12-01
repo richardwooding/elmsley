@@ -191,6 +191,14 @@ spaces. The sender is set by the workspace, not the script. Without an
 `email:` section in `elmsley.yaml`, messages are logged instead of sent.
 A refused or failed delivery is a catchable error.
 
+Instead of `subject:` and `body:`, `template:` names one of the stack's email
+templates (`emails/<name>.yaml`, see `docs/stack-format.md` §5a), and `data:`
+gives the record its `{{field}}` placeholders are filled from:
+`email.send(to: loan.borrowerEmail, template: "loan-overdue", data: {loan: loan, late: "3 days"})`.
+Giving both a template and a subject or body is an error, as is a
+placeholder `data` lacks. The checker reports a template name (written as a
+string) that the stack doesn't have, with a suggestion.
+
 ## 11. Asking the AI
 
 `ask ai prompt with data as type` sends the prompt and, as JSON, the data to

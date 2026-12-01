@@ -97,6 +97,8 @@ email was not set up.)
 - The standard library: `date.addDays`, `date.daysBetween`, `date.format`,
   `text.lower`/`trim`/`split`/`join`/`startsWith`, `format.money`, and
   `email.send` with errors caught and reported
+- Email templates (`emails/loan-overdue.yaml` and `loan-due-soon.yaml`),
+  filled from the loan by `email.send(template:, data:)`
 - `ask` and `confirm` dialogs, `try`/`catch`, role checks with `the user.role`
 - `beforeSave` rules on both backgrounds
 - Text parts, tables and bar charts, and buttons enabled only when they apply

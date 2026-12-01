@@ -31,6 +31,7 @@ func fullEnv() *Env {
 		Globals:     []string{"length", "append"},
 		Modules:     map[string][]string{"email": {"send"}},
 		Sources:     map[string]string{"db": "postgres", "api": "rest"},
+		Templates:   []string{"overdue-reminder", "thanks"},
 	}
 }
 
@@ -67,6 +68,10 @@ func TestDiagnostics(t *testing.T) {
 
 		// Functions.
 		{"unknown function", "  notify nope()", []string{`2:10: error: unknown function "nope"`}},
+		{"email template", `  email.send(to: "a@example.com", template: "thanks")`, nil},
+		{"unknown email template", `  email.send(to: "a@example.com", template: "overdue-remindr", data: {})`,
+			[]string{`2:45: error: there is no email template "overdue-remindr" (emails/overdue-remindr.yaml); did you mean "overdue-reminder"?`}},
+		{"computed email template", "  set t to \"x\"\n  email.send(to: \"a@example.com\", template: t)", nil},
 		{"own function arity", "  notify f(1, 2)\n---\nfunction f a\n  return a\nend f", []string{"2:10: error: f takes 1 argument(s), got 2"}},
 		{"unknown label", "  notify f(b: 1)\n---\nfunction f a\n  return a\nend f", []string{`2:12: error: f has no parameter named "b"`}},
 		{"label repeats position", "  notify f(1, a: 2)\n---\nfunction f a\n  return a\nend f", []string{`2:15: error: f: parameter "a" is also given by position`}},

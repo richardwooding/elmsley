@@ -31,6 +31,8 @@ refunds/
         refresh.pat
   seed/
     refund-request.yaml             sample records (optional)
+  emails/
+    approved.yaml                   an email template (optional)
 ```
 
 The directory names under `backgrounds/` and `cards/` are the IDs of those
@@ -98,6 +100,12 @@ shows where things now stand. Deleting always needs `confirm: true`. An action
 on the card or record the agent is already on presses the button there, as a
 person would, without opening the card again; only going elsewhere runs
 `closeCard` and `openCard`.
+
+In edit mode the card's inspector shows what agents get and sets record
+access, and each button's panel has "Agents may press this". The AI authoring
+agent can change both when asked. Edits keep `actions` in step: deleting a
+listed button (or its card) removes its entry, and a new part that would make
+a bare ID ambiguous turns the entry into `owner/part`.
 
 ## 3. background.yaml
 
@@ -214,6 +222,29 @@ must include the key, keys must be unique, and values must match field types.
   createdAt: 2026-11-20
 ```
 
+## 5a. Email templates
+
+`emails/<name>.yaml` is an email a script can send by name. Names are
+lower-case kebab-case.
+
+```yaml
+background: refund-request          # optional: whose records fill it
+subject: "Refund for order {{orderId}}"
+body: |
+  Hi {{customerName}},
+
+  We have refunded {{amount}} for order {{orderId}}.
+```
+
+`subject` and `body` are required. Scripts send a template with
+`email.send(to: …, template: "approved", data: record)`: each `{{field}}` is
+replaced by that field of `data` (`{{customer.email}}` reaches into a record
+inside it), written as `&` would write it, with `empty` as nothing. A field
+`data` lacks is an error when the email is sent. With `background` set, every
+placeholder must name one of its fields, which is checked when the stack
+loads; without it, placeholders are checked only when sent (useful when `data`
+is a record a script builds). Bodies are plain text. `{{` has no escape.
+
 ## 6. Scripts and references
 
 A script reaches parts by `kind "label"` or `kind "id"` (grammar §5.5),
@@ -231,6 +262,9 @@ for a record on a bound background it is part → background → stack.
 
 Loading a stack checks everything above and reports all problems at once,
 each with its file (and line, for YAML syntax and unknown keys):
+
+- email templates without a subject or body, with a malformed placeholder, or
+  naming a field their `background` doesn't have
 
 - unknown YAML keys; missing required keys
 - invalid IDs, field names, field types, part kinds

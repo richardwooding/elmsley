@@ -1,6 +1,7 @@
 package edit
 
 import (
+	"cmp"
 	"fmt"
 	"strings"
 )
@@ -121,6 +122,26 @@ func Describe(op Op) string {
 			}
 		}
 		return strings.TrimSuffix(fmt.Sprintf("Change background %s: %s", op.Background, strings.Join(what, ", ")), ": ")
+	case "setEmail":
+		return fmt.Sprintf("Write email template %s", op.Name)
+	case "deleteEmail":
+		return fmt.Sprintf("Delete email template %s", op.Name)
+	case "setMCP":
+		var what []string
+		if c := op.MCPSet; c != nil {
+			if c.Records != nil {
+				what = append(what, "records to "+cmp.Or(*c.Records, "none"))
+			}
+			if c.Actions != nil {
+				what = append(what, "actions to ["+strings.Join(*c.Actions, ", ")+"]")
+			}
+		}
+		return strings.TrimSuffix("Agents (MCP): "+strings.Join(what, ", "), ": ")
+	case "setAction":
+		if op.Agents != nil && *op.Agents {
+			return fmt.Sprintf("Let agents press button %s on %s", op.Part, ownerName(op))
+		}
+		return fmt.Sprintf("Stop agents pressing button %s on %s", op.Part, ownerName(op))
 	case "setSource":
 		if op.Kind == "" {
 			return "Remove source " + op.Name

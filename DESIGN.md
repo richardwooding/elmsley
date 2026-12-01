@@ -148,7 +148,7 @@ it can be tested and fuzzed independently of the rest.
 on click
   set customer to the current record
   if customer.status is "overdue" then
-    email.send(to: customer.email, template: "reminder")
+    email.send(to: customer.email, template: "reminder", data: customer)
     set customer.lastReminded to the time
     save customer
     notify "Reminder sent to " & customer.name

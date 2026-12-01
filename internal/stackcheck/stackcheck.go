@@ -73,6 +73,7 @@ type stackChecker struct {
 	backgrounds []*check.Background
 	cards       []check.Object
 	sources     map[string]string
+	templates   []string
 }
 
 func (c *stackChecker) path(sc *stack.Script) string { return filepath.Join(c.s.Dir, sc.Path) }
@@ -124,6 +125,10 @@ func (c *stackChecker) buildShared() {
 	for _, cd := range c.s.Cards {
 		c.cards = append(c.cards, check.Object{ID: cd.ID, Name: cd.Name})
 	}
+	c.templates = []string{}
+	for _, e := range c.s.Emails {
+		c.templates = append(c.templates, e.Name)
+	}
 	c.sources = map[string]string{}
 	for name, src := range c.s.Sources {
 		c.sources[name] = src.Kind
@@ -154,6 +159,7 @@ func (c *stackChecker) check(sc *stack.Script, env check.Env, chain []*stack.Scr
 	env.Sources = c.sources
 	env.Globals = interp.CoreBuiltins()
 	env.Modules = stdlib.Names()
+	env.Templates = c.templates
 	// Functions further out on the path; nearer scripts take precedence.
 	env.Functions = map[string]*ast.Def{}
 	for i := len(chain) - 1; i >= 0; i-- {

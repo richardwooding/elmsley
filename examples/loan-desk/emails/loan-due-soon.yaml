@@ -1,0 +1,11 @@
+# Sent by sendReminder (stack.pat) for a loan not yet due.
+subject: "Reminder: {{loan.itemName}} is due back soon"
+body: |
+  Hi {{firstName}},
+
+  The {{loan.itemName}} ({{loan.itemTag}}) you borrowed from the loan desk is due back on {{due}}.
+
+  Please bring it back to the desk, or reply if you need it for longer and we will see whether it can be extended.
+
+  Thanks,
+  The loan desk

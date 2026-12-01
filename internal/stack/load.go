@@ -100,7 +100,29 @@ func (l *loader) load() *Stack {
 			s.Cards = append(s.Cards, c)
 		}
 	}
+	l.emails(s)
 	return s
+}
+
+// emails reads emails/<name>.yaml templates.
+func (l *loader) emails(s *Stack) {
+	entries, err := os.ReadDir(filepath.Join(l.dir, "emails"))
+	if err != nil {
+		if !errors.Is(err, fs.ErrNotExist) {
+			l.errorf("emails", "%v", err)
+		}
+		return
+	}
+	for _, e := range entries {
+		name := e.Name()
+		if e.IsDir() || filepath.Ext(name) != ".yaml" {
+			continue
+		}
+		t := &Email{Name: strings.TrimSuffix(name, ".yaml")}
+		if l.decode(filepath.Join("emails", name), t) {
+			s.Emails = append(s.Emails, t)
+		}
+	}
 }
 
 // yamlType matches Go type names in yaml.v3 errors, e.g. "in type stack.Part".

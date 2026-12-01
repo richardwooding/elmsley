@@ -65,6 +65,9 @@ type Env struct {
 	Modules map[string][]string
 	// Sources maps data source names to kinds (postgres, rest). Nil: unknown.
 	Sources map[string]string
+	// Templates are the stack's email template names, for
+	// email.send(template: …). Nil: unknown.
+	Templates []string
 }
 
 // Part is a part visible to a script.
@@ -706,6 +709,29 @@ func (c *checker) call(x *ast.CallExpr) {
 		}
 	default:
 		c.expr(x.Fun)
+		c.emailTemplate(x)
+	}
+}
+
+// emailTemplate checks the template named in email.send(template: "…").
+func (c *checker) emailTemplate(x *ast.CallExpr) {
+	sel, ok := x.Fun.(*ast.SelectorExpr)
+	if !ok || sel.Name.Name != "send" || c.env.Templates == nil {
+		return
+	}
+	if mod, ok := sel.X.(*ast.Ident); !ok || mod.Name != "email" || c.defined["email"] {
+		return
+	}
+	for _, a := range x.Args {
+		lit, ok := a.Value.(*ast.StringLit)
+		if a.Label != "template" || !ok || contains(c.env.Templates, lit.Value) {
+			continue
+		}
+		msg := fmt.Sprintf("there is no email template %q (emails/%s.yaml)", lit.Value, lit.Value)
+		if s := suggest(lit.Value, c.env.Templates); s != "" {
+			msg += fmt.Sprintf("; did you mean %q?", s)
+		}
+		c.errorf(lit.Pos(), "%s", msg)
 	}
 }
 

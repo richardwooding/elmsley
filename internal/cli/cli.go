@@ -128,7 +128,7 @@ func run(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.
 	ip := interp.New(interp.Options{
 		Host:     console.New(stdin, stdout, script),
 		MaxSteps: *maxSteps,
-		Modules:  stdlib.Modules(&email.Log{W: stdout}),
+		Modules:  stdlib.Modules(&email.Log{W: stdout}, nil),
 	})
 	chain := []*interp.Script{script}
 

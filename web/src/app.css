@@ -408,6 +408,7 @@ body {
 .insp-title { font-size: 16px; font-weight: 600; margin: 0 0 4px; display: flex; align-items: center; gap: 6px; }
 .insp-sub { font-size: 12px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.04em; color: var(--text-3); margin: 20px 0 8px; }
 .insp-note { color: var(--text-3); font-size: 13px; margin: 0 0 14px; }
+.insp-warn { color: var(--warn-text); background: var(--warn-soft); border-radius: 6px; padding: 8px 10px; }
 .insp-row { display: flex; flex-direction: column; gap: 4px; margin-bottom: 12px; font-size: 12px; font-weight: 500; color: var(--text-2); }
 .insp-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 0 10px; }
 .insp-checks { display: flex; gap: 16px; margin-bottom: 12px; }
@@ -583,3 +584,8 @@ body {
   .part-chart, .part-embed { min-height: 280px; }
   .part-field .textarea { min-height: 96px; }
 }
+
+/* The email template editor. */
+.dialog-wide { width: min(640px, calc(100vw - 32px)); }
+.dialog .insp-row { display: grid; gap: 4px; margin-bottom: 12px; }
+.email-body { height: auto; min-height: 180px; padding: 8px 10px; resize: vertical; font-family: var(--mono, ui-monospace, monospace); }

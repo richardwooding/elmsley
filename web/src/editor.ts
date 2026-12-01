@@ -4,7 +4,7 @@
 // files and sends everyone a fresh view.
 
 import { type Mark, renderCode } from "./highlight";
-import type { AIResult, ClientMsg, FieldInfo, Diagnostic, EditOp, EditorState, Outcome, PartChanges, PartView, Proposal, Usage, View } from "./protocol";
+import type { AIResult, ClientMsg, EmailTemplate, FieldInfo, Diagnostic, EditOp, EditorState, Outcome, PartChanges, PartView, Proposal, Usage, View } from "./protocol";
 import type { Renderer } from "./render";
 import { dialog, el, toast } from "./ui";
 
@@ -350,7 +350,7 @@ export class Editor {
     const side = this.r.side;
     const p = this.selected ? this.part(this.selected) : undefined;
     const about = p ? `part:${p.id}` : `card:${v.card ?? v.background}`;
-    const key = JSON.stringify([p ?? null, v.card, v.background, v.title, v.fields, v.backgroundInfo, v.sources, this.diagnostics]);
+    const key = JSON.stringify([p ?? null, v.card, v.background, v.title, v.fields, v.backgroundInfo, v.sources, v.mcp, v.emails, this.diagnostics]);
     if (key === this.inspectorKey) return;
     // Rebuilding would take focus from a control in use, so other people's
     // changes wait until focus leaves. After this tab's own edit the panel
@@ -493,6 +493,20 @@ export class Editor {
         el("label", { class: "insp-check" }, check(p.enabled, (b) => this.update(p, { enabled: b })), "Enabled"),
       ),
     );
+    if (p.kind === "button") {
+      rows.push(
+        el(
+          "div",
+          { class: "insp-checks" },
+          el(
+            "label",
+            { class: "insp-check" },
+            check(!!p.agents, (b) => this.edit({ op: "setAction", ...this.owner(p), part: p.id, agents: b })),
+            "Agents may press this (MCP)",
+          ),
+        ),
+      );
+    }
 
     const script = el("button", { type: "button", class: "btn" }, p.hasScript ? "Edit script" : "Add script");
     script.addEventListener("click", () => this.editScript({ ...this.owner(p), part: p.id }, `${p.label || p.id} script`));
@@ -599,7 +613,7 @@ export class Editor {
       }),
     );
     out.push(el("h3", { class: "insp-sub" }, "Add a part"), palette);
-    out.push(...this.backgroundPanel(v), ...this.sourcesPanel(v));
+    out.push(...this.backgroundPanel(v), ...this.sourcesPanel(v), ...this.emailsPanel(v), ...this.agentsPanel(v));
 
     const scripts: HTMLElement[] = [];
     const scriptButton = (label: string, op: EditOp, title: string) => {
@@ -787,6 +801,127 @@ export class Editor {
       this.clearDrafts("source-add:");
     });
     out.push(el("div", { class: "source-add", "data-key": "source-add" }, name, kind, add));
+    return out;
+  }
+
+  /** emailsPanel lists the stack's email templates, which scripts send with
+   *  email.send(to: …, template: "name", data: record). */
+  private emailsPanel(v: View): HTMLElement[] {
+    const emails = v.emails ?? [];
+    const out: HTMLElement[] = [el("h3", { class: "insp-sub" }, "Email templates")];
+    if (emails.length === 0) {
+      out.push(el("p", { class: "insp-note" }, "None yet. Scripts send one with email.send(to: …, template: \"name\", data: record)."));
+    } else {
+      const list = el("ul", { class: "source-list" });
+      for (const e of emails) {
+        const open = el("button", { type: "button", class: "btn btn-link", "aria-label": `Edit email template ${e.name}`, "data-key": `email:${e.name}` }, "Edit");
+        open.addEventListener("click", () => this.editEmail(v, e));
+        list.append(el("li", {}, el("span", { class: "field-name" }, e.name), el("span", { class: "field-type" }, e.subject), open));
+      }
+      out.push(list);
+    }
+    const add = el("button", { type: "button", class: "btn" }, "New template");
+    add.addEventListener("click", async () => {
+      const r = await dialog("ask", "Name of the new template (e.g. overdue-reminder)");
+      const name = r.ok ? r.value?.trim() : "";
+      if (name) this.editEmail(v, { name, subject: "", body: "", background: v.backgroundInfo?.source ? v.background : undefined }, true);
+    });
+    out.push(el("div", { class: "insp-actions insp-actions-tight" }, add));
+    return out;
+  }
+
+  /** editEmail opens a template in a dialog; saving sends setEmail. */
+  private editEmail(v: View, e: EmailTemplate, isNew = false): void {
+    const records = (v.nav ?? []).filter((n) => n.kind === "records");
+    const background = el(
+      "select",
+      { class: "input", "aria-label": "Filled from" },
+      el("option", { value: "" }, "Any record (not checked)"),
+      ...records.map((n) => el("option", { value: n.id }, n.name)),
+    );
+    background.value = e.background ?? "";
+    const subject = el("input", { class: "dialog-input", type: "text", "aria-label": "Subject" });
+    subject.value = e.subject;
+    const body = el("textarea", { class: "dialog-input email-body", rows: "10", "aria-label": "Body" });
+    body.value = e.body;
+    const cancel = el("button", { type: "button", class: "btn" }, "Cancel");
+    const save = el("button", { type: "submit", class: "btn btn-primary" }, "Save");
+    const actions = el("div", { class: "dialog-actions" });
+    if (!isNew) {
+      const del = el("button", { type: "button", class: "btn btn-danger" }, "Delete");
+      del.addEventListener("click", () => {
+        if (!window.confirm(`Delete the email template "${e.name}"?`)) return;
+        this.edit({ op: "deleteEmail", name: e.name });
+        d.close();
+      });
+      actions.append(del);
+    }
+    actions.append(cancel, save);
+    const row = (label: string, control: HTMLElement) => el("label", { class: "insp-row" }, el("span", {}, label), control);
+    const form = el(
+      "form",
+      { method: "dialog" },
+      el("p", { class: "dialog-prompt" }, `Email template ${e.name}`),
+      el("p", { class: "insp-note" }, "Write {{field}} for a field of the record a script sends as data:, or {{customer.email}} inside it."),
+      row("Filled from", background),
+      row("Subject", subject),
+      row("Body", body),
+      actions,
+    );
+    const d = el("dialog", { class: "dialog dialog-wide" }, form);
+    d.addEventListener("close", () => d.remove());
+    cancel.addEventListener("click", () => d.close());
+    form.addEventListener("submit", (ev) => {
+      ev.preventDefault();
+      this.edit({ op: "setEmail", name: e.name, emailSet: { subject: subject.value, body: body.value, background: background.value } });
+      d.close();
+    });
+    document.body.append(d);
+    d.showModal();
+    subject.focus();
+  }
+
+  /** agentsPanel shows and sets what the stack offers AI agents over MCP:
+   *  record access here, and buttons from each button's own panel. */
+  private agentsPanel(v: View): HTMLElement[] {
+    const records = v.mcp?.records ?? "none";
+    const actions = v.mcp?.actions ?? [];
+    const choices: [string, string][] = [
+      ["none", "No records"],
+      ["read", "Read records"],
+      ["write", "Read and change records"],
+    ];
+    const access = el("select", { class: "input" }, ...choices.map(([value, label]) => el("option", { value }, label)));
+    access.value = records;
+    onCommit(access, () => {
+      if (access.value === "write" && !window.confirm("Let agents create, change and delete records? The stack's own checks (beforeSave) still apply.")) {
+        access.value = records;
+        return;
+      }
+      this.edit({ op: "setMCP", mcpSet: { records: access.value as "none" | "read" | "write" } });
+    });
+    const out: HTMLElement[] = [
+      el("h3", { class: "insp-sub" }, "AI agents (MCP)"),
+      el("label", { class: "insp-row" }, el("span", {}, "Records"), access),
+    ];
+    if (records === "none" && actions.length === 0) {
+      out.push(el("p", { class: "insp-note" }, "Agents get nothing from this stack. Select a button to let agents press it."));
+      return out;
+    }
+    const offered: string[] = [];
+    if (records === "read") offered.push("read records");
+    if (records === "write") offered.push("read, create, change and delete records");
+    if (actions.length > 0) offered.push(`press ${actions.length === 1 ? "one button" : `${actions.length} buttons`}`);
+    out.push(el("p", { class: "insp-note insp-warn" }, `Agents can ${offered.join(" and ")}, acting as the user they connect as.`));
+    if (actions.length > 0) {
+      const list = el("ul", { class: "source-list" });
+      for (const name of actions) {
+        const del = el("button", { type: "button", class: "btn btn-link", "aria-label": `Stop agents pressing ${name}`, "data-key": `action:${name}` }, "Remove");
+        del.addEventListener("click", () => this.edit({ op: "setMCP", mcpSet: { actions: actions.filter((a) => a !== name) } }));
+        list.append(el("li", {}, el("span", { class: "field-name" }, name), el("span", { class: "field-type" }, "button"), del));
+      }
+      out.push(list);
+    }
     return out;
   }
 
