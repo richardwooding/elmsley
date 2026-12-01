@@ -20,6 +20,7 @@ type Stack struct {
 	Backgrounds []*Background `yaml:"-"` // sorted by ID
 	Cards       []*Card       `yaml:"-"` // sorted by ID
 	Emails      []*Email      `yaml:"-"` // emails/<name>.yaml, sorted by name
+	Assets      []string      `yaml:"-"` // files under assets/ ("assets/ship.svg"), sorted
 }
 
 // Source is a reference to a data source. Connection details live in the

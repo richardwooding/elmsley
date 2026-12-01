@@ -6,6 +6,8 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"testing/fstest"
@@ -305,6 +307,57 @@ func TestSecurityHeaders(t *testing.T) {
 	for _, want := range []string{"script-src 'self'", "frame-ancestors 'none'", "img-src 'self' https: data:"} {
 		if !strings.Contains(contentPolicy, want) {
 			t.Errorf("policy lacks %s", want)
+		}
+	}
+}
+
+// The stack's assets/ files are served, and nothing else (issue #40).
+func TestStackAssets(t *testing.T) {
+	dir := t.TempDir()
+	for rel, content := range map[string]string{
+		"stack.yaml":       "name: S\n",
+		"secret.png":       "outside assets/",
+		"assets/ship.svg":  "<svg xmlns='http://www.w3.org/2000/svg'><script>alert(1)</script></svg>",
+		"assets/a/b.png":   "\x89PNG",
+		"assets/notes.txt": "not an image",
+	} {
+		os.MkdirAll(filepath.Dir(filepath.Join(dir, rel)), 0o755)
+		os.WriteFile(filepath.Join(dir, rel), []byte(content), 0o644)
+	}
+	s, err := stack.Load(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rt, err := runtime.New(s, runtime.NewMemStore(s))
+	if err != nil {
+		t.Fatal(err)
+	}
+	ts := httptest.NewServer(New(rt, Options{Assets: fstest.MapFS{"index.html": {Data: []byte("x")}}}))
+	t.Cleanup(ts.Close)
+
+	get := func(path string) (*http.Response, string) {
+		t.Helper()
+		resp, err := http.Get(ts.URL + path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		body, _ := io.ReadAll(resp.Body)
+		resp.Body.Close()
+		return resp, string(body)
+	}
+	resp, body := get("/assets/a/b.png")
+	if resp.StatusCode != 200 || body != "\x89PNG" || resp.Header.Get("Content-Type") != "image/png" ||
+		resp.Header.Get("Content-Security-Policy") != contentPolicy || resp.Header.Get("Last-Modified") == "" {
+		t.Errorf("b.png: %d %q %v", resp.StatusCode, body, resp.Header)
+	}
+	// An SVG may hold scripts, so it is sandboxed.
+	resp, _ = get("/assets/ship.svg")
+	if resp.StatusCode != 200 || resp.Header.Get("Content-Type") != "image/svg+xml" || resp.Header.Get("Content-Security-Policy") != svgPolicy {
+		t.Errorf("ship.svg: %d %v", resp.StatusCode, resp.Header)
+	}
+	for _, path := range []string{"/assets/notes.txt", "/assets/../secret.png", "/assets/%2e%2e/secret.png", "/assets/a/../../secret.png", "/assets/nope.png", "/assets/a"} {
+		if resp, _ := get(path); resp.StatusCode != http.StatusNotFound && resp.StatusCode != http.StatusMovedPermanently {
+			t.Errorf("%s: %d", path, resp.StatusCode)
 		}
 	}
 }

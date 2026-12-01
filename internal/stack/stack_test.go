@@ -270,6 +270,10 @@ func TestValidation(t *testing.T) {
 		{"bad part kind", bg("name: B\nparts:\n  - id: x\n    kind: slider\n    row: 1\n"), `part "x": kind must be one of`},
 		{"bad chart type", bg("name: B\nparts:\n  - id: c\n    kind: chart\n    row: 1\n    props: {type: pie}\n"), `part "c": chart type must be bar or line`},
 		{"chart axis not text", bg("name: B\nparts:\n  - id: c\n    kind: chart\n    row: 1\n    props: {x: 3}\n"), `part "c": x must be text`},
+		{"image asset missing", bg("name: B\nparts:\n  - id: i\n    kind: image\n    row: 1\n    props: {src: assets/ship.png}\n"), `part "i": src "assets/ship.png" is not a file in the stack's assets/`},
+		{"image src http", bg("name: B\nparts:\n  - id: i\n    kind: image\n    row: 1\n    props: {src: \"http://example.com/a.png\"}\n"), `part "i": src must be a file in assets/ (assets/ship.png) or start with https://`},
+		{"image bad fit", bg("name: B\nparts:\n  - id: i\n    kind: image\n    row: 1\n    props: {fit: stretch}\n"), `part "i": image fit must be contain or cover`},
+		{"image alt not text", bg("name: B\nparts:\n  - id: i\n    kind: image\n    row: 1\n    props: {alt: 3}\n"), `part "i": alt must be text`},
 		{"bad text style", bg("name: B\nparts:\n  - id: t\n    kind: text\n    row: 1\n    props: {style: title}\n"), `part "t": text style must be body, heading or note`},
 		{"bad text align", bg("name: B\nparts:\n  - id: t\n    kind: text\n    row: 1\n    props: {align: middle}\n"), `part "t": text align must be left, center or right`},
 		{"embed not http", bg("name: B\nparts:\n  - id: e\n    kind: embed\n    row: 1\n    props: {url: \"javascript:alert(1)\"}\n"), `part "e": url must start with http:// or https://`},
@@ -484,5 +488,42 @@ func TestEmails(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(dir, "emails/notes.txt")); err != nil {
 		t.Errorf("notes.txt should stay: %v", err)
+	}
+}
+
+// A stack's assets/ holds its pictures; image parts name them (issue #40).
+func TestAssets(t *testing.T) {
+	dir := writeStack(t, map[string]string{
+		"stack.yaml":             "name: S\n",
+		"assets/ship.svg":        "<svg xmlns='http://www.w3.org/2000/svg'/>",
+		"assets/photos/dock.JPG": "jpg",
+		"assets/notes.txt":       "not served",
+		"assets/.hidden.png":     "dotfile",
+		"cards/c/card.yaml":      "name: C\nparts:\n  - id: pic\n    kind: image\n    row: 1\n    props: {src: assets/photos/dock.JPG, alt: The dock, fit: cover}\n  - id: web\n    kind: image\n    row: 2\n    props: {src: \"https://example.com/a.png\"}\n",
+	})
+	s, err := Load(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := strings.Join(s.Assets, " "); got != "assets/photos/dock.JPG assets/ship.svg" {
+		t.Errorf("assets = %s", got)
+	}
+	f, err := s.OpenAsset("photos/dock.JPG")
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.Close()
+	for _, name := range []string{"../stack.yaml", "notes.txt", "/etc/passwd.png", "nope.png", "../cards/c/card.yaml"} {
+		if f, err := s.OpenAsset(name); err == nil {
+			f.Close()
+			t.Errorf("OpenAsset(%q) should fail", name)
+		}
+	}
+	// Saving leaves assets alone.
+	if err := Save(s, dir); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "assets/notes.txt")); err != nil {
+		t.Errorf("notes.txt: %v", err)
 	}
 }

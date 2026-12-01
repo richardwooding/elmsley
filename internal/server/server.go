@@ -106,8 +106,39 @@ func New(rt *runtime.Runtime, opts Options) *Server {
 			s.mux.Handle(method+" /mcp", opts.MCP)
 		}
 	}
+	s.mux.HandleFunc("GET /assets/{path...}", s.serveAsset)
 	s.mux.Handle("GET /", http.FileServerFS(opts.Assets))
 	return s
+}
+
+// svgPolicy replaces contentPolicy for SVG assets: an SVG is a document that
+// can hold scripts, so it is served sandboxed, with nothing it may load.
+const svgPolicy = "sandbox; default-src 'none'; img-src data:; style-src 'unsafe-inline'"
+
+// serveAsset serves a file from the stack's assets/ directory: images that
+// image parts show. Only listed types are served, paths cannot leave
+// assets/, and browsers revalidate (the file may change with an edit).
+func (s *Server) serveAsset(w http.ResponseWriter, r *http.Request) {
+	name := r.PathValue("path")
+	typ := stack.AssetType(name)
+	f, err := s.rt.Stack().OpenAsset(name)
+	if err != nil {
+		http.NotFound(w, r)
+		return
+	}
+	defer f.Close()
+	info, err := f.Stat()
+	if err != nil || info.IsDir() {
+		http.NotFound(w, r)
+		return
+	}
+	h := w.Header()
+	h.Set("Content-Type", typ)
+	h.Set("Cache-Control", "no-cache")
+	if typ == "image/svg+xml" {
+		h.Set("Content-Security-Policy", svgPolicy)
+	}
+	http.ServeContent(w, r, "", info.ModTime(), f)
 }
 
 // contentPolicy is the Content-Security-Policy of every response. The client

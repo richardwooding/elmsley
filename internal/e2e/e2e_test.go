@@ -659,6 +659,39 @@ func TestTextLayout(t *testing.T) {
 	e.waitFor(`document.querySelector('[data-part="section"]')?.style.gridRow === "12 / span 1"`)
 }
 
+// Images come from the stack's assets/, with alt text, a placeholder and a
+// broken state (issue #40).
+func TestImages(t *testing.T) {
+	e := start(t)
+	svg := `<svg xmlns="http://www.w3.org/2000/svg" width="40" height="20"><rect width="40" height="20" fill="#c33"/></svg>`
+	if err := os.MkdirAll(filepath.Join(e.dir, "assets"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(e.dir, "assets", "flag.svg"), []byte(svg), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	str := func(s string) *string { return &s }
+	num := func(n int) *int { return &n }
+	image := func(id string, row int, props map[string]any) edit.Op {
+		return edit.Op{Op: "addPart", Card: "dashboard", Part: id, Set: &edit.PartChanges{Kind: str("image"), Label: str(id), Row: num(row), Span: num(4), Height: num(2), Props: props}}
+	}
+	e.setUp(
+		image("flag", 11, map[string]any{"src": "assets/flag.svg", "alt": "A red flag", "fit": "cover"}),
+		image("blank", 13, nil),
+		image("gone", 15, map[string]any{"src": "https://127.0.0.1:1/missing.png"}),
+	)
+	e.run(chromedp.Navigate(e.url + "/#dashboard"))
+	e.waitFor(`document.querySelector('[data-part="flag"] img')?.naturalWidth > 0`)
+	if got := eval[string](e, `(() => { const i = document.querySelector('[data-part="flag"] img'); return i.alt + "|" + i.className + "|" + new URL(i.src).pathname })()`); got != "A red flag|image image-cover|/assets/flag.svg" {
+		t.Errorf("flag = %s", got)
+	}
+	e.waitFor(`!document.querySelector('[data-part="blank"] .placeholder').hidden && document.querySelector('[data-part="blank"] img').hidden`)
+	e.waitFor(`!document.querySelector('[data-part="gone"] .placeholder-error').hidden`)
+	if got := e.text(`[data-part="gone"] .placeholder-error`); got != "This image could not be loaded" {
+		t.Errorf("broken = %q", got)
+	}
+}
+
 func TestScriptEditor(t *testing.T) {
 	e := start(t)
 	e.run(chromedp.Navigate(e.url + "/?edit#dashboard"))

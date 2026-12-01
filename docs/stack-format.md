@@ -33,6 +33,8 @@ refunds/
     refund-request.yaml             sample records (optional)
   emails/
     approved.yaml                   an email template (optional)
+  assets/
+    logo.png                        pictures image parts show (optional)
 ```
 
 The directory names under `backgrounds/` and `cards/` are the IDs of those
@@ -161,6 +163,9 @@ Part settings (`props`) by kind; anything else is kept but ignored:
 | chart | `x` | the field across the bottom; default: the first text field |
 | chart | `y` | the numeric field plotted; default: the first number field |
 | embed | `url` | the page to show; must start with `http://` or `https://` |
+| image | `src` | `assets/<path>`, a file in the stack's `assets/` directory, or an `https://` address |
+| image | `alt` | what the picture shows, for people who can't see it; defaults to the label |
+| image | `fit` | `contain` (default: the whole picture, letterboxed) or `cover` (fills the part, cropping) |
 | text | `style` | `body` (default), `heading` (a larger title with a rule beneath, to start a section of the card) or `note` (small and muted) |
 | text | `align` | `left` (default), `center` or `right` |
 
@@ -232,7 +237,22 @@ must include the key, keys must be unique, and values must match field types.
   createdAt: 2026-11-20
 ```
 
-## 5a. Email templates
+## 5a. Assets
+
+`assets/` holds the pictures a stack shows: png, jpg, gif, webp and svg files,
+in subdirectories if you like. Image parts name them by path,
+`src: assets/photos/dock.jpg`, and a missing file is an error when the stack
+loads. `elmsley serve` serves them at `/assets/<path>`, refusing any path that
+would leave the directory and any other kind of file; an SVG is served
+sandboxed, so scripts inside it never run. Saving a stack never touches
+`assets/`.
+
+A script can also set an image part's value to an `https:` address, a
+`data:image/` URL or an `assets/` path, which then shows instead of `src`. An
+image part with nothing to show says so, as does one whose picture fails to
+load.
+
+## 5b. Email templates
 
 `emails/<name>.yaml` is an email a script can send by name. Names are
 lower-case kebab-case.

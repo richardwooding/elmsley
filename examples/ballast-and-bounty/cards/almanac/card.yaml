@@ -1,15 +1,33 @@
 name: Almanac
 parts:
-  - id: rules
+  - id: rules-title
     kind: text
     label: How to play
     row: 1
     span: 12
+    props:
+      style: heading
+  - id: wren
+    kind: image
+    label: The airship Wren
+    row: 2
+    span: 4
+    height: 5
+    props:
+      src: assets/wren.svg
+      alt: The airship Wren, a cargo balloon with a gondola and crates, over the floating islands
+      fit: cover
+  - id: rules
+    kind: text
+    label: The rules
+    row: 2
+    col: 5
+    span: 8
     height: 5
   - id: islands
     kind: table
     label: The islands
-    row: 6
+    row: 7
     span: 12
     height: 6
     props:
@@ -17,7 +35,7 @@ parts:
   - id: full-ledger
     kind: table
     label: Every season in the Guild ledger
-    row: 12
+    row: 13
     span: 12
     height: 6
     props:
@@ -25,5 +43,5 @@ parts:
   - id: back-to-bridge
     kind: button
     label: Back to the bridge
-    row: 18
+    row: 19
     span: 4

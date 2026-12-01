@@ -105,8 +105,9 @@ an agent needs to play. A few calls need extra arguments:
     (`button named ("sell-" & g)`). Sail buttons show the days and gas cost,
     the Pay and Fight buttons appear only during a raid, and the market,
     sailing and ship sections only during a game; hidden parts leave no gap;
-  - a second card (*Almanac*) holds the rules, a table of the islands built
-    from the game's data, and the full ledger.
+  - a second card (*Almanac*) holds the rules beside a picture of the Wren
+    (an SVG in the stack's `assets/`), a table of the islands built from the
+    game's data, and the full ledger.
 - **Game state in a hidden part:** the whole voyage is one Patter record kept
   in a hidden text part. Each browser tab, or each agent, has its own game.
 - **Patter:**

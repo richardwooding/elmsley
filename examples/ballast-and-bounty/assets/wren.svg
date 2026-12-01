@@ -1,0 +1,52 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="-30 -70 380 370" role="img" aria-label="The airship Wren">
+  <defs>
+    <linearGradient id="sky" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#2b4a7a"/>
+      <stop offset="1" stop-color="#e9a86a"/>
+    </linearGradient>
+    <linearGradient id="hull" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#f3e3c3"/>
+      <stop offset="1" stop-color="#c9a46b"/>
+    </linearGradient>
+  </defs>
+  <rect x="-30" y="-70" width="380" height="370" fill="url(#sky)"/>
+  <!-- distant islands -->
+  <g fill="#3d3550" opacity="0.55">
+    <path d="M-10 250 q40 -36 80 0 l-12 22 h-56 z"/>
+    <path d="M240 240 q40 -36 80 0 l-14 22 h-52 z"/>
+  </g>
+  <!-- clouds -->
+  <g fill="#ffffff" opacity="0.8">
+    <ellipse cx="60" cy="60" rx="34" ry="10"/>
+    <ellipse cx="85" cy="54" rx="22" ry="9"/>
+    <ellipse cx="262" cy="96" rx="30" ry="9"/>
+  </g>
+  <!-- the envelope -->
+  <ellipse cx="160" cy="92" rx="96" ry="40" fill="url(#hull)" stroke="#6b4b2a" stroke-width="3"/>
+  <g stroke="#6b4b2a" stroke-width="2" fill="none" opacity="0.7">
+    <path d="M70 92 h180"/>
+    <path d="M98 64 q62 18 124 0"/>
+    <path d="M98 120 q62 -18 124 0"/>
+  </g>
+  <path d="M248 92 l22 -16 v32 z" fill="#b5523b" stroke="#6b4b2a" stroke-width="2"/>
+  <!-- rigging and gondola -->
+  <g stroke="#3a2a1a" stroke-width="2">
+    <line x1="125" y1="128" x2="132" y2="152"/>
+    <line x1="195" y1="128" x2="188" y2="152"/>
+  </g>
+  <rect x="120" y="150" width="80" height="22" rx="6" fill="#8a5a33" stroke="#3a2a1a" stroke-width="2"/>
+  <g fill="#f6d98b">
+    <rect x="132" y="156" width="10" height="8" rx="2"/>
+    <rect x="155" y="156" width="10" height="8" rx="2"/>
+    <rect x="178" y="156" width="10" height="8" rx="2"/>
+  </g>
+  <!-- cargo crates -->
+  <g fill="#c58b4a" stroke="#3a2a1a" stroke-width="1.5">
+    <rect x="128" y="174" width="14" height="12"/>
+    <rect x="146" y="174" width="14" height="12"/>
+    <rect x="164" y="174" width="14" height="12"/>
+  </g>
+  <!-- propeller -->
+  <line x1="200" y1="161" x2="214" y2="161" stroke="#3a2a1a" stroke-width="2"/>
+  <ellipse cx="216" cy="161" rx="3" ry="14" fill="#d9d1c3" stroke="#3a2a1a" stroke-width="1.5"/>
+</svg>

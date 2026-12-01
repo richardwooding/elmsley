@@ -357,21 +357,56 @@ export class Renderer {
   }
 
   private mountImage(p: PartView, wrap: HTMLElement, fieldKey: string): Mounted {
-    const img = el("img", { class: "image", alt: "" });
-    wrap.append(img);
+    const img = el("img", { class: "image", alt: "", hidden: "" });
+    const empty = el("div", { class: "placeholder" }, "No image yet");
+    const broken = el("div", { class: "placeholder placeholder-error", role: "img", hidden: "" });
+    let shown = "";
+    img.addEventListener("load", () => {
+      img.hidden = false;
+      broken.hidden = true;
+    });
+    img.addEventListener("error", () => {
+      if (!shown) return;
+      img.hidden = true;
+      broken.hidden = false;
+    });
+    wrap.append(img, empty, broken);
     return {
       kind: p.kind,
       fieldKey,
       wrap,
       update: (p) => {
-        img.alt = p.label;
-        const src = typeof p.value === "string" ? p.value : "";
-        // Only web and inline images; never script URLs.
-        if (/^(https?:|data:image\/)/i.test(src)) img.src = src;
-        else img.removeAttribute("src");
+        const alt = typeof p.props?.alt === "string" && p.props.alt ? p.props.alt : p.label;
+        img.alt = alt;
+        broken.textContent = "This image could not be loaded";
+        broken.setAttribute("aria-label", `${alt}: could not be loaded`);
+        img.className = `image image-${p.props?.fit === "cover" ? "cover" : "contain"}`;
+        const src = imageURL(p);
+        empty.hidden = src !== "";
+        if (src === shown) return;
+        shown = src;
+        broken.hidden = true;
+        if (src) {
+          img.hidden = false;
+          img.src = src;
+        } else {
+          img.hidden = true;
+          img.removeAttribute("src");
+        }
       },
     };
   }
+}
+
+/** imageURL returns what an image part shows: its value if a script set
+ *  one, or else its src setting. Only https:, inline images and the stack's
+ *  own assets; never script URLs. */
+export function imageURL(p: PartView): string {
+  const v = typeof p.value === "string" && p.value !== "" ? p.value : p.props?.src;
+  if (typeof v !== "string") return "";
+  if (/^(https:|data:image\/)/i.test(v)) return v;
+  if (/^assets\/[^?#]+$/.test(v) && !v.split("/").includes("..")) return "/" + v.split("/").map(encodeURIComponent).join("/");
+  return "";
 }
 
 /** embedURL returns the address an embed part shows: its value, or else its url setting; http(s) only. */

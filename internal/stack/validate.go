@@ -371,6 +371,21 @@ func (v *validator) props(file, what string, p *Part) {
 		if u, ok := str("url"); ok && u != "" && !strings.HasPrefix(u, "https://") && !strings.HasPrefix(u, "http://") {
 			v.errorf(file, "%s: url must start with http:// or https://", what)
 		}
+	case "image":
+		if src, ok := str("src"); ok && src != "" {
+			switch {
+			case strings.HasPrefix(src, "assets/"):
+				if !v.s.HasAsset(src) {
+					v.errorf(file, "%s: src %q is not a file in the stack's assets/ (of type png, jpg, gif, webp or svg)", what, src)
+				}
+			case !strings.HasPrefix(src, "https://"):
+				v.errorf(file, "%s: src must be a file in assets/ (assets/ship.png) or start with https://", what)
+			}
+		}
+		str("alt")
+		if f, ok := str("fit"); ok && f != "" && !slices.Contains(ImageFits, f) {
+			v.errorf(file, "%s: image fit must be contain or cover", what)
+		}
 	case "text":
 		if s, ok := str("style"); ok && s != "" && !slices.Contains(TextStyles, s) {
 			v.errorf(file, "%s: text style must be body, heading or note", what)

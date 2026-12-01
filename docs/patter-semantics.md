@@ -192,7 +192,7 @@ spaces. The sender is set by the workspace, not the script. Without an
 A refused or failed delivery is a catchable error.
 
 Instead of `subject:` and `body:`, `template:` names one of the stack's email
-templates (`emails/<name>.yaml`, see `docs/stack-format.md` §5a), and `data:`
+templates (`emails/<name>.yaml`, see `docs/stack-format.md` §5b), and `data:`
 gives the record its `{{field}}` placeholders are filled from:
 `email.send(to: loan.borrowerEmail, template: "loan-overdue", data: {loan: loan, late: "3 days"})`.
 Giving both a template and a subject or body is an error, as is a

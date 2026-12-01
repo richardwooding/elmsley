@@ -101,6 +101,7 @@ func (l *loader) load() *Stack {
 		}
 	}
 	l.emails(s)
+	l.assets(s)
 	return s
 }
 

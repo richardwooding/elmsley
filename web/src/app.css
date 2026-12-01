@@ -215,7 +215,11 @@ body {
 .text-align-right { justify-content: flex-end; text-align: right; }
 .text-heading { font-size: 18px; font-weight: 600; letter-spacing: -0.01em; border-bottom: 1px solid var(--border); }
 .text-note { font-size: 13px; color: var(--text-3); }
-.image { max-width: 100%; max-height: 100%; object-fit: contain; border-radius: 6px; }
+.part-image { min-height: 0; }
+.image { flex: 1; min-height: 0; width: 100%; height: 100%; border-radius: 6px; }
+.image-contain { object-fit: contain; }
+.image-cover { object-fit: cover; }
+.image[hidden] { display: none; }
 
 .placeholder {
   flex: 1;
@@ -226,6 +230,8 @@ body {
   color: var(--text-3);
   font-size: 13px;
 }
+.placeholder[hidden] { display: none; }
+.placeholder-error { border-style: solid; border-color: var(--danger); color: var(--text-2); }
 
 /* Embeds and charts */
 
