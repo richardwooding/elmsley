@@ -115,6 +115,10 @@ Reserved keywords are still allowed wherever the grammar says `name` rather than
 `ident`: after `.` (`email.send`), as argument labels (`to:`), as record-literal
 keys, and as record-shape fields. Those positions are unambiguous.
 
+Where a reserved keyword appears as a handler, function, parameter, loop or
+error variable name, or as the variable a `set` assigns (`set each to 1`), the
+parser says the word is reserved and suggests another name.
+
 **Contextual keywords** are ordinary identifiers everywhere except the specific
 grammar positions noted in brackets. A variable may be called `order`, `record`, or
 `field` without conflict.

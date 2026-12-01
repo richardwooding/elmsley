@@ -249,6 +249,11 @@ func TestErrors(t *testing.T) {
 		msg  string // substring of the first error
 	}{
 		{"top-level statement", "set x to 1\n", "1:1", "expected `on` or `function`, found `set`"},
+		{"reserved set target", "on a\n  set each to 1\nend a\n", "2:7", "`each` is a reserved word and can't be a variable name; try another name"},
+		{"reserved parameter", "function f on\nend f\n", "1:12", "`on` is a reserved word and can't be a parameter name; try another name"},
+		{"reserved loop variable", "on a\n  repeat for each end in xs\n  end repeat\nend a\n", "2:19", "`end` is a reserved word and can't be a loop variable"},
+		{"reserved error variable", "on a\n  try\n  catch if\n  end try\nend a\n", "3:9", "`if` is a reserved word and can't be an error variable name"},
+		{"reserved handler name", "on repeat\nend repeat\n", "1:4", "`repeat` is a reserved word and can't be a handler or function name"},
 		{"stray end at top level", "end x\n", "1:1", "expected `on` or `function`, found `end`"},
 		{"missing name", "on\nend x\n", "1:3", "expected a name, found end of line"},
 		{"end name mismatch", "on a\nend b\n", "2:5", "`end b` does not match `on a` at 1:1"},

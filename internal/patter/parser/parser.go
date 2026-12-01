@@ -165,6 +165,15 @@ func (p *parser) unexpected(want string) {
 	p.errorAt(p.tok.Pos, "expected %s, found %s", want, describe(p.tok))
 }
 
+// reserved reports a reserved word where a name was wanted, e.g. a variable
+// called `each`, and suggests renaming it.
+func (p *parser) reserved(want string) {
+	if want == "a name" {
+		want = "a handler or function name"
+	}
+	p.errorAt(p.tok.Pos, "`%s` is a reserved word and can't be %s; try another name", p.tok.Lit, want)
+}
+
 func describe(t token.Token) string {
 	switch t.Kind {
 	case token.NL:
@@ -323,6 +332,9 @@ func (p *parser) parseParams() []*ast.Param {
 func (p *parser) parseIdent(want string) *ast.Ident {
 	start := p.tok.Pos
 	if !p.is(token.IDENT) {
+		if p.tok.Kind.IsKeyword() && want != "" {
+			p.reserved(want)
+		}
 		p.unexpected(want)
 		return &ast.Ident{Span: ast.Span{Start: start, Stop: start}}
 	}
@@ -382,6 +394,9 @@ func (p *parser) parseStmt() ast.Stmt {
 	switch p.tok.Kind {
 	case token.SET:
 		p.next()
+		if p.tok.Kind.IsKeyword() && p.peek(1).Kind == token.TO {
+			p.reserved("a variable name")
+		}
 		s := &ast.SetStmt{Target: p.parsePostfix()}
 		p.expect(token.TO)
 		s.Value = p.parseExpr()
