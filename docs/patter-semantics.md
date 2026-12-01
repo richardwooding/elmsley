@@ -132,8 +132,11 @@ are not, unless it saves again.
 ## 10. Built-in functions and the standard library
 
 These are called by bare name: `length(x)`, `text(x)`, `number(text)`,
-`round(n[, places])`, `keys(record)`, `append(list, value)`. `append` changes
-the list in place and returns nothing.
+`round(n[, places])`, `abs(n)`, `min(a, b, …)`, `max(a, b, …)`,
+`keys(record)`, `append(list, value)`. `append` changes the list in place and
+returns nothing. `min` and `max` take numbers, or one list of them
+(`max([3, 9, 4])` is 9); empty is not a number, and an empty list is an error.
+A stack's own function with one of these names is called instead.
 
 The standard library (`internal/patter/stdlib`) is a set of modules, called
 as `module.function(…)`. Their functions take positional arguments, except
@@ -168,7 +171,7 @@ before decimals, with halves rounded away from zero as `round` does.
 | Function | Result |
 |---|---|
 | `format.number(n[, places])` | `format.number(1234.5, 2)` is `"1,234.50"`. Without `places`, the number's own decimals are kept. |
-| `format.money(n, currency)` | `format.money(-1234.5, "USD")` is `"-$1,234.50"`. The currency is an ISO 4217 code. Common ones get their symbol (USD, EUR, GBP, ZAR, AUD, CAD, NZD, INR, JPY, KRW); others are written as a code: `"CHF 12.00"`. |
+| `format.money(n, currency[, places])` | `format.money(-1234.5, "USD")` is `"-$1,234.50"`. The currency is an ISO 4217 code. Common ones get their symbol (USD, EUR, GBP, ZAR, AUD, CAD, NZD, INR, JPY, KRW); others are written as a code: `"CHF 12.00"`. It rounds to the currency's usual places (none for JPY and KRW) unless `places` says otherwise: `format.money(34019, "USD", 0)` is `"$34,019"`. |
 | `format.percent(n[, places])` | `format.percent(0.25)` is `"25%"` |
 
 **random.** Chance, for games and sampling; not for secrets.

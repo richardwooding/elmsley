@@ -17,6 +17,9 @@ var coreBuiltins = map[string]*Builtin{
 	"text":   {Name: "text", Fn: builtinText},
 	"number": {Name: "number", Fn: builtinNumber},
 	"round":  {Name: "round", Fn: builtinRound},
+	"abs":    {Name: "abs", Fn: builtinAbs},
+	"min":    {Name: "min", Fn: extreme(-1)},
+	"max":    {Name: "max", Fn: extreme(1)},
 	"keys":   {Name: "keys", Fn: builtinKeys},
 	"append": {Name: "append", Fn: builtinAppend},
 }
@@ -112,6 +115,52 @@ func builtinRound(_ context.Context, pos []Value, named map[string]Value) (Value
 	}
 	scale := math.Pow(10, places)
 	return Number(math.Round(float64(n)*scale) / scale), nil
+}
+
+// abs(n) is n without its sign.
+func builtinAbs(_ context.Context, pos []Value, named map[string]Value) (Value, error) {
+	if err := args(pos, named, 1, 1); err != nil {
+		return nil, err
+	}
+	n, ok := pos[0].(Number)
+	if !ok {
+		return nil, fmt.Errorf("needs a number, got %s", pos[0].TypeName())
+	}
+	return Number(math.Abs(float64(n))), nil
+}
+
+// extreme makes min and max: min(a, b, …) is the smallest of its numbers
+// (sign -1), max the largest (sign 1). Given one list, they look inside it:
+// max([3, 9, 4]) is 9.
+func extreme(sign float64) func(context.Context, []Value, map[string]Value) (Value, error) {
+	return func(_ context.Context, pos []Value, named map[string]Value) (Value, error) {
+		if len(named) > 0 {
+			return nil, fmt.Errorf("takes no named arguments")
+		}
+		nums := pos
+		if len(pos) == 1 {
+			if l, ok := pos[0].(*List); ok {
+				nums = l.Elems
+				if len(nums) == 0 {
+					return nil, fmt.Errorf("the list is empty")
+				}
+			}
+		}
+		if len(nums) == 0 {
+			return nil, fmt.Errorf("needs at least one number")
+		}
+		var best Number
+		for i, v := range nums {
+			n, ok := v.(Number)
+			if !ok {
+				return nil, fmt.Errorf("needs numbers, got %s", v.TypeName())
+			}
+			if i == 0 || float64(n-best)*sign > 0 {
+				best = n
+			}
+		}
+		return best, nil
+	}
 }
 
 // keys(r) lists a record's field names in order.

@@ -29,7 +29,9 @@ var formatFuncs = map[string]builtinFn{
 
 	// money(n, currency) formats an amount in a currency named by its ISO
 	// 4217 code, e.g. money(-1234.5, "USD") is "-$1,234.50".
-	"money": args(2, 2, func(pos []interp.Value) (interp.Value, error) {
+	// money(n, currency, places) rounds to that many places instead of the
+	// currency's usual ones: money(34019, "USD", 0) is "$34,019".
+	"money": args(2, 3, func(pos []interp.Value) (interp.Value, error) {
 		n, err := numberArg(pos[0], "the amount")
 		if err != nil {
 			return nil, err
@@ -44,6 +46,9 @@ var formatFuncs = map[string]builtinFn{
 		c, known := currencies[code]
 		if !known {
 			c = currency{prefix: code + " ", places: 2}
+		}
+		if c.places, err = placesArg(pos, 2, c.places); err != nil {
+			return nil, err
 		}
 		amount := grouped(math.Abs(n), c.places)
 		sign := ""
