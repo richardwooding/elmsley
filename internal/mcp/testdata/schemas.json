@@ -3,14 +3,14 @@
     "additionalProperties": false,
     "properties": {
       "answers": {
-        "description": "Answers, in order, to questions the script asks.",
+        "description": "Answers, in order, to questions the script asks. A question with no answer left is cancelled (the script gets empty) and listed in the result.",
         "items": {
           "type": "string"
         },
         "type": "array"
       },
       "confirm": {
-        "description": "Say yes to confirmations the script asks for. Without it they are cancelled and the call fails with the question, so you can decide.",
+        "description": "Say yes to confirmations the script asks for. Without it they are cancelled, as a person's Cancel would be: the script carries on, and the result lists what was cancelled.",
         "type": "boolean"
       },
       "values": {
@@ -73,14 +73,14 @@
     "additionalProperties": false,
     "properties": {
       "answers": {
-        "description": "Answers, in order, to questions the script asks.",
+        "description": "Answers, in order, to questions the script asks. A question with no answer left is cancelled (the script gets empty) and listed in the result.",
         "items": {
           "type": "string"
         },
         "type": "array"
       },
       "confirm": {
-        "description": "Say yes to confirmations the script asks for. Without it they are cancelled and the call fails with the question, so you can decide.",
+        "description": "Say yes to confirmations the script asks for. Without it they are cancelled, as a person's Cancel would be: the script carries on, and the result lists what was cancelled.",
         "type": "boolean"
       },
       "key": {
@@ -221,14 +221,14 @@
     "additionalProperties": false,
     "properties": {
       "answers": {
-        "description": "Answers, in order, to questions the script asks.",
+        "description": "Answers, in order, to questions the script asks. A question with no answer left is cancelled (the script gets empty) and listed in the result.",
         "items": {
           "type": "string"
         },
         "type": "array"
       },
       "confirm": {
-        "description": "Say yes to confirmations the script asks for. Without it they are cancelled and the call fails with the question, so you can decide.",
+        "description": "Say yes to confirmations the script asks for. Without it they are cancelled, as a person's Cancel would be: the script carries on, and the result lists what was cancelled.",
         "type": "boolean"
       },
       "key": {
@@ -245,14 +245,14 @@
     "additionalProperties": false,
     "properties": {
       "answers": {
-        "description": "Answers, in order, to questions the script asks.",
+        "description": "Answers, in order, to questions the script asks. A question with no answer left is cancelled (the script gets empty) and listed in the result.",
         "items": {
           "type": "string"
         },
         "type": "array"
       },
       "confirm": {
-        "description": "Say yes to confirmations the script asks for. Without it they are cancelled and the call fails with the question, so you can decide.",
+        "description": "Say yes to confirmations the script asks for. Without it they are cancelled, as a person's Cancel would be: the script carries on, and the result lists what was cancelled.",
         "type": "boolean"
       },
       "key": {
@@ -269,14 +269,14 @@
     "additionalProperties": false,
     "properties": {
       "answers": {
-        "description": "Answers, in order, to questions the script asks.",
+        "description": "Answers, in order, to questions the script asks. A question with no answer left is cancelled (the script gets empty) and listed in the result.",
         "items": {
           "type": "string"
         },
         "type": "array"
       },
       "confirm": {
-        "description": "Say yes to confirmations the script asks for. Without it they are cancelled and the call fails with the question, so you can decide.",
+        "description": "Say yes to confirmations the script asks for. Without it they are cancelled, as a person's Cancel would be: the script carries on, and the result lists what was cancelled.",
         "type": "boolean"
       },
       "key": {

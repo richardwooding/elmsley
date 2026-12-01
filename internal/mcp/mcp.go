@@ -13,7 +13,8 @@
 // people's actions take, so scripts (beforeSave, click handlers, role
 // checks on `the user`) behave as they do in the browser. Dialogs are
 // answered from the call: confirm only with confirm: true, ask from
-// answers; otherwise they are cancelled and the call reports what to send.
+// answers; otherwise they are cancelled, the script carries on as it would
+// after a person's Cancel, and the result lists what was cancelled.
 package mcp
 
 import (

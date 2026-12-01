@@ -84,10 +84,15 @@ user: over stdio the one `elmsley mcp` was started with (`--role`, `--name`,
 `--email`), over HTTP their token's. Scripts see them as `the user`, so role
 checks apply. An
 agent cannot press a button that is hidden or disabled, any more than a person
-can. When a script asks for confirmation, the agent must pass `confirm: true`;
-otherwise the confirmation is cancelled and the call fails with the question.
-Questions from `ask` are answered from the call's `answers`, in order.
-Deleting always needs `confirm: true`.
+can. When a script asks for confirmation, the agent must pass `confirm: true`,
+and questions from `ask` are answered from the call's `answers`, in order.
+Otherwise the dialog is cancelled, as if a person had pressed Cancel: the
+script carries on (`confirm` gives false, `ask` gives empty), and the result
+lists the dialog under `cancelled`, with a `warning` saying what to send, and
+shows where things now stand. Deleting always needs `confirm: true`. An action
+on the card or record the agent is already on presses the button there, as a
+person would, without opening the card again; only going elsewhere runs
+`closeCard` and `openCard`.
 
 ## 3. background.yaml
 

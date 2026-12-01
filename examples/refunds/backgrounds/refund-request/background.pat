@@ -16,6 +16,10 @@ on click
   end if
 
   set refund to the current record
+  if refund.status is not "pending" then
+    notify "This refund is already " & refund.status
+    return
+  end if
   if refund.amount > 500 and the user.role is not "manager" then
     notify "Refunds over 500 need a manager"
     return
@@ -32,6 +36,7 @@ on click
     set refund.paymentRef to result.id
     set refund.approvedBy to the user.email
     save refund
+    set button "Approve".enabled to false
   catch err
     notify "Payment failed: " & err.message
     return

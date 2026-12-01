@@ -69,8 +69,12 @@ type callClient struct {
 	notes     []string
 	confirmed []string
 	answered  []qa
-	cancelled []string // confirmations refused for want of confirm: true
-	unasked   []string // questions with no answer left
+	dialogs   []asked // every dialog, in order
+}
+
+type asked struct {
+	kind, prompt string
+	cancelled    bool
 }
 
 type qa struct {
@@ -88,26 +92,28 @@ func (c *callClient) Notify(_ context.Context, msg string) error {
 }
 
 // Confirm says yes only if the call said confirm: true; otherwise it is
-// cancelled, as if the person had pressed Cancel, and the call reports it.
+// cancelled, as if the person had pressed Cancel, and the result says so.
 func (c *callClient) Confirm(_ context.Context, prompt string) (bool, error) {
 	if c.confirm {
 		c.confirmed = append(c.confirmed, prompt)
+		c.dialogs = append(c.dialogs, asked{"confirm", prompt, false})
 		return true, nil
 	}
-	c.cancelled = append(c.cancelled, prompt)
+	c.dialogs = append(c.dialogs, asked{"confirm", prompt, true})
 	return false, nil
 }
 
 // Ask answers from the call's answers, in order; with none left it is
-// cancelled (the script gets empty) and the call reports it.
+// cancelled (the script gets empty) and the result says so.
 func (c *callClient) Ask(_ context.Context, prompt string) (string, bool, error) {
 	if len(c.answers) == 0 {
-		c.unasked = append(c.unasked, prompt)
+		c.dialogs = append(c.dialogs, asked{"ask", prompt, true})
 		return "", false, nil
 	}
 	a := c.answers[0]
 	c.answers = c.answers[1:]
 	c.answered = append(c.answered, qa{prompt, a})
+	c.dialogs = append(c.dialogs, asked{"ask", prompt, false})
 	return a, true, nil
 }
 
@@ -123,6 +129,56 @@ type actionResult struct {
 	Notes      []string     `json:"notes"`             // what the scripts said with notify
 	Confirmed  []string     `json:"confirmed,omitempty"`
 	Answered   []qa         `json:"answered,omitempty"`
+	// Cancelled lists the dialogs no argument answered. Like a person
+	// pressing Cancel, that doesn't stop the script: it carries on, and
+	// whatever it did stands. Warning says so in words.
+	Cancelled []dialog `json:"cancelled,omitempty"`
+	Warning   string   `json:"warning,omitempty"`
+}
+
+// dialog is a confirmation or question a script asked.
+type dialog struct {
+	Kind   string `json:"kind"` // "confirm" or "ask"
+	Prompt string `json:"prompt"`
+}
+
+// cancellations are the dialogs cancelled during the call, in order.
+func (c *callClient) cancellations() []dialog {
+	var out []dialog
+	for _, d := range c.dialogs {
+		if d.cancelled {
+			out = append(out, dialog{d.kind, d.prompt})
+		}
+	}
+	return out
+}
+
+// cancelWarning tells an agent that dialogs were cancelled and the script
+// carried on, and how to answer them next time.
+func cancelWarning(ds []dialog) string {
+	var confirms, asks []string
+	for _, d := range ds {
+		if d.Kind == "confirm" {
+			confirms = append(confirms, d.Prompt)
+		} else {
+			asks = append(asks, d.Prompt)
+		}
+	}
+	var w []string
+	if len(confirms) > 0 {
+		w = append(w, fmt.Sprintf("The tool asked for confirmation (%s) without \"confirm\": true, so it was cancelled.", quoteAll(confirms)))
+	}
+	if len(asks) > 0 {
+		w = append(w, fmt.Sprintf("The tool asked %s with no answer in \"answers\", so it was cancelled.", quoteAll(asks)))
+	}
+	w = append(w, "As when a person presses Cancel, the script carried on, and what it did stands: see notes and screen.")
+	if len(confirms) > 0 {
+		w = append(w, "To confirm, check the screen, then call again with \"confirm\": true.")
+	}
+	if len(asks) > 0 {
+		w = append(w, "To answer, check the screen, then call again with \"answers\" in the order asked.")
+	}
+	return strings.Join(w, " ")
 }
 
 // dialogArgs are the arguments every acting tool takes.
@@ -132,13 +188,14 @@ type dialogArgs struct {
 }
 
 var dialogProps = map[string]any{
-	"confirm": map[string]any{"type": "boolean", "description": "Say yes to confirmations the script asks for. Without it they are cancelled and the call fails with the question, so you can decide."},
-	"answers": map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "Answers, in order, to questions the script asks."},
+	"confirm": map[string]any{"type": "boolean", "description": "Say yes to confirmations the script asks for. Without it they are cancelled, as a person's Cancel would be: the script carries on, and the result lists what was cancelled."},
+	"answers": map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "Answers, in order, to questions the script asks. A question with no answer left is cancelled (the script gets empty) and listed in the result."},
 }
 
 // act runs f in the connection's session as one person's action, and
-// reports what happened. A refused confirmation or unanswered question
-// makes the call fail with what to send next.
+// reports what happened. A cancelled dialog doesn't stop the script, any
+// more than a person's Cancel does, so the result says what was cancelled
+// and shows where things stand, rather than claiming nothing happened.
 func (h *handlers) act(ctx context.Context, req *sdk.CallToolRequest, d dialogArgs, f func(*runtime.Session) error) (*actionResult, error) {
 	a, err := h.agentFor(req)
 	if err != nil {
@@ -160,20 +217,21 @@ func (h *handlers) act(ctx context.Context, req *sdk.CallToolRequest, d dialogAr
 	if len(c.notes) > 0 {
 		said = fmt.Sprintf(" The tool said: %s.", strings.Join(c.notes, " | "))
 	}
-	switch {
-	case err != nil:
-		if said == "" {
+	cancelled := c.cancellations()
+	if err != nil {
+		if said == "" && len(cancelled) == 0 {
 			return nil, err
 		}
-		return nil, fmt.Errorf("%s.%s", strings.TrimSuffix(err.Error(), "."), said)
-	case len(c.cancelled) > 0:
-		return nil, fmt.Errorf("the tool asked for confirmation (%s) and it was cancelled, so the action did not go ahead.%s"+
-			" Call again with \"confirm\": true to confirm", quoteAll(c.cancelled), said)
-	case len(c.unasked) > 0:
-		return nil, fmt.Errorf("the tool asked %s and had no answer, so it was cancelled.%s"+
-			" Call again with \"answers\" in the order asked", quoteAll(c.unasked), said)
+		msg := strings.TrimSuffix(err.Error(), ".") + "." + said
+		for _, d := range cancelled {
+			msg += fmt.Sprintf(" Before that, it asked %q and that was cancelled.", d.Prompt)
+		}
+		return nil, errors.New(msg)
 	}
-	res := &actionResult{Notes: append([]string{}, c.notes...), Confirmed: c.confirmed, Answered: c.answered}
+	res := &actionResult{Notes: append([]string{}, c.notes...), Confirmed: c.confirmed, Answered: c.answered, Cancelled: cancelled}
+	if len(cancelled) > 0 {
+		res.Warning = cancelWarning(cancelled)
+	}
 	bg, card, rec, dirty := a.sess.Here()
 	if bg != nil {
 		res.Background = bg.ID
@@ -515,11 +573,11 @@ func (h *handlers) actionTool(a stack.Action) tool {
 	if b := a.Background; b != nil {
 		props["key"] = keySchema(b)
 		required = append(required, "key")
-		desc = fmt.Sprintf("Press the %q button on the %s record with the given %s, as a person would; this runs the button's script.", label, b.Name, b.Key)
+		desc = fmt.Sprintf("Press the %q button on %s with the given %s, as a person would; this runs the button's script.", label, theName(b.Name, "record"), b.Key)
 	} else {
-		desc = fmt.Sprintf("Press the %q button on the %s card, as a person would; this runs the button's script.", label, a.Card.Name)
+		desc = fmt.Sprintf("Press the %q button on %s, as a person would; this runs the button's script.", label, theName(a.Card.Name, "card"))
 	}
-	desc += " Returns what the script said and where it left things."
+	desc += " If the session is already there, the card is not opened again. Returns what the script said and where it left things."
 	return tool{
 		tool: &sdk.Tool{
 			Name:        name,
@@ -547,17 +605,36 @@ func (h *handlers) actionTool(a stack.Action) tool {
 				return nil, errors.New("bad arguments: a card's button takes no key")
 			}
 			return h.act(ctx, req, args.dialogArgs, func(s *runtime.Session) error {
-				if a.Background != nil {
-					if err := s.GoToRecord(ctx, a.Background.ID, key); err != nil {
+				// Go to the button's card or record only if the session is
+				// elsewhere: a person pressing a second button doesn't
+				// re-open the card, and openCard may set up or reset state.
+				bg, card, rec, _ := s.Here()
+				switch {
+				case a.Background != nil:
+					here := rec != nil && bg != nil && bg.ID == a.Background.ID && interp.Equal(rec.Get(a.Background.Key), key)
+					if !here {
+						if err := s.GoToRecord(ctx, a.Background.ID, key); err != nil {
+							return err
+						}
+					}
+				case card == nil || card.ID != a.Card.ID:
+					if err := s.GoToCard(ctx, a.Card.ID); err != nil {
 						return err
 					}
-				} else if err := s.GoToCard(ctx, a.Card.ID); err != nil {
-					return err
 				}
 				return s.Event(ctx, a.Part.ID, "click")
 			})
 		}),
 	}
+}
+
+// theName is "the Refunds card", or "The Jetty card" for a name that
+// already starts with "the".
+func theName(name, noun string) string {
+	if len(name) > 4 && strings.EqualFold(name[:4], "the ") {
+		return name + " " + noun
+	}
+	return "the " + name + " " + noun
 }
 
 func ptr[T any](v T) *T { return &v }

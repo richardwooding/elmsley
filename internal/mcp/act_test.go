@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -85,13 +87,19 @@ func field(t *testing.T, text string, path ...string) any {
 func TestApprove(t *testing.T) {
 	w := newWorld(t, "user")
 
-	// Without confirm the script's confirmation is cancelled and nothing happens.
+	// Without confirm the script's confirmation is cancelled; this script
+	// stops there, and the result says so.
 	got := w.call("refund_request_approve", map[string]any{"key": 1})
-	want := `error: the tool asked for confirmation ("Approve refund of 120?") and it was cancelled, so the action did not go ahead. Call again with "confirm": true to confirm`
-	if got != want {
-		t.Errorf("unconfirmed:\ngot  %s\nwant %s", got, want)
+	want := `The tool asked for confirmation ("Approve refund of 120?") without "confirm": true, so it was cancelled. ` +
+		`As when a person presses Cancel, the script carried on, and what it did stands: see notes and screen. ` +
+		`To confirm, check the screen, then call again with "confirm": true.`
+	if w := field(t, got, "warning"); w != want {
+		t.Errorf("unconfirmed:\ngot  %v\nwant %s", w, want)
 	}
-	if s := w.stored(t, 1).Get("status"); s != interp.Text("pending") {
+	if c := field(t, got, "cancelled"); fmt.Sprint(c) != "[map[kind:confirm prompt:Approve refund of 120?]]" {
+		t.Errorf("cancelled = %v", c)
+	}
+	if s := w.stored(t, 1).Get("status"); s != interp.Text("pending") || field(t, got, "record", "status") != "pending" {
 		t.Errorf("status after cancel = %v", s)
 	}
 
@@ -136,9 +144,14 @@ func TestApproveNeedsManager(t *testing.T) {
 func TestReject(t *testing.T) {
 	w := newWorld(t, "user")
 	got := w.call("refund_request_reject", map[string]any{"key": 4})
-	want := `error: the tool asked "Why is this refund rejected?" and had no answer, so it was cancelled. Call again with "answers" in the order asked`
-	if got != want {
-		t.Errorf("no answer:\ngot  %s\nwant %s", got, want)
+	want := `The tool asked "Why is this refund rejected?" with no answer in "answers", so it was cancelled. ` +
+		`As when a person presses Cancel, the script carried on, and what it did stands: see notes and screen. ` +
+		`To answer, check the screen, then call again with "answers" in the order asked.`
+	if w := field(t, got, "warning"); w != want {
+		t.Errorf("no answer:\ngot  %v\nwant %s", w, want)
+	}
+	if field(t, got, "record", "status") != "pending" {
+		t.Errorf("status after cancel: %s", got)
 	}
 	got = w.call("refund_request_reject", map[string]any{"key": 4, "answers": []string{"Duplicate claim"}})
 	if field(t, got, "record", "status") != "rejected" || field(t, got, "record", "reason") != "Duplicate claim" ||
@@ -339,5 +352,133 @@ func TestScreenLimitsRows(t *testing.T) {
 	got := screen(v)
 	if len(got) != 1 || len(got[0].Value.([]any)) != maxRows || got[0].More != 5 {
 		t.Errorf("screen = %+v", got)
+	}
+}
+
+// gameWorld is a small game: openCard counts how often the card opens, and
+// New game asks for a name, then starts the game whatever the answer.
+func gameWorld(t *testing.T) func(name string, args any) string {
+	t.Helper()
+	dir := t.TempDir()
+	files := map[string]string{
+		"stack.yaml": "name: Game\nstart: the-jetty\nmcp:\n  actions: [new-game, look]\n",
+		"cards/the-jetty/card.yaml": `name: The Jetty
+parts:
+  - id: opened
+    kind: text
+    row: 1
+  - id: player
+    kind: text
+    row: 2
+  - id: secret
+    kind: text
+    row: 3
+    visible: false
+  - id: new-game
+    kind: button
+    label: New game
+    row: 4
+  - id: look
+    kind: button
+    label: Look
+    row: 5
+`,
+		"cards/the-jetty/card.pat": `on openCard
+  if text "opened" is empty then
+    set text "opened" to 1
+  else
+    set text "opened" to text "opened" + 1
+  end if
+  set text "secret" to "ROPE"
+end openCard
+`,
+		"cards/the-jetty/parts/new-game.pat": `on click
+  set name to ask "Your name?"
+  if name is empty then
+    set name to "Anonymous"
+  end if
+  set text "player" to name
+  notify "Welcome, " & name
+end click
+`,
+		"cards/the-jetty/parts/look.pat": `on click
+  notify "You see the sea"
+end click
+`,
+	}
+	for name, text := range files {
+		path := filepath.Join(dir, name)
+		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte(text), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	s, err := stack.Load(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rt, err := runtime.New(s, runtime.NewMemStore(s))
+	if err != nil {
+		t.Fatal(err)
+	}
+	srv, err := NewServer(rt, Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	cs := connectServer(t, srv)
+	return func(name string, args any) string { return call(t, cs, name, args) }
+}
+
+// A question left unanswered is cancelled, the script carries on, and the
+// result says so and shows what it did (issue #27).
+func TestCancelledDialogCarriesOn(t *testing.T) {
+	call := gameWorld(t)
+	got := call("the_jetty_new_game", nil)
+	if p := onScreen(t, got, "player"); p["value"] != "Anonymous" {
+		t.Errorf("player = %v (%s)", p, got)
+	}
+	if n := field(t, got, "notes"); fmt.Sprint(n) != "[Welcome, Anonymous]" {
+		t.Errorf("notes = %v", n)
+	}
+	if c := field(t, got, "cancelled"); fmt.Sprint(c) != "[map[kind:ask prompt:Your name?]]" {
+		t.Errorf("cancelled = %v", c)
+	}
+	if w, _ := field(t, got, "warning").(string); !strings.Contains(w, "the script carried on") {
+		t.Errorf("warning = %q", w)
+	}
+	got = call("the_jetty_new_game", map[string]any{"answers": []string{"Ada"}})
+	if p := onScreen(t, got, "player"); p["value"] != "Ada" || field(t, got, "warning") != nil || field(t, got, "cancelled") != nil {
+		t.Errorf("answered: %s", got)
+	}
+}
+
+// Pressing buttons on the card the session is on doesn't re-open it
+// (issue #30); going elsewhere and back does.
+func TestActionsStayOnTheCard(t *testing.T) {
+	call := gameWorld(t)
+	opened := func(got string) any { t.Helper(); return onScreen(t, got, "opened")["value"] }
+	if got := call("the_jetty_look", nil); opened(got) != 1.0 {
+		t.Errorf("first press: opened %v times", opened(got))
+	}
+	call("the_jetty_new_game", map[string]any{"answers": []string{"Ada"}})
+	if got := call("the_jetty_look", nil); opened(got) != 1.0 || onScreen(t, got, "player")["value"] != "Ada" {
+		t.Errorf("third press: %s", got)
+	}
+	if got := call("open_card", map[string]any{"card": "the-jetty"}); opened(got) != 2.0 {
+		t.Errorf("open_card: opened %v times", opened(got))
+	}
+}
+
+// Tool descriptions don't say "the The Jetty card" (issue #35).
+func TestTheName(t *testing.T) {
+	for name, want := range map[string]string{
+		"The Jetty": "The Jetty card", "the jetty": "the jetty card", "Dashboard": "the Dashboard card",
+		"Theatre": "the Theatre card", "The": "the The card",
+	} {
+		if got := theName(name, "card"); got != want {
+			t.Errorf("theName(%q) = %q, want %q", name, got, want)
+		}
 	}
 }
