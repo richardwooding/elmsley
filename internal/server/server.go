@@ -14,6 +14,7 @@
 //	{"type":"go",     "dir":"next"}          next | previous | first | last
 //	{"type":"go",     "card":"dashboard"}    a card, or a bound background's ID
 //	{"type":"go",     "card":"refund-request", "key":"4"}   that record (key as text)
+//	{"type":"search", "text":"grace"}       find cards and records; answered by results
 //	{"type":"save"} {"type":"revert"} {"type":"new"} {"type":"delete"}
 //	{"type":"answer", "id":3, "ok":true, "value":"text"}   reply to a dialog
 //
@@ -36,6 +37,7 @@
 //	{"type":"view",   "view":{…}}           after every event; see runtime.View (hidden
 //	                                        parts are emptied unless this tab is editing)
 //	{"type":"notify", "message":"…"}
+//	{"type":"results", "text":"grace", "results":[{"card":"refund-request","key":"2","title":"…","detail":"…"}]}
 //	{"type":"dialog", "id":3, "kind":"ask"|"confirm", "prompt":"…"}
 //	{"type":"error",  "message":"…"}
 //	{"type":"editor", "editor":{"available":true, "editing":true, "by":"Ada"}}   lock state, to every tab
@@ -182,15 +184,17 @@ type inMsg struct {
 
 // outMsg is any message to the browser.
 type outMsg struct {
-	Type    string        `json:"type"`
-	View    *runtime.View `json:"view,omitempty"`
-	Message string        `json:"message,omitempty"`
-	ID      int           `json:"id,omitempty"`
-	Kind    string        `json:"kind,omitempty"`
-	Prompt  string        `json:"prompt,omitempty"`
-	Editor  *editorState  `json:"editor,omitempty"`
-	Outcome *edit.Outcome `json:"outcome,omitempty"`
-	Script  *scriptText   `json:"script,omitempty"`
+	Type    string          `json:"type"`
+	View    *runtime.View   `json:"view,omitempty"`
+	Message string          `json:"message,omitempty"`
+	ID      int             `json:"id,omitempty"`
+	Kind    string          `json:"kind,omitempty"`
+	Prompt  string          `json:"prompt,omitempty"`
+	Editor  *editorState    `json:"editor,omitempty"`
+	Outcome *edit.Outcome   `json:"outcome,omitempty"`
+	Script  *scriptText     `json:"script,omitempty"`
+	Results []runtime.Match `json:"results,omitempty"`
+	Text    string          `json:"text,omitempty"` // results: the search they answer
 
 	Proposal    *ai.Proposal `json:"proposal"`
 	Explanation string       `json:"explanation,omitempty"`
@@ -292,6 +296,15 @@ func (s *Server) serveWS(w http.ResponseWriter, r *http.Request) {
 				err = s.handleEdit(ctx, c, m)
 			case "aiAuthor", "aiApply", "aiDiscard", "aiScript":
 				err = s.handleAI(ctx, c, m)
+			case "search":
+				// Answered on its own: the view hasn't changed.
+				ms, err := sess.Search(ctx, m.Text, 12)
+				if err != nil {
+					c.send(ctx, outMsg{Type: "error", Message: err.Error()})
+				} else {
+					c.send(ctx, outMsg{Type: "results", Results: ms, Text: m.Text})
+				}
+				continue
 			default:
 				err = handle(ctx, sess, m)
 			}

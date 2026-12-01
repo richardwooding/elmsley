@@ -168,6 +168,14 @@ export interface EditOp {
   themeSet?: { accent?: string; mode?: "system" | "light" | "dark" };
 }
 
+/** A card or record a search found. */
+export interface SearchResult {
+  card: string;
+  key?: string;
+  title: string;
+  detail?: string;
+}
+
 export type ServerMsg =
   | { type: "view"; view: View }
   | { type: "notify"; message: string }
@@ -179,6 +187,7 @@ export type ServerMsg =
   | { type: "aiStep"; message: string }
   | { type: "aiText"; message: string }
   | { type: "aiProposal"; proposal: Proposal | null }
+  | { type: "results"; text: string; results: SearchResult[] | null }
   | ({ type: "aiResult" } & AIResult);
 
 export type Direction = "next" | "previous" | "first" | "last";
@@ -188,6 +197,7 @@ export type ClientMsg =
   | { type: "change"; part: string; value: unknown }
   | { type: "go"; dir: Direction }
   | { type: "go"; card: string; key?: string }
+  | { type: "search"; text: string }
   | { type: "save" | "revert" | "new" | "delete" }
   | { type: "answer"; id: number; ok: boolean; value?: string }
   | { type: "editStart" | "editStop" | "undo" | "redo" }

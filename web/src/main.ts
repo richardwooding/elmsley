@@ -4,6 +4,7 @@
 import type { ClientMsg, ServerMsg } from "./protocol";
 import { Editor } from "./editor";
 import { Renderer } from "./render";
+import { GoTo, showShortcuts } from "./shortcuts";
 import { applyTheme, chosenTheme } from "./theme";
 import { dialog, toast } from "./ui";
 
@@ -18,6 +19,7 @@ function send(m: ClientMsg): void {
 applyTheme(chosenTheme() ?? "system");
 const renderer = new Renderer(document.getElementById("app")!, send);
 const editor = new Editor(renderer, send);
+const goTo = new GoTo(send);
 
 function connect(): void {
   const url = new URL("ws", location.href);
@@ -87,6 +89,9 @@ function receive(m: ServerMsg): void {
     case "edited":
       editor.onEdited(m.outcome);
       break;
+    case "results":
+      goTo.onResults(m.text, m.results ?? []);
+      break;
     case "script":
       editor.onScript(m.script);
       break;
@@ -116,8 +121,24 @@ document.addEventListener("keydown", (e) => {
     if (v.kind === "record") send({ type: "save" });
     return;
   }
+  if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
+    e.preventDefault();
+    goTo.open();
+    return;
+  }
   const target = e.target as HTMLElement;
-  if (editor.editing || target.closest("input, textarea, select, button") || e.metaKey || e.ctrlKey || e.altKey) return;
+  if (target.closest("input, textarea, select")) return;
+  if (e.key === "?") {
+    e.preventDefault();
+    showShortcuts(editor.editing);
+    return;
+  }
+  if (e.key === "/") {
+    e.preventDefault();
+    goTo.open();
+    return;
+  }
+  if (editor.editing || target.closest("button") || e.metaKey || e.ctrlKey || e.altKey) return;
   if (e.key === "ArrowRight") send({ type: "go", dir: "next" });
   if (e.key === "ArrowLeft") send({ type: "go", dir: "previous" });
 });

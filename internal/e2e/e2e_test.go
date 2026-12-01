@@ -1046,6 +1046,42 @@ func TestPhone(t *testing.T) {
 	}
 }
 
+// ? lists the shortcuts, and / opens Go to, which finds a record by its
+// text and goes there (issue #52).
+func TestShortcutsAndGoTo(t *testing.T) {
+	e := start(t)
+	e.run(chromedp.Navigate(e.url + "/#dashboard"))
+	e.waitFor(`document.querySelectorAll('[data-part="pending"] tbody tr').length === 3`)
+	e.run(chromedp.KeyEvent("?"))
+	e.waitFor(`document.querySelector("dialog[open] .dialog-title")?.textContent === "Keyboard shortcuts"`)
+	if got := eval[int](e, `document.querySelectorAll("dialog[open] .keys tr").length`); got != 5 {
+		t.Errorf("%d shortcuts listed", got)
+	}
+	e.run(chromedp.KeyEvent(kb.Escape))
+	e.waitFor(`!document.querySelector("dialog[open]")`)
+
+	e.run(chromedp.KeyEvent("/"))
+	e.waitFor(`document.activeElement === document.querySelector("dialog[open] input")`)
+	// chromedp sends the "/" as its own character event, which a browser
+	// doesn't after the cancelled keydown; clear it.
+	eval[bool](e, `(() => { document.querySelector("dialog[open] input").value = ""; return true })()`)
+	e.run(chromedp.KeyEvent("GRACE"))
+	e.waitFor(`document.querySelectorAll("dialog[open] .goto-result").length === 1`)
+	if got := e.text("dialog[open] .goto-result"); !strings.Contains(got, "Refund Request 2") || !strings.Contains(got, "grace@example.com") {
+		t.Errorf("result = %q", got)
+	}
+	e.run(chromedp.KeyEvent(kb.Enter))
+	e.waitFor(`!document.querySelector("dialog[open]") && location.hash === "#refund-request/2"`)
+	e.waitText(".position", "2 of 4")
+
+	// Ctrl+K opens it too; nothing found says so.
+	e.run(chromedp.KeyEvent("k", chromedp.KeyModifiers(chromedp.ModifierCtrl)))
+	e.waitFor(`document.activeElement === document.querySelector("dialog[open] input")`)
+	e.run(chromedp.KeyEvent("zzz"))
+	e.waitFor(`document.querySelector("dialog[open] .goto-status")?.textContent === 'Nothing matches "zzz"'`)
+	e.screenshot("dialog[open]", "goto-empty")
+}
+
 func TestScriptEditor(t *testing.T) {
 	e := start(t)
 	e.run(chromedp.Navigate(e.url + "/?edit#dashboard"))

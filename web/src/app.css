@@ -775,3 +775,15 @@ body {
 
 /* Disconnected: the card and inspector are inert (see setConnected) and look it. */
 .disconnected .main, .disconnected .inspector { opacity: 0.55; filter: grayscale(0.4); }
+
+/* Keyboard shortcuts and Go to. */
+.keys { border-collapse: collapse; width: 100%; margin-bottom: var(--sp-3); font-size: var(--fs-base); }
+.keys th { text-align: left; font-weight: 400; padding: var(--sp-1) var(--sp-4) var(--sp-1) 0; white-space: nowrap; width: 1%; }
+.keys td { padding: var(--sp-1) 0; color: var(--text-2); }
+kbd { font: var(--fs-sm) var(--font-mono); padding: 2px var(--sp-2); border: 1px solid var(--border-strong); border-bottom-width: 2px; border-radius: 4px; background: var(--surface-2); color: var(--text); }
+.goto-results { list-style: none; margin: 0 0 var(--sp-3); padding: 0; max-height: 50vh; overflow-y: auto; }
+.goto-result { display: flex; flex-direction: column; gap: 2px; padding: var(--sp-2) var(--sp-3); border-radius: 6px; cursor: pointer; }
+.goto-result[aria-selected="true"] { background: var(--accent-soft); }
+.goto-title { font-weight: 500; color: var(--text); }
+.goto-detail { font-size: var(--fs-sm); color: var(--text-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.goto-status { margin: calc(-1 * var(--sp-2)) 0 var(--sp-2); }

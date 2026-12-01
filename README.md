@@ -71,6 +71,8 @@ the mounted folder; add `--edit=false` to serve a stack read-only.
 
 **Use tools in the browser.** Scripts run on the server; the browser draws the
 cards. Records of a bound background are cards you page through, edit and save.
+Press `/` (or ⌘K) to go to a card or a record by its key or any text in it, and
+`?` for the keyboard shortcuts. Each record has its own address to share.
 
 **Edit in place.** Click **Edit** (or open `/?edit`) to drag and resize parts,
 change them in the inspector, add parts and cards, edit backgrounds' fields

@@ -829,3 +829,41 @@ end click
 		t.Errorf("text tone = %v", tone)
 	}
 }
+
+// Search finds records by key or text, ignoring case, and cards by name
+// (issue #52).
+func TestSearch(t *testing.T) {
+	rt := loadExample(t)
+	s, err := rt.NewSession(ctx, &fakeClient{}, manager())
+	if err != nil {
+		t.Fatal(err)
+	}
+	show := func(ms []Match) string {
+		var out []string
+		for _, m := range ms {
+			out = append(out, m.Card+"/"+m.Key+" "+m.Title+" ("+m.Detail+")")
+		}
+		return strings.Join(out, " | ")
+	}
+	for _, tt := range []struct {
+		text string
+		want string
+	}{
+		{"GRACE", "refund-request/2 Refund Request 2 (Customer email: grace@example.com)"},
+		{"3", "refund-request/3 Refund Request 3 (edsger@example.com)"},
+		{"dash", "dashboard/ Dashboard (Card)"},
+		{"  ", ""},
+		{"nothing like it", ""},
+	} {
+		ms, err := s.Search(ctx, tt.text, 10)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := show(ms); got != tt.want {
+			t.Errorf("search %q:\ngot  %s\nwant %s", tt.text, got, tt.want)
+		}
+	}
+	if ms, _ := s.Search(ctx, "example.com", 2); len(ms) != 2 {
+		t.Errorf("limit 2 gave %d", len(ms))
+	}
+}
