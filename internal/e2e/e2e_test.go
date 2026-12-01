@@ -842,6 +842,30 @@ func TestTonesAndSeries(t *testing.T) {
 	e.screenshot("main", "showcase-"+"light")
 }
 
+// The logo is in the top bar and is the favicon (issue #45).
+func TestLogo(t *testing.T) {
+	e := start(t)
+	e.run(chromedp.Navigate(e.url + "/#dashboard"))
+	e.waitFor(`document.querySelector(".topbar img.logo")?.naturalWidth > 0`)
+	if alt := eval[string](e, `document.querySelector(".topbar img.logo").alt`); alt != "" {
+		t.Errorf("the logo beside the stack's name is decoration, but has alt %q", alt)
+	}
+	for _, path := range []string{"logo.svg", "favicon-32.png", "apple-touch-icon.png"} {
+		if !eval[bool](e, `[...document.querySelectorAll('link[rel~="icon"], link[rel="apple-touch-icon"]')].some(l => l.getAttribute("href") === "`+path+`")`) {
+			t.Errorf("no icon link to %s", path)
+		}
+		resp, err := http.Get(e.url + "/" + path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		resp.Body.Close()
+		if resp.StatusCode != 200 {
+			t.Errorf("GET /%s = %d", path, resp.StatusCode)
+		}
+	}
+	e.screenshot(".topbar", "topbar-logo")
+}
+
 func TestScriptEditor(t *testing.T) {
 	e := start(t)
 	e.run(chromedp.Navigate(e.url + "/?edit#dashboard"))

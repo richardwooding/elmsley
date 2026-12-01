@@ -1,3 +1,5 @@
+<img src="docs/images/logo.svg" alt="" width="64">
+
 # Elmsley
 
 A HyperCard-inspired builder for internal tools. Build cards from fields,

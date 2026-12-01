@@ -43,7 +43,7 @@ export class Renderer {
   constructor(root: HTMLElement, private readonly send: Send) {
     root.append(
       el("a", { class: "skip-link", href: "#main" }, "Skip to card"),
-      el("header", { class: "topbar" }, el("div", { class: "brand" }, el("span", { class: "logo", "aria-hidden": "true" }), this.stackName), this.nav, this.toolbar, themeControl()),
+      el("header", { class: "topbar" }, el("div", { class: "brand" }, el("img", { class: "logo", src: "logo.svg", alt: "", width: "22", height: "22" }), this.stackName), this.nav, this.toolbar, themeControl()),
       el(
         "div",
         { class: "layout" },

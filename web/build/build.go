@@ -12,7 +12,7 @@ import (
 )
 
 // Build compiles src/main.ts and src/app.css into outDir, and copies
-// src/index.html. Output is deterministic.
+// src/index.html and the logo files. Output is deterministic.
 func Build(srcDir, outDir string) error {
 	if err := os.MkdirAll(outDir, 0o755); err != nil {
 		return err
@@ -52,9 +52,17 @@ func Build(srcDir, outDir string) error {
 		}
 	}
 
-	html, err := os.ReadFile(filepath.Join(srcDir, "index.html"))
-	if err != nil {
-		return err
+	for _, name := range copied {
+		data, err := os.ReadFile(filepath.Join(srcDir, name))
+		if err != nil {
+			return err
+		}
+		if err := os.WriteFile(filepath.Join(outDir, name), data, 0o644); err != nil {
+			return err
+		}
 	}
-	return os.WriteFile(filepath.Join(outDir, "index.html"), html, 0o644)
+	return nil
 }
+
+// copied are the files src/ holds that dist/ serves as they are.
+var copied = []string{"index.html", "logo.svg", "favicon-32.png", "apple-touch-icon.png"}
