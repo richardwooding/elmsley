@@ -244,8 +244,14 @@ in subdirectories if you like. Image parts name them by path,
 `src: assets/photos/dock.jpg`, and a missing file is an error when the stack
 loads. `elmsley serve` serves them at `/assets/<path>`, refusing any path that
 would leave the directory and any other kind of file; an SVG is served
-sandboxed, so scripts inside it never run. Saving a stack never touches
-`assets/`.
+sandboxed, so scripts inside it never run.
+
+In edit mode, an image part's settings pick one of the stack's pictures, upload
+a new one (up to 5 MB, of a kind its content must match; it gets a lower-case
+name in `assets/`, numbered if taken), or take an `https:` address, and set the
+alt text and fit. The card's settings list the pictures to delete one, which is
+refused while an image part shows it. Adding and deleting pictures can be
+undone like any edit. Other files kept in `assets/` are never touched.
 
 A script can also set an image part's value to an `https:` address, a
 `data:image/` URL or an `assets/` path, which then shows instead of `src`. An

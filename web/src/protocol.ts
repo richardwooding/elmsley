@@ -60,6 +60,8 @@ export interface View {
   mcp: { records: "none" | "read" | "write"; actions: string[] | null };
   /** The stack's email templates; only the editing tab gets them. */
   emails?: EmailTemplate[] | null;
+  /** The stack's pictures ("assets/ship.svg"); only the editing tab gets them. */
+  assets?: string[] | null;
 }
 
 export interface EmailTemplate {
@@ -94,7 +96,7 @@ export interface Diagnostic {
 }
 
 export interface Outcome {
-  result: { part?: string; card?: string };
+  result: { part?: string; card?: string; asset?: string };
   diagnostics: Diagnostic[] | null;
   reloadError?: string;
   undo?: string; // what undo would undo
@@ -158,6 +160,7 @@ export interface EditOp {
   mcpSet?: { records?: "none" | "read" | "write"; actions?: string[] };
   emailSet?: { subject?: string; body?: string; background?: string };
   agents?: boolean;
+  data?: string;
 }
 
 export type ServerMsg =

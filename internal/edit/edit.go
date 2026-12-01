@@ -9,8 +9,11 @@ package edit
 
 import (
 	"cmp"
+	"encoding/base64"
 	"errors"
 	"fmt"
+	"net/http"
+	"path"
 	"regexp"
 	"slices"
 	"strings"
@@ -37,6 +40,9 @@ import (
 //	            action, written as its bare ID when that is unambiguous)
 //	setEmail    name, emailSet (subject and body required for a new template)
 //	deleteEmail name
+//	addAsset    name (a file name, e.g. "ship.png"), data (base64): adds a
+//	            picture to assets/ under a safe, unused name (Result.Asset)
+//	deleteAsset name ("assets/ship.png"): not while an image part shows it
 //
 // Every op keeps the stack's mcp actions in step: an entry whose button is
 // deleted (or is no longer a button) goes, and a bare ID another part makes
@@ -56,6 +62,7 @@ type Op struct {
 	MCPSet        *MCPChanges        `json:"mcpSet,omitempty"`
 	EmailSet      *EmailChanges      `json:"emailSet,omitempty"`
 	Agents        *bool              `json:"agents,omitempty"`
+	Data          string             `json:"data,omitempty"`
 }
 
 // EmailChanges are the email template settings a setEmail edit changes;
@@ -90,8 +97,9 @@ type PartChanges struct {
 
 // Result reports what an edit created.
 type Result struct {
-	Part string `json:"part,omitempty"`
-	Card string `json:"card,omitempty"`
+	Part  string `json:"part,omitempty"`
+	Card  string `json:"card,omitempty"`
+	Asset string `json:"asset,omitempty"` // addAsset: the new asset's path
 }
 
 // Apply performs op on s and validates the result. On error s may be
@@ -168,6 +176,30 @@ func apply(s *stack.Stack, op Op) (Result, error) {
 			return Result{}, fmt.Errorf("no email template %q", op.Name)
 		}
 		s.Emails = slices.Delete(s.Emails, i, i+1)
+		return Result{}, nil
+
+	case "addAsset":
+		rel, data, err := newAsset(s, op.Name, op.Data)
+		if err != nil {
+			return Result{}, err
+		}
+		s.Assets = append(slices.Clone(s.Assets), rel)
+		slices.Sort(s.Assets)
+		if s.AssetData == nil {
+			s.AssetData = map[string][]byte{}
+		}
+		s.AssetData[rel] = data
+		return Result{Asset: rel}, nil
+
+	case "deleteAsset":
+		if !s.HasAsset(op.Name) {
+			return Result{}, fmt.Errorf("no asset %q", op.Name)
+		}
+		if where := assetUsers(s, op.Name); len(where) > 0 {
+			return Result{}, fmt.Errorf("%s is shown by %s; change those first", op.Name, strings.Join(where, ", "))
+		}
+		i := slices.Index(s.Assets, op.Name)
+		s.Assets = slices.Delete(slices.Clone(s.Assets), i, i+1)
 		return Result{}, nil
 
 	case "setAction":
@@ -516,4 +548,74 @@ func followActions(s *stack.Stack, before map[string]string) {
 	m := *s.MCP
 	m.Actions = kept
 	setMCP(s, m)
+}
+
+// MaxAssetSize is the largest picture an edit may add.
+const MaxAssetSize = 5 << 20
+
+var unsafeName = regexp.MustCompile(`[^a-z0-9._-]+`)
+
+// newAsset checks an uploaded picture and picks its path: the file name in
+// lower-case kebab-case, numbered if it is taken ("ship-2.png").
+func newAsset(s *stack.Stack, name, encoded string) (string, []byte, error) {
+	data, err := base64.StdEncoding.DecodeString(encoded)
+	if err != nil {
+		return "", nil, errors.New("addAsset: data must be base64")
+	}
+	if len(data) == 0 {
+		return "", nil, errors.New("the picture is empty")
+	}
+	if len(data) > MaxAssetSize {
+		return "", nil, fmt.Errorf("the picture is %.1f MB; the most is %d MB", float64(len(data))/(1<<20), MaxAssetSize>>20)
+	}
+	base := path.Base(strings.ReplaceAll(name, "\\", "/"))
+	ext := strings.ToLower(path.Ext(base))
+	typ := stack.AssetTypes[ext]
+	if typ == "" {
+		return "", nil, fmt.Errorf("%q is not a picture Elmsley can show; use png, jpg, gif, webp or svg", base)
+	}
+	if !looksLike(data, typ) {
+		return "", nil, fmt.Errorf("%q is not a %s file", base, strings.TrimPrefix(ext, "."))
+	}
+	stem := strings.Trim(unsafeName.ReplaceAllString(strings.ToLower(strings.TrimSuffix(base, path.Ext(base))), "-"), "-.")
+	if stem == "" {
+		stem = "picture"
+	}
+	if ext == ".jpeg" {
+		ext = ".jpg"
+	}
+	rel := "assets/" + stem + ext
+	for n := 2; s.HasAsset(rel); n++ {
+		rel = fmt.Sprintf("assets/%s-%d%s", stem, n, ext)
+	}
+	return rel, data, nil
+}
+
+// looksLike reports whether data's content matches the media type its name
+// claims, so a renamed file of another kind is refused.
+func looksLike(data []byte, typ string) bool {
+	if typ == "image/svg+xml" {
+		head := strings.ToLower(string(data[:min(len(data), 1024)]))
+		return strings.Contains(head, "<svg")
+	}
+	return http.DetectContentType(data) == typ
+}
+
+// assetUsers names the image parts whose src is the asset.
+func assetUsers(s *stack.Stack, rel string) []string {
+	var out []string
+	check := func(owner string, parts []*stack.Part) {
+		for _, p := range parts {
+			if src, _ := p.Props["src"].(string); p.Kind == "image" && src == rel {
+				out = append(out, fmt.Sprintf("part %s on %s", p.ID, owner))
+			}
+		}
+	}
+	for _, b := range s.Backgrounds {
+		check("background "+b.ID, b.Parts)
+	}
+	for _, c := range s.Cards {
+		check("card "+c.ID, c.Parts)
+	}
+	return out
 }

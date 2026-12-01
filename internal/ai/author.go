@@ -58,7 +58,8 @@ The edit tool takes one operation at a time:
   plus set.label, set.bind (field parts: a background field), set.row/col/span/height, set.visible, set.enabled.
   part is an optional ID (lower-case kebab-case); one is made from the kind if omitted.
   set.props are kind-specific settings and replace all of a part's: chart type (bar, line), x and y;
-  table columns; embed url; image src (assets/<file> from the stack's assets, or an https:// address),
+  table columns; embed url; image src (one of the stack's pictures, listed as assets, or an https://
+  address; you cannot add pictures, so ask the person to upload one if none fits),
   alt (what the picture shows; always set it) and fit (contain, cover); text style (body, heading: a larger section title with a rule beneath,
   note: small and muted) and align (left, center, right). Text lines up with buttons and fields in
   its row; start each group of parts with a heading text part.

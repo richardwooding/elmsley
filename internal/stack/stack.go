@@ -21,6 +21,10 @@ type Stack struct {
 	Cards       []*Card       `yaml:"-"` // sorted by ID
 	Emails      []*Email      `yaml:"-"` // emails/<name>.yaml, sorted by name
 	Assets      []string      `yaml:"-"` // files under assets/ ("assets/ship.svg"), sorted
+	// AssetData holds the contents of assets added or replaced since the
+	// stack was loaded, for Save to write. Other assets stay on disk as
+	// they are.
+	AssetData map[string][]byte `yaml:"-"`
 }
 
 // Source is a reference to a data source. Connection details live in the

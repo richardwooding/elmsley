@@ -22,6 +22,7 @@
 //	{"type":"edit",   "op":{"op":"updatePart", "card":"dashboard", "part":"refresh", "set":{"row":3}}}
 //	{"type":"script", "op":{"card":"dashboard", "part":"refresh"}}   fetch a script to edit
 //	{"type":"undo"} {"type":"redo"}         this tab's own edits
+//	{"type":"edit", "op":{"op":"addAsset", "name":"ship.png", "data":"<base64>"}}   upload a picture
 //
 // AI (when the server has an AI client):
 //
@@ -227,6 +228,10 @@ func (s *Server) serveWS(w http.ResponseWriter, r *http.Request) {
 	ws, err := websocket.Accept(w, r, nil) // rejects cross-origin requests
 	if err != nil {
 		return
+	}
+	if s.opts.Editor != nil {
+		// Editing sends pictures (edit.MaxAssetSize, base64 in JSON).
+		ws.SetReadLimit(edit.MaxAssetSize*4/3 + 1<<20)
 	}
 	defer ws.CloseNow()
 

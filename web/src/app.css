@@ -604,3 +604,12 @@ body {
 .dialog-wide { width: min(640px, calc(100vw - 32px)); }
 .dialog .insp-row { display: grid; gap: 4px; margin-bottom: 12px; }
 .email-body { height: auto; min-height: 180px; padding: 8px 10px; resize: vertical; font-family: var(--mono, ui-monospace, monospace); }
+
+/* Choosing a picture in the inspector. */
+.asset-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(72px, 1fr)); gap: 8px; margin-bottom: 10px; }
+.asset { display: flex; flex-direction: column; gap: 4px; padding: 4px; border: 1px solid var(--border); border-radius: 6px; background: var(--surface); color: var(--text-2); font: inherit; font-size: 11px; cursor: pointer; min-width: 0; }
+.asset img { width: 100%; aspect-ratio: 1; object-fit: cover; border-radius: 4px; background: var(--surface-2); }
+.asset span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.asset[aria-pressed="true"] { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); color: var(--text); }
+.asset:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.asset-thumb { width: 28px; height: 28px; object-fit: cover; border-radius: 4px; }

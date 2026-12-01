@@ -2,6 +2,7 @@ package edit
 
 import (
 	"context"
+	"encoding/base64"
 	"errors"
 	"io/fs"
 	"maps"
@@ -677,5 +678,85 @@ func TestEmailEdits(t *testing.T) {
 	}
 	if exists(dir, "emails") {
 		t.Error("the empty emails directory should be gone")
+	}
+}
+
+// Pictures are added and deleted by edits, with undo (issue #41).
+func TestAssetEdits(t *testing.T) {
+	dir := copyExample(t)
+	os.MkdirAll(filepath.Join(dir, "assets"), 0o755)
+	os.WriteFile(filepath.Join(dir, "assets", "notes.txt"), []byte("mine"), 0o644)
+	s := load(t, dir)
+	rt, err := runtime.New(s, runtime.NewMemStore(s))
+	if err != nil {
+		t.Fatal(err)
+	}
+	ed := NewEditor(dir, rt)
+	if err := ed.Lock("a", "Ada"); err != nil {
+		t.Fatal(err)
+	}
+	b64 := func(s string) string { return base64.StdEncoding.EncodeToString([]byte(s)) }
+	png := "\x89PNG\r\n\x1a\n" + strings.Repeat("x", 20)
+	svg := `<svg xmlns="http://www.w3.org/2000/svg"/>`
+	add := func(name, data string) string {
+		t.Helper()
+		out, err := ed.Apply("a", Op{Op: "addAsset", Name: name, Data: data})
+		if err != nil {
+			return "error: " + err.Error()
+		}
+		return out.Result.Asset
+	}
+	for _, tt := range []struct{ name, data, want string }{
+		{"My Ship.PNG", b64(png), "assets/my-ship.png"},
+		{"my ship.png", b64(png), "assets/my-ship-2.png"},
+		{`C:\pics\flag.svg`, b64(svg), "assets/flag.svg"},
+		{"photo.jpeg", b64(png), `error: "photo.jpeg" is not a jpeg file`},
+		{"notes.txt", b64("hi"), `error: "notes.txt" is not a picture Elmsley can show; use png, jpg, gif, webp or svg`},
+		{"empty.png", "", "error: the picture is empty"},
+		{"big.png", b64("\x89PNG\r\n\x1a\n" + strings.Repeat("x", MaxAssetSize)), "error: the picture is 5.0 MB; the most is 5 MB"},
+		{"x.png", "%%%", "error: addAsset: data must be base64"},
+	} {
+		if got := add(tt.name, tt.data); got != tt.want {
+			t.Errorf("addAsset %q: got %s, want %s", tt.name, got, tt.want)
+		}
+	}
+	if data, _ := os.ReadFile(filepath.Join(dir, "assets/my-ship.png")); string(data) != png {
+		t.Errorf("my-ship.png on disk = %q", data)
+	}
+	if got := strings.Join(rt.Stack().Assets, " "); got != "assets/flag.svg assets/my-ship-2.png assets/my-ship.png" {
+		t.Errorf("served assets = %s", got)
+	}
+
+	// A picture an image part shows can't be deleted.
+	img := Op{Op: "addPart", Card: "dashboard", Part: "pic", Set: &PartChanges{Kind: str("image"), Props: map[string]any{"src": "assets/flag.svg"}}}
+	if _, err := ed.Apply("a", img); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := ed.Apply("a", Op{Op: "deleteAsset", Name: "assets/flag.svg"}); err == nil || err.Error() != "assets/flag.svg is shown by part pic on card dashboard; change those first" {
+		t.Errorf("deleting a picture in use: %v", err)
+	}
+	if _, err := ed.Apply("a", Op{Op: "deleteAsset", Name: "assets/nope.png"}); err == nil || err.Error() != `no asset "assets/nope.png"` {
+		t.Errorf("deleting nothing: %v", err)
+	}
+
+	// Deleting removes the file; undo puts it back, redo removes it again.
+	if _, err := ed.Apply("a", Op{Op: "deleteAsset", Name: "assets/my-ship-2.png"}); err != nil {
+		t.Fatal(err)
+	}
+	if exists(dir, "assets/my-ship-2.png") {
+		t.Error("my-ship-2.png should be gone")
+	}
+	if out, err := ed.Undo("a"); err != nil || out.Undid != "Delete picture assets/my-ship-2.png" {
+		t.Fatalf("undo: %+v %v", out, err)
+	}
+	if data, _ := os.ReadFile(filepath.Join(dir, "assets/my-ship-2.png")); string(data) != png {
+		t.Errorf("after undo: %q", data)
+	}
+	if _, err := ed.Redo("a"); err != nil || exists(dir, "assets/my-ship-2.png") {
+		t.Errorf("redo: %v", err)
+	}
+	// Files that aren't pictures are left alone throughout.
+	if data, _ := os.ReadFile(filepath.Join(dir, "assets/notes.txt")); string(data) != "mine" {
+		t.Errorf("notes.txt = %q", data)
 	}
 }

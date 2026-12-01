@@ -421,6 +421,28 @@ func TestAuthorEmailOps(t *testing.T) {
 	}
 }
 
+// The agent sees the stack's pictures and can show one (issue #41).
+func TestAuthorImages(t *testing.T) {
+	dir := copyExample(t)
+	os.MkdirAll(filepath.Join(dir, "assets"), 0o755)
+	os.WriteFile(filepath.Join(dir, "assets", "logo.svg"), []byte(`<svg xmlns="http://www.w3.org/2000/svg"/>`), 0o644)
+	f := &fakeAPI{replies: []reply{
+		message("tool_use", toolUse("t1", "edit", map[string]any{"op": map[string]any{"op": "addPart", "card": "dashboard",
+			"set": map[string]any{"kind": "image", "label": "Logo", "props": map[string]any{"src": "assets/logo.svg", "alt": "The company logo"}}}})),
+		message("end_turn", textBlock("Added the logo.")),
+	}}
+	p, err := f.start(t).Author(ctx, dir, "x", Focus{}, nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := strings.Join(p.Changes, "|"); got != `Add image "Logo" to card dashboard` {
+		t.Errorf("changes = %s", got)
+	}
+	if first := jsonOf(f.requests[0]["messages"]); !strings.Contains(first, `\"assets\":[\"assets/logo.svg\"]`) {
+		t.Errorf("the stack's pictures are not described:\n%s", first)
+	}
+}
+
 func TestAuthorLimits(t *testing.T) {
 	dir := copyExample(t)
 	var replies []reply

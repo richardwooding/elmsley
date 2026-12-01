@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"errors"
 	"io/fs"
+	"maps"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -50,6 +51,9 @@ func Save(s *Stack, dir string) error {
 	}
 	for _, e := range s.Emails {
 		w.yaml(filepath.Join("emails", e.Name+".yaml"), e)
+	}
+	for _, rel := range slices.Sorted(maps.Keys(s.AssetData)) {
+		w.write(filepath.FromSlash(rel), s.AssetData[rel])
 	}
 	return w.err
 }
@@ -373,6 +377,21 @@ func (w *writer) prune(s *Stack) {
 		w.remove(filepath.Join("emails", e.Name()))
 	}
 	w.removeDirIfEmpty("emails")
+	// Assets of a served type that the stack no longer lists were deleted;
+	// other files kept in assets/ are left alone. A stack whose Assets is
+	// nil (not loaded with any) never removes assets.
+	if s.Assets == nil {
+		return
+	}
+	filepath.WalkDir(filepath.Join(w.dir, "assets"), func(p string, d fs.DirEntry, err error) error {
+		if err != nil || d.IsDir() || AssetType(d.Name()) == "" || strings.HasPrefix(d.Name(), ".") {
+			return nil
+		}
+		if rel, err := filepath.Rel(w.dir, p); err == nil && !s.HasAsset(filepath.ToSlash(rel)) {
+			w.remove(rel)
+		}
+		return nil
+	})
 }
 
 // pruneParts removes parts/<id>.pat files for parts that are gone or have

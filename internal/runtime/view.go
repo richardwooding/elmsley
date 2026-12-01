@@ -34,6 +34,8 @@ type View struct {
 	MCP MCPInfo `json:"mcp"`
 	// Emails are the stack's email templates, for the editor.
 	Emails []EmailInfo `json:"emails"`
+	// Assets are the stack's pictures ("assets/ship.svg"), for the editor.
+	Assets []string `json:"assets"`
 }
 
 // EmailInfo is an email template.
@@ -145,6 +147,7 @@ func (s *Session) View(ctx context.Context) (*View, error) {
 			agents[a.Part] = true
 		}
 	}
+	v.Assets = append([]string{}, s.v.stack.Assets...)
 	v.Emails = []EmailInfo{}
 	for _, e := range s.v.stack.Emails {
 		v.Emails = append(v.Emails, EmailInfo{Name: e.Name, Background: e.Background, Subject: e.Subject, Body: e.Body})
@@ -262,7 +265,7 @@ func (s *Session) partOwner(p *stack.Part) string {
 // Hidden parts often hold state a person shouldn't read, such as a game's
 // answer; the editor shows hidden parts and needs everything.
 func (v *View) ForBrowsing() {
-	v.Emails = nil
+	v.Emails, v.Assets = nil, nil
 	for i, p := range v.Parts {
 		if !p.Visible {
 			v.Parts[i] = PartView{

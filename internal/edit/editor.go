@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"slices"
 	"sync"
+	"time"
 
 	"github.com/richardwooding/elmsley/internal/patter/check"
 	"github.com/richardwooding/elmsley/internal/runtime"
@@ -257,8 +258,45 @@ func (e *Editor) step(id string, undo bool) (Outcome, error) {
 	return out, nil
 }
 
-// ownedRoots are where the files the stack format owns live.
-var ownedRoots = []string{"stack.yaml", "stack.pat", "backgrounds", "cards", "seed", "emails"}
+// ownedRoots are where the files the stack format owns live. assets/ holds
+// pictures, so undo can put back an upload or a deletion.
+var ownedRoots = []string{"stack.yaml", "stack.pat", "backgrounds", "cards", "seed", "emails", "assets"}
+
+// contents remembers files read before, by path, size and modification
+// time, so the snapshots kept for undo share one copy of each picture
+// rather than reading and holding it again for every edit.
+var contents = struct {
+	sync.Mutex
+	m map[string]cached
+}{m: map[string]cached{}}
+
+type cached struct {
+	size int64
+	mod  time.Time
+	data string
+}
+
+// readFile reads a file, from contents when it is unchanged.
+func readFile(path string, d fs.DirEntry) (string, error) {
+	info, err := d.Info()
+	if err != nil {
+		return "", err
+	}
+	contents.Lock()
+	c, ok := contents.m[path]
+	contents.Unlock()
+	if ok && c.size == info.Size() && c.mod.Equal(info.ModTime()) {
+		return c.data, nil
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return "", err
+	}
+	contents.Lock()
+	contents.m[path] = cached{info.Size(), info.ModTime(), string(data)}
+	contents.Unlock()
+	return string(data), nil
+}
 
 // readFiles reads the files the stack format owns in dir.
 func readFiles(dir string) (files, error) {
@@ -271,12 +309,15 @@ func readFiles(dir string) (files, error) {
 			if err != nil || d.IsDir() {
 				return err
 			}
-			data, err := os.ReadFile(path)
+			if root == "assets" && stack.AssetType(d.Name()) == "" {
+				return nil // notes kept beside the pictures are not the format's
+			}
+			data, err := readFile(path, d)
 			if err != nil {
 				return err
 			}
 			rel, _ := filepath.Rel(dir, path)
-			out[rel] = string(data)
+			out[rel] = data
 			return nil
 		})
 		if err != nil {

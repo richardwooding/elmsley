@@ -692,6 +692,46 @@ func TestImages(t *testing.T) {
 	}
 }
 
+// A picture is uploaded from an image part's settings and shown in it, and
+// its alt text set (issue #41).
+func TestUploadImage(t *testing.T) {
+	e := start(t)
+	str := func(s string) *string { return &s }
+	num := func(n int) *int { return &n }
+	e.setUp(edit.Op{Op: "addPart", Card: "dashboard", Part: "pic", Set: &edit.PartChanges{Kind: str("image"), Label: str("Picture"), Row: num(11), Span: num(4), Height: num(2)}})
+	e.run(chromedp.Navigate(e.url + "/?edit#dashboard"))
+	e.waitText(".topbar-actions button:last-child", "Done")
+	e.run(chromedp.Click(css(`[data-part="pic"] .edit-overlay`)))
+	e.waitFor(`[...document.querySelectorAll(".inspector .insp-sub")].some(h => h.textContent === "Picture")`)
+
+	// Choose a file as a person would; the input is hidden behind its button.
+	eval[bool](e, `(() => {
+		const svg = '<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10"><rect width="10" height="10" fill="#36c"/></svg>';
+		const input = document.querySelector('.inspector input[type="file"]');
+		const dt = new DataTransfer();
+		dt.items.add(new File([svg], "Blue Square.svg", { type: "image/svg+xml" }));
+		input.files = dt.files;
+		input.dispatchEvent(new Event("change", { bubbles: true }));
+		return true;
+	})()`)
+	e.eventually("the picture saved and shown", func(s *stack.Stack) bool {
+		p := part(s.Card("dashboard").Parts, "pic")
+		return s.HasAsset("assets/blue-square.svg") && p != nil && p.Props["src"] == "assets/blue-square.svg"
+	})
+	if data, err := os.ReadFile(filepath.Join(e.dir, "assets", "blue-square.svg")); err != nil || !strings.Contains(string(data), "<rect") {
+		t.Errorf("file on disk: %q %v", data, err)
+	}
+	e.waitFor(`document.querySelector('[data-part="pic"] img')?.naturalWidth > 0`)
+	// The new picture is offered in the picker, and alt text is asked for.
+	e.waitFor(`document.querySelector('.inspector .asset[aria-pressed="true"]')?.title === "blue-square.svg"`)
+	e.waitFor(`[...document.querySelectorAll(".inspector .insp-warn")].some(p => p.textContent.startsWith("Add alt text"))`)
+	e.typeInto(`.inspector input[placeholder="What the picture shows"]`, "A blue square")
+	e.eventually("the alt text", func(s *stack.Stack) bool {
+		return part(s.Card("dashboard").Parts, "pic").Props["alt"] == "A blue square"
+	})
+	e.screenshot(".inspector", "image-settings")
+}
+
 func TestScriptEditor(t *testing.T) {
 	e := start(t)
 	e.run(chromedp.Navigate(e.url + "/?edit#dashboard"))

@@ -34,6 +34,8 @@ export class Editor {
   private aiSteps: { text: string; note: boolean }[] = []; // steps, and the agent's notes between them
   private aiNoteEl: HTMLElement | null = null; // the note being written, updated in place
   private aiProposal: Proposal | null = null;
+  // An image part waiting for the picture uploaded for it.
+  private uploadFor: { op: EditOp; props: Record<string, unknown> } | null = null;
 
   constructor(
     private readonly r: Renderer,
@@ -62,6 +64,12 @@ export class Editor {
   }
 
   onEdited(o: Outcome): void {
+    if (o.result.asset && this.uploadFor) {
+      // Show the picture just uploaded in the part it was uploaded for.
+      const { op, props } = this.uploadFor;
+      this.uploadFor = null;
+      this.edit({ ...op, op: "updatePart", set: { props: { ...props, src: o.result.asset } } });
+    }
     this.diagnostics = o.diagnostics ?? [];
     if (o.result.part) this.selected = o.result.part;
     if (o.reloadError) toast(`Saved, but not running until fixed: ${o.reloadError}`, "error");
@@ -110,6 +118,24 @@ export class Editor {
   }
 
   /** onError ends anything waiting on the server, such as an AI run. */
+  /** upload sends a picture file as an addAsset edit; when it is saved,
+   *  the image part then shows it. */
+  private upload(file: File, p: PartView): void {
+    const max = 5 << 20;
+    if (file.size > max) {
+      toast(`${file.name} is ${(file.size / (1 << 20)).toFixed(1)} MB; the most is 5 MB`, "error");
+      return;
+    }
+    const reader = new FileReader();
+    reader.addEventListener("load", () => {
+      const url = String(reader.result);
+      this.uploadFor = { op: { ...this.owner(p), part: p.id }, props: { ...p.props } };
+      this.edit({ op: "addAsset", name: file.name, data: url.slice(url.indexOf(",") + 1) });
+    });
+    reader.addEventListener("error", () => toast(`Could not read ${file.name}`, "error"));
+    reader.readAsDataURL(file);
+  }
+
   onError(): void {
     if (this.aiRunning) {
       this.aiRunning = false;
@@ -350,7 +376,7 @@ export class Editor {
     const side = this.r.side;
     const p = this.selected ? this.part(this.selected) : undefined;
     const about = p ? `part:${p.id}` : `card:${v.card ?? v.background}`;
-    const key = JSON.stringify([p ?? null, v.card, v.background, v.title, v.fields, v.backgroundInfo, v.sources, v.mcp, v.emails, this.diagnostics]);
+    const key = JSON.stringify([p ?? null, v.card, v.background, v.title, v.fields, v.backgroundInfo, v.sources, v.mcp, v.emails, v.assets, this.diagnostics]);
     if (key === this.inspectorKey) return;
     // Rebuilding would take focus from a control in use, so other people's
     // changes wait until focus leaves. After this tab's own edit the panel
@@ -471,6 +497,7 @@ export class Editor {
         row("Up (y)", select(prop("y"), cols, (c) => setProp("y", c))),
       );
     }
+    if (p.kind === "image") rows.push(...this.imageSettings(p, v, prop, setProp));
     if (p.kind === "text") {
       // The defaults (body, left) are written as no setting.
       rows.push(
@@ -620,7 +647,7 @@ export class Editor {
       }),
     );
     out.push(el("h3", { class: "insp-sub" }, "Add a part"), palette);
-    out.push(...this.backgroundPanel(v), ...this.sourcesPanel(v), ...this.emailsPanel(v), ...this.agentsPanel(v));
+    out.push(...this.backgroundPanel(v), ...this.sourcesPanel(v), ...this.emailsPanel(v), ...this.picturesPanel(v), ...this.agentsPanel(v));
 
     const scripts: HTMLElement[] = [];
     const scriptButton = (label: string, op: EditOp, title: string) => {
@@ -808,6 +835,78 @@ export class Editor {
       this.clearDrafts("source-add:");
     });
     out.push(el("div", { class: "source-add", "data-key": "source-add" }, name, kind, add));
+    return out;
+  }
+
+  /** imageSettings choose an image part's picture (one of the stack's, an
+   *  upload, or a web address), its alt text and how it fits. */
+  private imageSettings(p: PartView, v: View, prop: (k: string) => string, setProp: (k: string, value: string) => void): HTMLElement[] {
+    const src = prop("src");
+    const assets = v.assets ?? [];
+    const grid = el("div", { class: "asset-grid", role: "group", "aria-label": "The stack's pictures", "data-key": "assets" });
+    for (const a of assets) {
+      const name = a.slice("assets/".length);
+      const b = el(
+        "button",
+        { type: "button", class: "asset", "aria-pressed": String(a === src), title: name, "aria-label": `Use ${name}` },
+        el("img", { src: "/" + a.split("/").map(encodeURIComponent).join("/"), alt: "" }),
+        el("span", {}, name),
+      );
+      b.addEventListener("click", () => setProp("src", a));
+      grid.append(b);
+    }
+    const file = el("input", { type: "file", accept: ".png,.jpg,.jpeg,.gif,.webp,.svg", class: "sr-only", "aria-label": "Upload a picture" });
+    file.addEventListener("change", () => {
+      const f = file.files?.[0];
+      if (f) this.upload(f, p);
+      file.value = "";
+    });
+    const uploadBtn = el("button", { type: "button", class: "btn" }, "Upload a picture…");
+    uploadBtn.addEventListener("click", () => file.click());
+
+    const web = el("input", { class: "input", type: "url", placeholder: "https://…", "aria-label": "Picture from the web" });
+    web.value = src.startsWith("https://") ? src : "";
+    onCommit(web, () => {
+      const url = web.value.trim();
+      if (url === "" || url.startsWith("https://")) setProp("src", url);
+      else toast("A picture from the web needs an https:// address", "error");
+    });
+    const alt = el("input", { class: "input", type: "text", placeholder: "What the picture shows" });
+    alt.value = prop("alt");
+    onCommit(alt, () => setProp("alt", alt.value.trim()));
+    const fit = el("select", { class: "input" }, el("option", { value: "contain" }, "Whole picture (contain)"), el("option", { value: "cover" }, "Fill the part (cover)"));
+    fit.value = prop("fit") || "contain";
+    onCommit(fit, () => setProp("fit", fit.value === "contain" ? "" : fit.value));
+
+    const row = (label: string, control: HTMLElement) => el("label", { class: "insp-row" }, el("span", {}, label), control);
+    const out: HTMLElement[] = [el("h3", { class: "insp-sub" }, "Picture")];
+    out.push(assets.length ? grid : el("p", { class: "insp-note" }, "This stack has no pictures yet."));
+    out.push(el("div", { class: "insp-actions insp-actions-tight" }, uploadBtn, file), row("Or from the web", web), row("Alt text", alt));
+    if (src && !prop("alt")) out.push(el("p", { class: "insp-note insp-warn" }, "Add alt text, so people who can't see the picture know what it shows."));
+    out.push(row("Fit", fit));
+    return out;
+  }
+
+  /** picturesPanel lists the stack's pictures, to delete ones no longer
+   *  wanted (one an image part shows is refused). Uploading is done from an
+   *  image part. */
+  private picturesPanel(v: View): HTMLElement[] {
+    const assets = v.assets ?? [];
+    const out: HTMLElement[] = [el("h3", { class: "insp-sub" }, "Pictures")];
+    if (assets.length === 0) {
+      out.push(el("p", { class: "insp-note" }, "None yet. Add an image part, then upload a picture from its settings."));
+      return out;
+    }
+    const list = el("ul", { class: "source-list" });
+    for (const a of assets) {
+      const name = a.slice("assets/".length);
+      const del = el("button", { type: "button", class: "btn btn-link", "aria-label": `Delete picture ${name}`, "data-key": `asset:${a}` }, "Delete");
+      del.addEventListener("click", () => {
+        if (window.confirm(`Delete the picture ${name}?`)) this.edit({ op: "deleteAsset", name: a });
+      });
+      list.append(el("li", {}, el("img", { class: "asset-thumb", src: "/" + a.split("/").map(encodeURIComponent).join("/"), alt: "" }), el("span", { class: "field-name" }, name), del));
+    }
+    out.push(list);
     return out;
   }
 
