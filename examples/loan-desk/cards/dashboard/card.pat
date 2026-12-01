@@ -43,14 +43,16 @@ on refresh
   end repeat
   set chart "On loan by category" to byCategory
 
-  set valueOut to 0
-  repeat for each item in onLoanItems
-    set valueOut to valueOut + orZero(item.value)
-  end repeat
+  -- stats.sum skips items with no value; stats.mean needs a late loan.
+  set valueOut to stats.sum(onLoanItems, "value")
+  set late to ""
+  if lateness is not empty then
+    set late to " (" & plural(round(stats.mean(lateness, "days")), "day") & " late on average)"
+  end if
 
   set text "Headline" to date.format(today, "dddd D MMMM YYYY") & ": "
     & plural(out.length, "item") & " out (" & format.money(valueOut, "GBP")
-    & " of kit), " & overdue.length & " overdue, "
+    & " of kit), " & overdue.length & " overdue" & late & ", "
     & dueSoon.length & " due back this week, " & available.length
     & " on the shelf, " & inRepair.length & " in repair."
   set button "Remind everyone overdue".enabled to overdue is not empty

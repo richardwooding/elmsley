@@ -22,11 +22,15 @@ import (
 // templates come from t, which may be nil where there are none.
 func Modules(m Mailer, t Templates) map[string]*interp.Module {
 	return map[string]*interp.Module{
-		"text":   module("text", textFuncs),
-		"date":   module("date", dateFuncs),
-		"format": module("format", formatFuncs),
-		"email":  module("email", emailFuncs(m, t)),
-		"random": module("random", randomFuncs),
+		"text":    module("text", textFuncs),
+		"date":    module("date", dateFuncs),
+		"format":  module("format", formatFuncs),
+		"email":   module("email", emailFuncs(m, t)),
+		"random":  module("random", randomFuncs),
+		"math":    module("math", mathFuncs),
+		"stats":   module("stats", statsFuncs),
+		"finance": module("finance", financeFuncs),
+		"units":   module("units", unitsFuncs),
 	}
 }
 

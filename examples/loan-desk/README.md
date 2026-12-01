@@ -95,7 +95,8 @@ email was not set up.)
   message, and `send openCard` to redraw after a change
 - Shared functions in `stack.pat`, reached along every message path
 - The standard library: `date.addDays`, `date.daysBetween`, `date.format`,
-  `text.lower`/`trim`/`split`/`join`/`startsWith`, `format.money`, and
+  `text.lower`/`trim`/`split`/`join`/`startsWith`, `format.money`,
+  `stats.sum` and `stats.mean` (the value of kit out, and how late loans are), and
   `email.send` with errors caught and reported
 - Email templates (`emails/loan-overdue.yaml` and `loan-due-soon.yaml`),
   filled from the loan by `email.send(template:, data:)`

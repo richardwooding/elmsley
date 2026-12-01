@@ -104,6 +104,19 @@ email.send(to: x)             -- library calls: name(args), named args with labe
   `format.money(n, "USD")` ("$1,234.50"; `format.money(n, "USD", 0)` for "$1,235"), `format.percent(0.25)` ("25%");
   `random.number(1, 6)` (both ends included), `random.pick(list)`,
   `random.shuffle(list)` (a new list), `random.chance(0.25)` (true 25% of the time).
+- `math.`: `pi() e() sqrt cbrt pow(x, y) exp log(n[, base]) log10 log2 hypot sin cos tan asin acos
+  atan atan2(y, x) radians degrees floor(n[, places]) ceil(n[, places]) trunc sign clamp(n, lo, hi)
+  gcd lcm factorial binomial(n, k) isPrime`. Angles in radians.
+- `stats.`: `count sum mean median mode variance stdev percentile(xs, p)` and `correlation(xs, ys)`, over
+  a list of numbers or a field of a list of records: `stats.sum(rows, "amount")`.
+- `finance.`: `payment(rate, periods, principal) futureValue(rate, periods, payment[, present])
+  presentValue(...) npv(rate, flows) irr(flows) percentChange(old, new) margin(cost, price)
+  markup(cost, price) withTax(net, rate) withoutTax(gross, rate) round(n[, places])` (banker's) and
+  `allocate(total, parts)` (exact split). Rates are per period (0.05 is 5%); amounts positive.
+- `date.` also has `addBusinessDays(d, n[, holidays]) businessDaysBetween(a, b[, holidays])
+  isWeekend isBusinessDay startOfMonth endOfMonth`.
+- `units.convert(value, "km", "mi")` for length, mass, volume, area, temperature (C F K), time, speed
+  and data units; `units.list(kind)`.
 - `email.send(to: address or list, subject: text, body: text)`, with optional
   `cc:` and `replyTo:`, sends a plain-text email and returns nothing; the
   sender is set by the workspace. Or `email.send(to: …, template: "name", data: record)`

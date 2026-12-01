@@ -206,7 +206,15 @@ func TestEmailUnavailableAndFailing(t *testing.T) {
 
 func TestNames(t *testing.T) {
 	got := fmt.Sprint(Names())
-	want := "map[date:[addDays addMonths daysBetween format parse] email:[send] format:[money number percent] random:[chance number pick shuffle] text:[endsWith join lower replace split startsWith trim upper]]"
+	want := "map[date:[addBusinessDays addDays addMonths businessDaysBetween daysBetween endOfMonth format isBusinessDay isWeekend parse startOfMonth] " +
+		"email:[send] " +
+		"finance:[allocate futureValue irr margin markup npv payment percentChange presentValue round withTax withoutTax] " +
+		"format:[money number percent] " +
+		"math:[acos asin atan atan2 binomial cbrt ceil clamp cos degrees e exp factorial floor gcd hypot isPrime lcm log log10 log2 pi pow radians sign sin sqrt tan trunc] " +
+		"random:[chance number pick shuffle] " +
+		"stats:[correlation count mean median mode percentile stdev sum variance] " +
+		"text:[endsWith join lower replace split startsWith trim upper] " +
+		"units:[convert list]]"
 	if got != want {
 		t.Errorf("got  %s\nwant %s", got, want)
 	}

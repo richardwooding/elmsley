@@ -76,6 +76,7 @@ func TestDiagnostics(t *testing.T) {
 		{"unknown label", "  notify f(b: 1)\n---\nfunction f a\n  return a\nend f", []string{`2:12: error: f has no parameter named "b"`}},
 		{"label repeats position", "  notify f(1, a: 2)\n---\nfunction f a\n  return a\nend f", []string{`2:15: error: f: parameter "a" is also given by position`}},
 		{"unknown module function", "  email.post()", []string{`2:9: error: email has no function "post"`}},
+		{"module function typo", "  email.sendd()", []string{`2:9: error: email has no function "sendd"; did you mean "send"?`}},
 
 		// Parts and objects.
 		{"unknown part", `  set button "Aprove".visible to false`, []string{`2:7: error: no button "Aprove" on this card or background; did you mean "Approve"?`}},

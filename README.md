@@ -97,8 +97,10 @@ background, following the API's paging and passing simple filters to it. `elmsle
 `serve` refuses to start on a mismatch. To run the example live, see
 [examples/refunds/elmsley.example.yaml](examples/refunds/elmsley.example.yaml).
 
-**Send email and format values.** Scripts call library modules: `text`,
-`date` and `format` for working with values, and
+**Calculate, send email and format values.** Scripts call library modules:
+`text`, `date` (with business days) and `format` for working with values;
+`math`, `stats`, `finance` and `units` for science and business (square roots
+to IRR, means to loan payments, exact money splits and unit conversion); and
 `email.send(to:, subject:, body:)`, which sends through any SMTP relay set up
 in the `email:` section of `elmsley.yaml`. Emails can also be kept as
 templates in the stack (`emails/<name>.yaml`, with `{{field}}` placeholders)

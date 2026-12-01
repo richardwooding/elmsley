@@ -35,3 +35,7 @@ func distance(a, b string) int {
 	}
 	return prev[len(rb)]
 }
+
+// Suggest is suggest for other packages: the candidate closest to name, if
+// it is a likely typo, or "".
+func Suggest(name string, candidates []string) string { return suggest(name, candidates) }

@@ -665,7 +665,11 @@ func (c *checker) selector(x *ast.SelectorExpr) {
 		}
 		if funcs, isModule := c.env.Modules[id.Name]; isModule {
 			if !contains(funcs, x.Name.Name) {
-				c.errorf(x.Name.Pos(), "%s has no function %q", id.Name, x.Name.Name)
+				msg := fmt.Sprintf("%s has no function %q", id.Name, x.Name.Name)
+				if s := suggest(x.Name.Name, funcs); s != "" {
+					msg += fmt.Sprintf("; did you mean %q?", s)
+				}
+				c.errorf(x.Name.Pos(), "%s", msg)
 			}
 			return
 		}

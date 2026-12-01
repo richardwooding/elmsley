@@ -164,6 +164,10 @@ stays a calendar day.
 | `date.daysBetween(a, b)` | Calendar days from `a` to `b`, positive if `b` is later. Times of day are ignored. |
 | `date.format(d, pattern)` | `d` written with the codes `YYYY` `YY` `MMMM` (November) `MMM` (Nov) `MM` `M` `DD` `D` `dddd` (Saturday) `ddd` (Sat) `HH` (24-hour) `mm` (minutes) `ss`. Other characters, and text in `[brackets]`, are copied as they are. |
 | `date.parse(s)` | A date from `YYYY-MM-DD` (a calendar day) or an RFC 3339 time. Anything else is an error. |
+| `date.addBusinessDays(d, n[, holidays])` | `n` business days later (earlier if negative), skipping Saturdays, Sundays and any dates in the list `holidays` |
+| `date.businessDaysBetween(a, b[, holidays])` | The business days after `a` up to and including `b`, negative if `b` is earlier: Friday to the next Friday is 5 |
+| `date.isWeekend(d)`, `date.isBusinessDay(d[, holidays])` | `true` or `false` |
+| `date.startOfMonth(d)`, `date.endOfMonth(d)` | The first and last calendar days of `d`'s month |
 
 **format.** Numbers as text for people: `,` between thousands and `.`
 before decimals, with halves rounded away from zero as `round` does.
@@ -182,6 +186,75 @@ before decimals, with halves rounded away from zero as `round` does.
 | `random.pick(list)` | One element of the list; an empty list is an error |
 | `random.shuffle(list)` | A new list with the same elements in random order; the list given is unchanged |
 | `random.chance(p)` | `true` with probability `p`, from 0 (never) to 1 (always) |
+
+Every function below refuses an input outside its domain with an error (a
+square root of a negative number, a log of 0), and never returns "not a
+number" or infinity: a result too large is an error too. Results of
+`finance` and `units` are rounded to 12 significant digits, which hides
+binary noise (`100 * 1.15` is 114.99999999999999).
+
+**math.** For science and engineering. Angles are in radians.
+
+| Function | Result |
+|---|---|
+| `math.pi()`, `math.e()` | The constants |
+| `math.sqrt(n)`, `math.cbrt(n)` | Square root (of 0 or more), cube root |
+| `math.pow(x, y)` | `x` to the power `y`; a negative `x` needs a whole `y` |
+| `math.exp(n)`, `math.log(n[, base])`, `math.log10(n)`, `math.log2(n)` | e to the `n`, and logarithms of a number above 0 (`log` is natural without a base) |
+| `math.hypot(a, b)` | The hypotenuse, `sqrt(a² + b²)` |
+| `math.sin`, `cos`, `tan`, `asin`, `acos`, `atan`, `atan2(y, x)` | Trigonometry; `asin` and `acos` take −1 to 1 |
+| `math.radians(deg)`, `math.degrees(rad)` | Converting angles |
+| `math.floor(n[, places])`, `math.ceil(n[, places])` | Rounded down or up, to `places` decimals if given: `math.floor(2.675, 2)` is 2.67 |
+| `math.trunc(n)`, `math.sign(n)` | Without its fraction; −1, 0 or 1 |
+| `math.clamp(n, lo, hi)` | `n`, kept from `lo` to `hi` |
+| `math.gcd(a, b, …)`, `math.lcm(a, b, …)` | Greatest common divisor, least common multiple, of whole numbers (or one list of them) |
+| `math.factorial(n)`, `math.binomial(n, k)`, `math.isPrime(n)` | `n!` (0 to 170), ways to choose `k` of `n`, and whether `n` is prime |
+
+**stats.** Summaries of a list of numbers, or of one field of a list of
+records: `stats.sum(query "loan", "value")`. Empty values are left out;
+anything else that isn't a number is an error naming its position.
+
+| Function | Result |
+|---|---|
+| `stats.count(xs[, field])`, `stats.sum(xs[, field])` | How many numbers, and their total; 0 for none |
+| `stats.mean`, `stats.median` | The average and the middle value |
+| `stats.mode` | The most common value; on a tie, the smallest |
+| `stats.variance`, `stats.stdev` | Sample variance and standard deviation (dividing by n − 1); they need 2 numbers |
+| `stats.percentile(xs, p[, field])` | The `p`-th percentile, `p` from 0 to 100, interpolated between values; 50 is the median |
+| `stats.correlation(xs, ys)` | Pearson's correlation, −1 to 1, of two lists the same length |
+
+`mean`, `median`, `mode` and `percentile` need at least one number.
+
+**finance.** Money, loans and growth. Rates are per period (0.05 is 5%; a
+yearly rate is `rate / 12` for monthly periods), and amounts are positive:
+unlike a spreadsheet, nothing is negative to mean "paid out", except cash
+going out in `npv` and `irr`.
+
+| Function | Result |
+|---|---|
+| `finance.payment(rate, periods, principal)` | Each period's loan payment: `finance.payment(0.05 / 12, 360, 200000)` is 1073.64… |
+| `finance.futureValue(rate, periods, payment[, present])` | What a payment each period, plus `present` now, grows to |
+| `finance.presentValue(rate, periods, payment[, future])` | What a payment each period, plus `future` at the end, is worth today |
+| `finance.npv(rate, flows)` | Net present value of cash flows one period apart, the first today and not discounted (a spreadsheet's NPV discounts it too) |
+| `finance.irr(flows)` | The rate at which the flows' net present value is 0; the flows need money both out (negative) and in |
+| `finance.percentChange(old, new)` | The change as a fraction of `old`, for `format.percent`: 80 to 100 is 0.25 |
+| `finance.margin(cost, price)`, `finance.markup(cost, price)` | Profit as a fraction of the price, and of the cost |
+| `finance.withTax(net, rate)`, `finance.withoutTax(gross, rate)` | Tax added, and taken back out |
+| `finance.round(n[, places])` | Rounded to `places` decimals (2 unless given), halves to even (banker's rounding), as written: `finance.round(2.675)` is 2.68 |
+| `finance.allocate(total, parts[, places])` | `total` split into parts that add up to it exactly at `places` decimals (2 unless given); `parts` is a count or a list of weights: `finance.allocate(100, 3)` is `[33.34, 33.33, 33.33]` |
+
+**units.** Converting a quantity between units of one kind.
+
+| Function | Result |
+|---|---|
+| `units.convert(value, from, to)` | `units.convert(10, "km", "mi")` is 6.21371…; converting between kinds is an error |
+| `units.list([kind])` | The kinds, or one kind's units |
+
+The units are: length `mm cm m km in ft yd mi nmi`; mass `mg g kg t oz lb st`;
+volume `ml l m3 tsp tbsp cup floz pt qt gal` (US measures); area
+`m2 km2 ha acre ft2`; temperature `C F K`; time `ms s min h day week`; speed
+`m/s km/h mph kn`; data `B KB MB GB TB` (powers of 10) and `KiB MiB GiB TiB`
+(powers of 2).
 
 **email.** `email.send(to:, subject:, body:)` sends a plain-text email and
 returns nothing. `to` takes an address or a list of them, and so does the
