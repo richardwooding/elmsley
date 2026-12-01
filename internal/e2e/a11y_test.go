@@ -54,6 +54,14 @@ func TestAccessibilityAudit(t *testing.T) {
 		e.click("Card script")
 		e.waitFor(`!!document.querySelector("dialog[open] .code-hl")`)
 		audit("script editor")
+		// A phone's screen: the cards in a menu, parts in one column.
+		e.phone()
+		e.run(chromedp.Navigate(e.url + "/#dashboard"))
+		e.waitFor(`document.querySelectorAll('[data-part="pending"] tbody tr').length === 3`)
+		audit("phone, dashboard")
+		e.run(chromedp.Click(css(".nav-menu > summary")))
+		e.waitFor(`document.querySelector(".nav-menu").open`)
+		audit("phone, menu open")
 	}
 }
 

@@ -30,8 +30,11 @@ function connect(): void {
     // A link like /#refund-request opens that card (or those records), and
     // /#refund-request/4 that record; after a reconnect, where the person was.
     goToHash();
-    // ?edit opens straight into edit mode.
-    if (new URLSearchParams(location.search).has("edit")) send({ type: "editStart" });
+    // ?edit opens straight into edit mode, on a screen wide enough for it.
+    if (new URLSearchParams(location.search).has("edit")) {
+      if (matchMedia("(max-width: 720px)").matches) toast("Editing needs a wider screen; open this page on a computer to edit.");
+      else send({ type: "editStart" });
+    }
   });
   ws.addEventListener("message", (e) => receive(JSON.parse(String(e.data)) as ServerMsg));
   ws.addEventListener("close", () => {

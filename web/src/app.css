@@ -717,12 +717,32 @@ body {
 
 /* Small screens: one column, parts in order. */
 
+/* The small-screen menu of cards; hidden on wider screens. */
+.nav-menu { display: none; position: relative; }
+.nav-menu > summary { list-style: none; display: inline-flex; align-items: center; }
+.nav-menu > summary::-webkit-details-marker { display: none; }
+.nav-menu > summary::after { content: "▾"; margin-left: var(--sp-1); font-size: var(--fs-xs); }
+.nav-menu-list { position: absolute; top: calc(100% + var(--sp-1)); left: 0; z-index: 20; display: flex; flex-direction: column; min-width: 200px; max-height: 70vh; overflow-y: auto; padding: var(--sp-1); background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); box-shadow: var(--shadow); }
+.nav-menu-list .nav-item { text-align: left; }
+
 @media (max-width: 720px) {
   .layout { flex-direction: column; }
   .inspector { position: static; width: 100%; height: auto; border-left: 0; border-top: 1px solid var(--border); }
-  .topbar { padding: 0 var(--sp-4); gap: var(--sp-3); }
+  .topbar { padding: 0 var(--sp-4); gap: var(--sp-3); height: 56px; }
+  /* The cards go in a menu, and editing waits for a bigger screen. */
+  .topbar .nav, .topbar-actions { display: none; }
+  .nav-menu { display: block; margin-left: auto; }
+  .topbar .theme-pick { max-width: 128px; }
   .main { padding: var(--sp-5) var(--sp-4) 48px; }
-  .grid { grid-template-columns: 1fr; grid-auto-rows: auto; padding: var(--sp-4); }
+  /* minmax(0, 1fr): a wide table scrolls in its part instead of widening the page. */
+  .grid { grid-template-columns: minmax(0, 1fr); grid-auto-rows: auto; padding: var(--sp-4); }
+  /* Touch targets of at least 44px. */
+  .btn, .input, .nav-item, .part-btn, .topbar .theme-pick, .nav-menu > summary { min-height: 44px; }
+  .btn-icon { width: 44px; }
+  .table .row-click td { padding-top: var(--sp-3); padding-bottom: var(--sp-3); }
+  .table th { padding: 0; }
+  .table th .sort { display: flex; width: 100%; min-height: 44px; padding: 0 var(--sp-3); box-sizing: border-box; }
+  .chart-toggle { min-height: 44px; padding: 0 var(--sp-3); }
   .part { grid-column: 1 / -1 !important; grid-row: auto !important; }
   .part-table .table-scroll { max-height: 320px; }
   .part-chart, .part-embed { min-height: 280px; }

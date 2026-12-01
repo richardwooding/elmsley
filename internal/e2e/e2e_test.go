@@ -1005,6 +1005,47 @@ func TestToastsAndDialogs(t *testing.T) {
 	e.waitText(".position", "1 of 4")
 }
 
+// phone emulates a phone's screen, 390 by 844 CSS pixels.
+func (e *env) phone() {
+	e.t.Helper()
+	if _, err := chromedp.Call(e.ctx, emulation.SetDeviceMetricsOverride, emulation.SetDeviceMetricsOverrideParams{Width: 390, Height: 844, DeviceScaleFactor: 1, Mobile: true}); err != nil {
+		e.t.Fatal(err)
+	}
+}
+
+// On a phone the page fits the screen, the cards are in a menu, targets are
+// big enough to touch, and editing waits for a bigger screen (issue #51).
+func TestPhone(t *testing.T) {
+	e := start(t)
+	e.phone()
+	e.run(chromedp.Navigate(e.url + "/#dashboard"))
+	e.waitFor(`document.querySelectorAll('[data-part="pending"] tbody tr').length === 3`)
+	if w := eval[int](e, `document.documentElement.scrollWidth`); w > 390 {
+		t.Errorf("the page is %dpx wide on a 390px screen", w)
+	}
+	if eval[bool](e, `getComputedStyle(document.querySelector(".topbar .nav")).display !== "none"`) {
+		t.Error("the top bar's nav should give way to the menu")
+	}
+	small := eval[string](e, `[...document.querySelectorAll("button, select, input, summary")].filter(b => b.offsetParent && b.getBoundingClientRect().height < 44).map(b => b.textContent.trim() || b.getAttribute("aria-label") || b.className).slice(0, 5).join(" | ")`)
+	if small != "" {
+		t.Errorf("targets under 44px: %s", small)
+	}
+	// The menu goes to another card and closes.
+	e.run(chromedp.Click(css(".nav-menu > summary")))
+	e.waitFor(`document.querySelector(".nav-menu").open`)
+	eval[bool](e, `(() => { [...document.querySelectorAll(".nav-menu-list .nav-item")].find(b => b.textContent === "Refund Request").click(); return true })()`)
+	e.waitText(".title", "Refund Request")
+	if eval[bool](e, `document.querySelector(".nav-menu").open`) {
+		t.Error("the menu should close after choosing")
+	}
+	// ?edit on a phone says it needs a bigger screen instead.
+	e.run(chromedp.Navigate(e.url + "/?edit#dashboard"))
+	e.waitFor(`[...document.querySelectorAll(".toast-text")].some(t => t.textContent.startsWith("Editing needs a wider screen"))`)
+	if eval[bool](e, `document.body.classList.contains("edit-mode")`) {
+		t.Error("a phone should not enter edit mode")
+	}
+}
+
 func TestScriptEditor(t *testing.T) {
 	e := start(t)
 	e.run(chromedp.Navigate(e.url + "/?edit#dashboard"))

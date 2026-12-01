@@ -19,6 +19,9 @@ interface Mounted {
 export class Renderer {
   private readonly stackName = el("span", { class: "stack-name" });
   private readonly nav = el("nav", { class: "nav", "aria-label": "Cards" });
+  // On small screens the cards are in a menu instead of across the top bar.
+  private readonly menuList = el("nav", { class: "nav-menu-list", "aria-label": "Cards" });
+  private readonly menu = el("details", { class: "nav-menu" }, el("summary", { class: "btn" }, "Cards"), this.menuList);
   private readonly title = el("h1", { class: "title" });
   private readonly position = el("span", { class: "position" });
   private readonly dirty = el("span", { class: "pill", hidden: "" }, "Unsaved changes");
@@ -66,7 +69,7 @@ export class Renderer {
     );
     root.append(
       el("a", { class: "skip-link", href: "#main" }, "Skip to card"),
-      el("header", { class: "topbar" }, el("div", { class: "brand" }, el("img", { class: "logo", src: "logo.svg", alt: "", width: "22", height: "22" }), this.stackName), this.nav, this.toolbar, themeControl()),
+      el("header", { class: "topbar" }, el("div", { class: "brand" }, el("img", { class: "logo", src: "logo.svg", alt: "", width: "22", height: "22" }), this.stackName), this.nav, this.menu, this.toolbar, themeControl()),
       this.status,
       el(
         "div",
@@ -173,14 +176,18 @@ export class Renderer {
   }
 
   private renderNav(items: NavItem[]): void {
-    this.nav.replaceChildren(
-      ...items.map((item) => {
+    const buttons = () =>
+      items.map((item) => {
         const b = el("button", { type: "button", class: "nav-item" }, item.name);
         if (item.current) b.setAttribute("aria-current", "page");
-        b.addEventListener("click", () => this.send({ type: "go", card: item.id }));
+        b.addEventListener("click", () => {
+          this.menu.open = false;
+          this.send({ type: "go", card: item.id });
+        });
         return b;
-      }),
-    );
+      });
+    this.nav.replaceChildren(...buttons());
+    this.menuList.replaceChildren(...buttons());
   }
 
   private renderActions(v: View): void {
