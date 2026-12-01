@@ -732,6 +732,42 @@ func TestUploadImage(t *testing.T) {
 	e.screenshot(".inspector", "image-settings")
 }
 
+// The top bar's theme picker overrides the system's theme, and the choice
+// is remembered (issue #42).
+func TestThemeToggle(t *testing.T) {
+	e := start(t)
+	e.colorScheme("light")
+	e.run(chromedp.Navigate(e.url + "/#dashboard"))
+	e.waitFor(`!!document.querySelector(".theme-pick")`)
+	bg := func() string { return eval[string](e, `getComputedStyle(document.body).backgroundColor`) }
+	light := bg()
+	choose := func(v string) {
+		eval[bool](e, `(() => { const s = document.querySelector(".theme-pick"); s.value = "`+v+`"; s.dispatchEvent(new Event("change", {bubbles: true})); return true })()`)
+	}
+	choose("dark")
+	if got := eval[string](e, `document.documentElement.dataset.theme ?? ""`); got != "dark" || bg() == light {
+		t.Errorf("after choosing dark: data-theme %q, background %s (light was %s)", got, bg(), light)
+	}
+	// Remembered across a reload.
+	e.run(chromedp.Reload())
+	e.waitFor(`document.querySelector(".theme-pick")?.value === "dark" && document.documentElement.dataset.theme === "dark"`)
+	// System follows the system again.
+	choose("system")
+	if got := eval[bool](e, `document.documentElement.hasAttribute("data-theme")`); got || bg() != light {
+		t.Errorf("after choosing system: data-theme set %v, background %s", got, bg())
+	}
+	e.run(chromedp.Reload())
+	e.waitFor(`document.querySelector(".theme-pick")?.value === "system"`)
+	// Light wins over a dark system too.
+	e.colorScheme("dark")
+	e.waitFor(`getComputedStyle(document.body).backgroundColor !== "` + light + `"`)
+	choose("light")
+	if got := bg(); got != light {
+		t.Errorf("light on a dark system: background %s, want %s", got, light)
+	}
+	e.screenshot(".topbar", "theme-picker")
+}
+
 func TestScriptEditor(t *testing.T) {
 	e := start(t)
 	e.run(chromedp.Navigate(e.url + "/?edit#dashboard"))

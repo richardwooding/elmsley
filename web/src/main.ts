@@ -4,6 +4,7 @@
 import type { ClientMsg, ServerMsg } from "./protocol";
 import { Editor } from "./editor";
 import { Renderer } from "./render";
+import { applyTheme, chosenTheme } from "./theme";
 import { dialog, toast } from "./ui";
 
 let socket: WebSocket | null = null;
@@ -14,6 +15,7 @@ function send(m: ClientMsg): void {
   else toast("Not connected; trying again…", "error");
 }
 
+applyTheme(chosenTheme() ?? "system");
 const renderer = new Renderer(document.getElementById("app")!, send);
 const editor = new Editor(renderer, send);
 

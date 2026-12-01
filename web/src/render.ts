@@ -3,6 +3,7 @@
 
 import { mountChart } from "./chart";
 import type { ClientMsg, Direction, NavItem, PartView, View } from "./protocol";
+import { themeControl } from "./theme";
 import { el } from "./ui";
 
 type Send = (m: ClientMsg) => void;
@@ -41,7 +42,7 @@ export class Renderer {
   constructor(root: HTMLElement, private readonly send: Send) {
     root.append(
       el("a", { class: "skip-link", href: "#main" }, "Skip to card"),
-      el("header", { class: "topbar" }, el("div", { class: "brand" }, el("span", { class: "logo", "aria-hidden": "true" }), this.stackName), this.nav, this.toolbar),
+      el("header", { class: "topbar" }, el("div", { class: "brand" }, el("span", { class: "logo", "aria-hidden": "true" }), this.stackName), this.nav, this.toolbar, themeControl()),
       el(
         "div",
         { class: "layout" },

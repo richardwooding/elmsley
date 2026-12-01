@@ -28,8 +28,10 @@
   color-scheme: light;
 }
 
+/* Dark: when the system is dark and the person hasn't chosen light, or when
+   they chose dark (theme.ts sets data-theme on <html>). */
 @media (prefers-color-scheme: dark) {
-  :root {
+  :root:not([data-theme="light"]) {
     --bg: #111114;
     --surface: #18181c;
     --surface-2: #1f1f24;
@@ -54,6 +56,32 @@
     --code-num: #e8a36d;
     color-scheme: dark;
   }
+}
+
+:root[data-theme="dark"] {
+  --bg: #111114;
+  --surface: #18181c;
+  --surface-2: #1f1f24;
+  --border: #2a2a31;
+  --border-strong: #3a3a43;
+  --text: #ececf1;
+  --text-2: #a4a4b0;
+  --text-3: #8f8f9a;
+  --accent: #7c85e8;
+  --accent-text: #0e0f1a;
+  --accent-soft: #23253d;
+  --accent-ink: #8f97ee;
+  --danger: #f0675d;
+  --warn-soft: #3a2f14;
+  --warn-text: #f3c969;
+  --shadow: 0 1px 2px rgb(0 0 0 / 0.3), 0 8px 24px rgb(0 0 0 / 0.35);
+  --guide: rgb(124 133 232 / 0.08);
+  --guide-line: rgb(124 133 232 / 0.3);
+  --warn: #f3c969;
+  --code-kw: #9ea6f2;
+  --code-str: #7fcf9c;
+  --code-num: #e8a36d;
+  color-scheme: dark;
 }
 
 * { box-sizing: border-box; }
@@ -94,6 +122,7 @@ body {
 
 .nav { display: flex; gap: 4px; overflow-x: auto; flex: 1; }
 .topbar-actions { display: flex; gap: 8px; margin-left: auto; }
+.topbar .theme-pick { flex: none; height: 32px; width: auto; padding: 0 8px; font-size: 13px; }
 
 .nav-item {
   border: 0;
