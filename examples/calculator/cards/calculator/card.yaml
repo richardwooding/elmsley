@@ -1,0 +1,157 @@
+name: Calculator
+parts:
+  - id: expression
+    kind: text
+    label: ""
+    row: 1
+    col: 3
+    span: 8
+    props:
+      style: note
+      align: right
+  - id: display
+    kind: text
+    label: "Display"
+    row: 2
+    col: 3
+    span: 8
+    props:
+      style: heading
+      align: right
+  - id: key-clear
+    kind: button
+    label: "C"
+    row: 3
+    col: 3
+    span: 2
+  - id: key-sign
+    kind: button
+    label: "±"
+    row: 3
+    col: 5
+    span: 2
+  - id: key-percent
+    kind: button
+    label: "%"
+    row: 3
+    col: 7
+    span: 2
+  - id: key-divide
+    kind: button
+    label: "÷"
+    row: 3
+    col: 9
+    span: 2
+  - id: key-7
+    kind: button
+    label: "7"
+    row: 4
+    col: 3
+    span: 2
+  - id: key-8
+    kind: button
+    label: "8"
+    row: 4
+    col: 5
+    span: 2
+  - id: key-9
+    kind: button
+    label: "9"
+    row: 4
+    col: 7
+    span: 2
+  - id: key-times
+    kind: button
+    label: "×"
+    row: 4
+    col: 9
+    span: 2
+  - id: key-4
+    kind: button
+    label: "4"
+    row: 5
+    col: 3
+    span: 2
+  - id: key-5
+    kind: button
+    label: "5"
+    row: 5
+    col: 5
+    span: 2
+  - id: key-6
+    kind: button
+    label: "6"
+    row: 5
+    col: 7
+    span: 2
+  - id: key-minus
+    kind: button
+    label: "−"
+    row: 5
+    col: 9
+    span: 2
+  - id: key-1
+    kind: button
+    label: "1"
+    row: 6
+    col: 3
+    span: 2
+  - id: key-2
+    kind: button
+    label: "2"
+    row: 6
+    col: 5
+    span: 2
+  - id: key-3
+    kind: button
+    label: "3"
+    row: 6
+    col: 7
+    span: 2
+  - id: key-plus
+    kind: button
+    label: "+"
+    row: 6
+    col: 9
+    span: 2
+  - id: key-0
+    kind: button
+    label: "0"
+    row: 7
+    col: 3
+    span: 4
+  - id: key-point
+    kind: button
+    label: "."
+    row: 7
+    col: 7
+    span: 2
+  - id: key-equals
+    kind: button
+    label: "="
+    row: 7
+    col: 9
+    span: 2
+    props:
+      tone: primary
+  - id: pending
+    kind: text
+    label: "Pending number"
+    row: 8
+    col: 3
+    span: 2
+    visible: false
+  - id: operator
+    kind: text
+    label: "Pending operator"
+    row: 8
+    col: 5
+    span: 2
+    visible: false
+  - id: fresh
+    kind: text
+    label: "Next digit starts a new number"
+    row: 8
+    col: 7
+    span: 4
+    visible: false

@@ -99,7 +99,7 @@ go run ./cmd/elmsley mcp examples/refunds                      # MCP server on s
 - **Tests** are table-driven and compare exact strings: output, `file:line:col` positions, error messages.
 - **Shared fixtures:**
   - `examples/refunds`, the full example stack with seed data, `schema.sql` and a workspace template
-  - `examples/loan-desk`, a larger example (hackathon winner), and `examples/ballast-and-bounty`, a trading game (games hackathon winner). Every example stack must stay checker-clean, formatted and servable over MCP (`TestExamplesAreClean`, `TestRepoFilesAreFormatted`, `TestExamplesServe`).
+  - `examples/loan-desk`, a larger example (hackathon winner), and `examples/ballast-and-bounty`, a trading game (games hackathon winner). `examples/calculator` is the smallest stack: one card, one script. Every example stack must stay checker-clean, formatted and servable over MCP (`TestExamplesAreClean`, `TestRepoFilesAreFormatted`, `TestExamplesServe`).
   - `internal/patter/testdata/refund.pat`, the grammar §7 example
 - **Formatting is enforced:** example `.pat` files must stay canonical (`TestRepoFilesAreFormatted`).
 - **User-facing errors** are plain English, positioned as `path:line:col: message`, with "did you mean" suggestions where the checker has candidates.

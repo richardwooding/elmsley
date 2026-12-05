@@ -1,0 +1,9 @@
+name: Calculator
+description: >-
+  A pocket calculator on one card: the smallest complete Elmsley stack, with
+  every key handled by a single script.
+start: calculator
+theme:
+  accent: "#3b6fd4"
+mcp:
+  actions: [key-0, key-1, key-2, key-3, key-4, key-5, key-6, key-7, key-8, key-9, key-point, key-plus, key-minus, key-times, key-divide, key-equals, key-clear, key-sign, key-percent]

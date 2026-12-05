@@ -39,7 +39,7 @@ func TestScreenshots(t *testing.T) {
 		eval[bool](e, `(() => { const s = document.querySelector(".theme-pick"); s.value = "`+t+`"; s.dispatchEvent(new Event("change", {bubbles: true})); return true })()`)
 	}
 
-	for _, example := range []string{"refunds", "loan-desk", "ballast-and-bounty"} {
+	for _, example := range []string{"refunds", "loan-desk", "ballast-and-bounty", "calculator"} {
 		e := startExample(t, example)
 		s, err := stack.Load(e.dir)
 		if err != nil {
@@ -93,4 +93,14 @@ func TestScreenshots(t *testing.T) {
 	e.click("OK")
 	e.waitFor(`document.querySelector('[data-part="hold"] .text')?.textContent === "Hold 5 of 20"`)
 	shoot(e, "ballast-and-bounty-game-docked")
+
+	// The calculator part-way through a sum.
+	e = startExample(t, "calculator")
+	e.run(chromedp.Navigate(e.url + "/#calculator"))
+	e.waitFor(`document.querySelector('[data-part="display"] .text')?.textContent === "0"`)
+	for _, k := range []string{"1", "2", "×", "3", "+"} {
+		e.click(k)
+	}
+	e.waitFor(`document.querySelector('[data-part="expression"] .text')?.textContent === "36 +"`)
+	shoot(e, "calculator-in-use")
 }

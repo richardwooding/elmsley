@@ -57,6 +57,10 @@ islands, buying low, selling high and dodging squalls and raiders. It won an
 agent games hackathon; see [its README](examples/ballast-and-bounty/README.md).
 AI agents can play it too, with `elmsley mcp examples/ballast-and-bounty`.
 
+The smallest complete stack is `examples/calculator`: a pocket calculator on
+one card, its keys all handled by one short script. Start there to see how a
+stack fits together; see [its README](examples/calculator/README.md).
+
 With Docker, mount a stack and listen on all interfaces:
 
 ```sh
