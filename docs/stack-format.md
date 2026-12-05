@@ -192,6 +192,12 @@ When browsing, a row that only hidden parts use collapses and the rows below
 move up, so hidden parts leave no gap; rows no part uses are kept as spacing.
 Edit mode shows the full grid.
 
+On a phone (narrower than 720px) the parts stack, one per line in the order
+they are listed, except that a row of two to five buttons stays a row,
+filling the width in the same proportions (a key twice as wide stays twice as
+wide). If one of three or more buttons has a label longer than eight
+characters, they go two to a row instead.
+
 A chart's value is a list of records (`set chart "Sales" to rows`) drawn as
 one series in the accent colour, or one per field when `y` lists several, with
 a legend, a tooltip naming every series, and a table view of the same values.

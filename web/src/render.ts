@@ -137,6 +137,8 @@ export class Renderer {
 
     // Browsing, a row only hidden parts use collapses (edit mode shows them).
     const row = this.editMode ? (r: number) => r : compactRows(v.parts ?? []);
+    // On a phone parts stack, except a row of buttons, which stays a row (#59).
+    const phone = this.editMode ? new Map<string, PhonePlace>() : phoneLayout(v.parts ?? [], v.columns);
     const seen = new Set<string>();
     for (const p of v.parts ?? []) {
       seen.add(p.id);
@@ -153,6 +155,12 @@ export class Renderer {
       m.wrap.style.gridRow = `${row(p.row)} / span ${p.height}`;
       m.wrap.hidden = !p.visible && !this.editMode;
       m.wrap.classList.toggle("part-hidden", !p.visible);
+      const place = phone.get(p.id);
+      if (place) m.wrap.style.setProperty("--phone-row", String(place.row));
+      else m.wrap.style.removeProperty("--phone-row");
+      if (place?.col) m.wrap.style.setProperty("--phone-col", place.col);
+      else m.wrap.style.removeProperty("--phone-col");
+      m.wrap.classList.toggle("part-inrow", !!place?.col);
       m.update(p);
     }
     for (const [id, m] of this.parts) {
@@ -617,3 +625,54 @@ export function compactRows(parts: PartView[]): (row: number) => number {
   const dropped = [...hidden].filter((r) => !visible.has(r));
   return (row) => row - dropped.filter((r) => r < row).length;
 }
+
+/** Where a part goes on a phone: its row there and, for a button sharing a
+ *  row with others, its columns. */
+export interface PhonePlace {
+  row: number;
+  col?: string;
+}
+
+/** phoneLayout places a card's visible parts on a phone, in their order: one
+ *  per row, except that a grid row of two to five one-row buttons stays a row,
+ *  stretched to the full width in the same proportions. Buttons with long
+ *  labels go two to a row instead, so no word has to break. */
+export function phoneLayout(parts: PartView[], columns: number): Map<string, PhonePlace> {
+  const visible = parts.filter((p) => p.visible);
+  const byRow = new Map<number, PartView[]>();
+  for (const p of visible) byRow.set(p.row, [...(byRow.get(p.row) ?? []), p]);
+  const grouped = new Set<number>();
+  for (const [r, ps] of byRow) {
+    if (ps.length >= 2 && ps.length <= 5 && ps.every((p) => p.kind === "button" && p.height === 1)) grouped.add(r);
+  }
+  const out = new Map<string, PhonePlace>();
+  let next = 0;
+  for (const p of visible) {
+    if (!grouped.has(p.row)) {
+      out.set(p.id, { row: ++next });
+      continue;
+    }
+    if (out.has(p.id)) continue;
+    const ps = byRow.get(p.row)!.slice().sort((a, b) => a.col - b.col);
+    if (ps.length > 2 && Math.max(...ps.map((q) => (q.label || q.id).length)) > LONG_LABEL) {
+      // Two to a row, equal widths.
+      const half = Math.floor(columns / 2);
+      ps.forEach((q, i) => {
+        const start = i % 2 === 0 ? 1 : half + 1;
+        out.set(q.id, { row: next + 1 + Math.floor(i / 2), col: `${start} / ${i % 2 === 0 ? half + 1 : columns + 1}` });
+      });
+      next += Math.ceil(ps.length / 2);
+      continue;
+    }
+    const first = ps[0].col;
+    const width = Math.max(...ps.map((q) => q.col + q.span)) - first;
+    const at = (c: number) => Math.round(((c - first) * columns) / width) + 1;
+    next++;
+    for (const q of ps) out.set(q.id, { row: next, col: `${at(q.col)} / ${at(q.col + q.span)}` });
+  }
+  return out;
+}
+
+/** LONG_LABEL is the longest label (in characters) that fits a button a
+ *  third of a phone's width or less. */
+const LONG_LABEL = 8;

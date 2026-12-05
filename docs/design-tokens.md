@@ -28,7 +28,8 @@ these; 1–2px hairlines and borders are the exception. Card parts sit on a
 padding. A labelled field fits one row: a 12px label at line height 1.2
 (about 14px), 4px, and a `--control` (32px) input. Inputs, selects and
 buttons are all `--control` tall (44px on a phone, for touch). A table's
-border ends after its last row rather than filling its part.
+border ends after its last row rather than filling its part. On a phone parts stack in one
+column, except a row of buttons, which keeps its columns (8px apart).
 
 ## Colour
 
