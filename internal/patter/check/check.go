@@ -766,6 +766,14 @@ func (c *checker) arguments(x *ast.CallExpr, def *ast.Def) {
 
 func (c *checker) partRef(x *ast.PartRef) {
 	if x.NameExpr != nil {
+		// named takes one primary, so `card named random.pick(names)` names
+		// the card with the module itself, then calls pick on the card.
+		if id, ok := x.NameExpr.(*ast.Ident); ok && !c.defined[id.Name] {
+			if _, isModule := c.env.Modules[id.Name]; isModule {
+				c.errorf(id.Pos(), "%s is a module, not a name; put a computed name in parentheses: %s named (%s.…)", id.Name, x.Kind, id.Name)
+				return
+			}
+		}
 		c.expr(x.NameExpr)
 		k := c.kindOf(x.NameExpr)
 		if k.name != "" && k.name != "text" && k.name != "number" {

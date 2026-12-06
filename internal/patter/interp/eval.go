@@ -642,6 +642,9 @@ func (fr *frame) part(ctx context.Context, x *ast.PartRef) (Object, error) {
 		case Number:
 			name = FormatText(v)
 		default:
+			if v.TypeName() == "module" {
+				return nil, fr.errorf(x.NameExpr.Pos(), "a %s's name must be text, got a module; put a computed name in parentheses: %s named (…)", x.Kind, x.Kind)
+			}
 			return nil, fr.errorf(x.NameExpr.Pos(), "a %s's name must be text, got %s", x.Kind, v.TypeName())
 		}
 	}

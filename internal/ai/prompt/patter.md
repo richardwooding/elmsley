@@ -62,7 +62,9 @@ email.send(to: x)             -- library calls: name(args), named args with labe
 - Parts: `field "Label"`, `button "Label"`, `table "Label"`, `text`, `image`,
   `chart`, `embed`, `audio`, `video` - by label or ID, on the current card or its background. Also
   `card "Name"`, `background "Name"`. A name computed at run time takes `named`:
-  `set button named ("cell-" & n).label to "X"`, `go to card named place`.
+  `set button named ("cell-" & n).label to "X"`, `go to card named place`. `named` takes one value: a
+  variable, or anything else in parentheses (`go to card named (random.pick(names))`); without them
+  `card named random.pick(names)` names the card with the module `random`.
 - Data:
   - `query "background-id" where status is "open" order by createdAt desc limit 10 offset 0`
     - bare names in `where`/`order by` are the background's fields.

@@ -84,6 +84,8 @@ func TestDiagnostics(t *testing.T) {
 		{"constant computed name", `  set button named ("Aprove").visible to false`, []string{`2:7: error: no button "Aprove" on this card or background; did you mean "Approve"?`}},
 		{"computed name is not checked", "  set n to \"Ap\" & \"prove\"\n  notify button named n\n  notify button named (\"x\" & n)", nil},
 		{"computed name must be text", `  notify button named [1]`, []string{`2:23: error: a button's name must be text, not a list`}},
+		{"computed name from a module call", `  go to card named email.send(to: "a")`, []string{`2:20: error: email is a module, not a name; put a computed name in parentheses: card named (email.…)`}},
+		{"computed name in parentheses", `  go to card named (email.send(to: "a"))`, nil},
 		{"computed name uses variables", `  notify button named nope`, []string{`2:23: error: nope is not set`}},
 		{"unknown card", `  go to card "Dashbord"`, []string{`2:9: error: no card "Dashbord" in this stack; did you mean "Dashboard"?`}},
 		{"unknown background object", `  send x to background "Nope"`, []string{`2:13: error: no background "Nope" in this stack`}},
