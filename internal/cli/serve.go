@@ -19,6 +19,7 @@ import (
 	"github.com/richardwooding/elmsley/internal/edit"
 	"github.com/richardwooding/elmsley/internal/mcp"
 	"github.com/richardwooding/elmsley/internal/patter/interp"
+	"github.com/richardwooding/elmsley/internal/render"
 	"github.com/richardwooding/elmsley/internal/runtime"
 	"github.com/richardwooding/elmsley/internal/server"
 	"github.com/richardwooding/elmsley/web"
@@ -80,6 +81,13 @@ func serveCmd(ctx context.Context, args []string, stdout, stderr io.Writer) int 
 		}}
 		if ws != nil && ws.AI != nil {
 			cfg.Model, cfg.APIKey = ws.AI.Model, ws.AI.APIKey
+		}
+		if *editable {
+			// The authoring agent looks at the cards it lays out, when Chrome
+			// is installed here.
+			look := render.New()
+			defer look.Close()
+			cfg.Renderer = look
 		}
 		model = ai.New(cfg)
 		rt.AI = model

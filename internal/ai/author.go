@@ -3,6 +3,7 @@ package ai
 import (
 	"bytes"
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -45,6 +46,13 @@ How to work:
   change before anything is saved, so make the whole change they asked for, and nothing they did not.
 - Keep to the stack's existing style: reuse its backgrounds, fields and naming; place new parts on the
   grid without overlapping existing ones (rows below the last part are free).
+- Lay cards out for people to read. A card is a 12-column grid of rows at least 52px tall; a row grows
+  to fit long text in it, pushing the rows below down. Give long text (a list, instructions) its own text
+  part with room for it: a height of about one row for every two lines at its width. Keep columns aligned
+  and widths consistent, and group parts under heading text parts.
+- When the look_at_card tool is offered, look at every card you lay out or change, as it will appear,
+  and on a phone (phone: true) when parts sit side by side. Fix overlapping or crowded parts, ragged
+  alignment and anything hard to read, then look again; two or three looks per card are usually enough.
 - Write Patter exactly as described in the reference below. After writing scripts, call check and fix
   every error it reports. Warnings deserve a look too.
 - Schema changes (fields, bindings, sources) change the stack, not the database or API behind it. If you
@@ -125,6 +133,12 @@ func (c *Client) Author(ctx context.Context, dir, request string, focus Focus, o
 		fmt.Sprintf("Request: %s\n\n%s\n\nThe stack now:\n%s", request, focusText, intro),
 	))}
 
+	tools := authorTools
+	look := c.renderer != nil && c.renderer.Available(ctx)
+	if look {
+		tools = append(append([]anthropic.BetaToolUnionParam(nil), authorTools...), lookTool)
+	}
+
 	for turn := 0; turn < maxTurns; turn++ {
 		msg, err := c.stream(ctx, anthropic.BetaMessageNewParams{
 			MaxTokens: 64000, // per turn
@@ -132,7 +146,7 @@ func (c *Client) Author(ctx context.Context, dir, request string, focus Focus, o
 				Text:         authorSystem + patterReference,
 				CacheControl: anthropic.NewBetaCacheControlEphemeralParam(),
 			}},
-			Tools:        authorTools,
+			Tools:        tools,
 			Messages:     messages,
 			OutputConfig: anthropic.BetaOutputConfigParam{Effort: anthropic.BetaOutputConfigEffortHigh},
 		}, &usage, onText)
@@ -145,6 +159,10 @@ func (c *Client) Author(ctx context.Context, dir, request string, focus Focus, o
 		for _, block := range msg.Content {
 			use, ok := block.AsAny().(anthropic.BetaToolUseBlock)
 			if !ok {
+				continue
+			}
+			if use.Name == "look_at_card" && look {
+				results = append(results, c.look(ctx, w, use.ID, []byte(use.JSON.Input.Raw()), step))
 				continue
 			}
 			out, isErr := w.run(use.Name, []byte(use.JSON.Input.Raw()), step)
@@ -303,6 +321,46 @@ func findPart(parts []*stack.Part, id string) *stack.Part {
 	return nil
 }
 
+// look draws a card of the working copy and returns it as a tool result
+// holding the picture.
+func (c *Client) look(ctx context.Context, w *workingCopy, id string, input []byte, step func(string)) anthropic.BetaContentBlockParamUnion {
+	var in struct {
+		Card  string `json:"card"`
+		Phone bool   `json:"phone"`
+	}
+	if err := decodeStrict(input, &in); err != nil {
+		return anthropic.NewBetaToolResultBlock(id, "bad input: "+err.Error(), true)
+	}
+	name := in.Card
+	if card := w.s.Card(in.Card); card != nil {
+		name = card.Name
+	} else if bg := w.s.Background(in.Card); bg != nil {
+		name = bg.Name
+	}
+	where := "at desktop width (1280px)"
+	if in.Phone {
+		where = "on a phone (390px)"
+	}
+	data, mediaType, err := c.renderer.Card(ctx, w.s, in.Card, in.Phone)
+	if err != nil {
+		return anthropic.NewBetaToolResultBlock(id, err.Error(), true)
+	}
+	if in.Phone {
+		step("Looked at " + name + " on a phone")
+	} else {
+		step("Looked at " + name)
+	}
+	return anthropic.BetaContentBlockParamUnion{OfToolResult: &anthropic.BetaToolResultBlockParam{
+		ToolUseID: id,
+		Content: []anthropic.BetaToolResultBlockParamContentUnion{
+			{OfText: &anthropic.BetaTextBlockParam{Text: fmt.Sprintf("%s %s, with the stack's sample data:", name, where)}},
+			{OfImage: &anthropic.BetaImageBlockParam{Source: anthropic.BetaImageBlockParamSourceUnion{
+				OfBase64: &anthropic.BetaBase64ImageSourceParam{Data: base64.StdEncoding.EncodeToString(data), MediaType: anthropic.BetaBase64ImageSourceMediaType(mediaType)},
+			}}},
+		},
+	}}
+}
+
 // ---------------------------------------------------------------------------
 // Tools
 
@@ -339,6 +397,12 @@ func tool(name, desc string, strict bool, props map[string]any, required ...stri
 		},
 	}}
 }
+
+// lookTool is offered when the client has a renderer that works here.
+var lookTool = tool("look_at_card", "See a card of the working copy as people will: a picture of it drawn in a browser with the stack's sample data. card is a card ID, or a bound background's ID for its first record; phone draws it at a phone's width.", true, map[string]any{
+	"card":  map[string]any{"type": "string", "description": "Card ID, or a bound background's ID"},
+	"phone": map[string]any{"type": "boolean", "description": "Draw it at a phone's width (390px) instead of a desktop's"},
+}, "card", "phone")
 
 var authorTools = []anthropic.BetaToolUnionParam{
 	tool("describe_stack", "Describe the working copy of the stack: cards, backgrounds with their fields and parts, sources.", true, map[string]any{}),

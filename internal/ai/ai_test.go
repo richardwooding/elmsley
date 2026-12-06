@@ -3,6 +3,7 @@ package ai
 import (
 	"context"
 	"encoding/json"
+	"github.com/anthropics/anthropic-sdk-go/v2"
 	"io"
 	"io/fs"
 	"net/http"
@@ -594,7 +595,7 @@ func TestStrictToolsOptionalLimit(t *testing.T) {
 		return n
 	}
 	total := 0
-	for _, tl := range authorTools {
+	for _, tl := range append(append([]anthropic.BetaToolUnionParam(nil), authorTools...), lookTool) {
 		var decoded struct {
 			Name        string         `json:"name"`
 			Strict      bool           `json:"strict"`

@@ -18,6 +18,8 @@ import (
 
 	"github.com/anthropics/anthropic-sdk-go/v2"
 	"github.com/anthropics/anthropic-sdk-go/v2/option"
+
+	"github.com/richardwooding/elmsley/internal/stack"
 )
 
 // DefaultModel is used when the workspace names none.
@@ -35,13 +37,27 @@ type Config struct {
 	// "author", "explain", "fix" or "ask ai") with what it used, even if
 	// it failed. It may be called concurrently.
 	OnUsage func(feature string, u Usage)
+	// Renderer, if set and available, lets the authoring agent look at the
+	// cards it lays out (see package render).
+	Renderer Renderer
+}
+
+// Renderer draws a card of a stack as people see it.
+type Renderer interface {
+	// Available reports whether cards can be drawn here.
+	Available(ctx context.Context) bool
+	// Card draws the card or bound background (its first record) with the
+	// given ID, at desktop width or a phone's, returning the image and its
+	// media type.
+	Card(ctx context.Context, s *stack.Stack, id string, phone bool) ([]byte, string, error)
 }
 
 // Client calls Claude for Elmsley's AI features. It is safe for concurrent use.
 type Client struct {
-	api     anthropic.Client
-	model   string
-	onUsage func(string, Usage)
+	api      anthropic.Client
+	model    string
+	onUsage  func(string, Usage)
+	renderer Renderer
 }
 
 // New returns a client.
@@ -57,7 +73,7 @@ func New(cfg Config) *Client {
 	if model == "" {
 		model = DefaultModel
 	}
-	return &Client{api: anthropic.NewClient(opts...), model: model, onUsage: cfg.OnUsage}
+	return &Client{api: anthropic.NewClient(opts...), model: model, onUsage: cfg.OnUsage, renderer: cfg.Renderer}
 }
 
 // Model returns the model the client uses.

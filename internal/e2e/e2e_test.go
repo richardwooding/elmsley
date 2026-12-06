@@ -264,7 +264,7 @@ func (e *env) gridSteps() (float64, float64) {
 	steps := eval[[]float64](e, `(() => {
 		const g = [...document.querySelectorAll(".guide")].sort((a, b) => a.getBoundingClientRect().x - b.getBoundingClientRect().x);
 		const cs = getComputedStyle(document.querySelector(".grid"));
-		return [g[1].getBoundingClientRect().x - g[0].getBoundingClientRect().x, parseFloat(cs.gridAutoRows) + parseFloat(cs.rowGap)];
+		return [g[1].getBoundingClientRect().x - g[0].getBoundingClientRect().x, parseFloat(cs.getPropertyValue("--row")) + parseFloat(cs.rowGap)];
 	})()`)
 	return steps[0], steps[1]
 }

@@ -24,7 +24,7 @@ text is 14px at 1.45 line height.
 A 4px grid: `--sp-1` 4px, `--sp-2` 8px, `--sp-3` 12px, `--sp-4` 16px,
 `--sp-5` 20px, `--sp-6` 24px, `--sp-7` 32px. Gaps, padding and margins use
 these; 1–2px hairlines and borders are the exception. Card parts sit on a
-12-column grid of `--row` (52px) rows with 8px by 12px gutters and 16px of
+12-column grid of rows at least `--row` (52px) tall (they grow to fit text) with 8px by 12px gutters and 16px of
 padding. A labelled field fits one row: a 12px label at line height 1.2
 (about 14px), 4px, and a `--control` (32px) input. Inputs, selects and
 buttons are all `--control` tall (44px on a phone, for touch). A table's

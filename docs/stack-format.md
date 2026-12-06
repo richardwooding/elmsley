@@ -188,6 +188,13 @@ A text part one row tall lines up with the buttons and fields beside it; a
 taller one starts at the top of its area. It shows its value, or its label
 while the value is empty.
 
+Rows are at least 52px tall and grow to fit the text in them: a long text
+pushes the parts below it down rather than covering them. Give long text (a
+list, instructions) a `height` with room for it, about one row for every two
+lines at its width, to keep the layout steady. Tables, charts, embeds,
+pictures, audio and video never grow a row; they fill the area they are
+given.
+
 When browsing, a row that only hidden parts use collapses and the rows below
 move up, so hidden parts leave no gap; rows no part uses are kept as spacing.
 Edit mode shows the full grid.

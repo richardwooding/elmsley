@@ -349,7 +349,8 @@ export class Editor {
     const rowGap = parseFloat(cs.rowGap) || 0;
     const width = this.r.grid.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight);
     const colWidth = (width - colGap * (columns - 1)) / columns;
-    const rowHeight = parseFloat(cs.gridAutoRows) || 64;
+    // Rows are at least --row tall (taller where text needs it): steps use the minimum.
+    const rowHeight = parseFloat(cs.getPropertyValue("--row")) || 52;
     return { stepX: colWidth + colGap, stepY: rowHeight + rowGap };
   }
 

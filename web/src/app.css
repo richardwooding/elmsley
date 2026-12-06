@@ -233,7 +233,9 @@ body {
 .grid {
   display: grid;
   grid-template-columns: repeat(var(--columns, 12), minmax(0, 1fr));
-  grid-auto-rows: var(--row);
+  /* A row is --row tall, or taller when text in it needs more, so long text
+     pushes the parts below down instead of covering them. */
+  grid-auto-rows: minmax(var(--row), auto);
   gap: var(--sp-2) var(--sp-3);
   padding: var(--sp-4);
   background: var(--surface);
@@ -273,6 +275,9 @@ body {
 .btn-danger-fill:hover:not(:disabled) { background: var(--danger-fill); filter: brightness(1.08); }
 
 .part { display: flex; flex-direction: column; min-width: 0; }
+/* Only text and fields may grow a row: these fill the area their rows give
+   them, whatever their content's own size. */
+.part-table, .part-chart, .part-embed, .part-image, .part-video, .part-audio { contain: size; }
 
 .field-label { font-size: var(--fs-sm); line-height: 1.2; font-weight: 500; color: var(--text-2); margin-bottom: var(--sp-1); }
 
@@ -294,14 +299,18 @@ body {
 .part-check .field-label { display: flex; align-items: center; gap: var(--sp-2); font-size: var(--fs-base); color: var(--text); margin: 0; }
 .checkbox { width: 16px; height: 16px; accent-color: var(--accent); }
 
-.part-button { justify-content: flex-end; }
+/* Buttons, like one-row text, sit where a control sits in a --row tall row
+   (below a field's label), and stay there when text elsewhere in the row
+   makes it taller. */
+.part-button { padding-top: calc(var(--row) - var(--control)); }
 .part-btn { width: 100%; height: var(--control); }
 
-/* A one-row text part lines up with the controls beside it: at the foot of
-   its cell, centred on a control's height. A taller one starts at the top. */
-.part-text { justify-content: flex-end; }
-.part-text.part-tall { justify-content: flex-start; }
-.text { margin: 0; color: var(--text); min-height: var(--control); display: flex; align-items: center; overflow-wrap: break-word; }
+/* A one-row text part lines up with the controls beside it: where a control
+   sits, centred on its height, until its own words need more room. A taller
+   one starts at the top. */
+.part-text { padding-top: calc(var(--row) - var(--control)); }
+.part-text.part-tall { padding-top: 0; }
+.text { margin: 0; color: var(--text); min-height: var(--control); display: flex; align-items: center; overflow-wrap: break-word; white-space: pre-line; }
 .part-tall .text { align-items: flex-start; min-height: 0; }
 .text-align-center { justify-content: center; text-align: center; }
 .text-align-right { justify-content: flex-end; text-align: right; }
@@ -752,6 +761,8 @@ video.media { flex: 1; height: 100%; background: #000; object-fit: contain; }
   .table th .sort { display: flex; width: 100%; min-height: 44px; padding: 0 var(--sp-3); box-sizing: border-box; }
   .chart-toggle { min-height: 44px; padding: 0 var(--sp-3); }
   .part { grid-column: var(--phone-col, 1 / -1) !important; grid-row: var(--phone-row, auto) !important; }
+  .part-table, .part-chart, .part-embed, .part-image, .part-video, .part-audio { contain: none; }
+  .part-button, .part-text { padding-top: 0; }
   .part-inrow .part-btn { height: auto; padding: var(--sp-1) var(--sp-2); white-space: normal; line-height: 1.2; overflow-wrap: break-word; }
   .part-table .table-scroll { max-height: 320px; }
   .part-chart, .part-embed { min-height: 280px; }
