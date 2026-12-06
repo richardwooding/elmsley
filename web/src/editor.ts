@@ -48,6 +48,11 @@ export class Editor {
   // The AI panel's state lives here, as the inspector is rebuilt often.
   private aiDraft = "";
   private aiRunning = false;
+  /** While the AI works (and its proposal is reviewed) the canvas shows its
+   *  working copy; the stack's own latest view waits in realView. */
+  private previewing = false;
+  private realView: View | null = null;
+  private justBuilt: string[] = [];
   private aiSteps: { text: string; note: boolean }[] = []; // steps, and the agent's notes between them
   private aiNoteEl: HTMLElement | null = null; // the note being written, updated in place
   private aiProposal: Proposal | null = null;
@@ -100,7 +105,8 @@ export class Editor {
     this.inspectorKey = ""; // rebuild
     this.afterOwnEdit = true;
     this.openScript?.showDiagnostics(this.diagnostics);
-    if (this.r.view) this.renderInspector(this.r.view);
+    const iv = this.inspectorView();
+    if (iv) this.renderInspector(iv);
   }
 
   onAIStep(message: string): void {
@@ -129,7 +135,44 @@ export class Editor {
     this.aiRunning = false;
     this.aiProposal = p;
     if (p) this.aiSteps = [];
+    // The preview stays up while a proposal is reviewed, and ends with it.
+    if (!p) this.endPreview();
     this.refreshInspector();
+  }
+
+  /** onAIPreview shows the AI's working copy after one of its edits, with
+   *  the parts it just touched highlighted. */
+  onAIPreview(view: View, changed: string[]): void {
+    if (!this.previewing) {
+      this.previewing = true;
+      this.realView = this.r.view;
+      this.r.setPreview(true);
+    }
+    this.justBuilt = changed;
+    this.r.render(view);
+  }
+
+  /** holdView keeps the stack's own view while the preview is up, and says
+   *  whether it did. */
+  holdView(v: View): boolean {
+    if (!this.previewing) return false;
+    this.realView = v;
+    return true;
+  }
+
+  /** endPreview goes back to the stack itself. */
+  endPreview(): void {
+    if (!this.previewing) return;
+    this.previewing = false;
+    this.justBuilt = [];
+    this.r.setPreview(false);
+    if (this.realView) this.r.render(this.realView);
+    this.realView = null;
+  }
+
+  /** inspectorView is what the inspector describes: the stack, never the preview. */
+  private inspectorView(): View | null {
+    return this.previewing ? this.realView : this.r.view;
   }
 
   onAIResult(r: AIResult): void {
@@ -162,6 +205,7 @@ export class Editor {
     }
     if (this.aiRunning) {
       this.aiRunning = false;
+      this.endPreview();
       this.refreshInspector();
     }
     this.openScript?.showAIResult(null);
@@ -170,7 +214,8 @@ export class Editor {
   private refreshInspector(): void {
     this.inspectorKey = "";
     this.inspectorFor = "";
-    if (this.r.view && this.state.editing) this.renderInspector(this.r.view);
+    const v = this.inspectorView();
+    if (v && this.state.editing) this.renderInspector(v);
   }
 
   onScript(s: { path: string; text: string }): void {
@@ -221,6 +266,21 @@ export class Editor {
     this.renderToolbar();
     const grid = this.r.grid;
     grid.querySelectorAll(".guide").forEach((g) => g.remove());
+    if (this.previewing) {
+      // The AI's working copy: shown as people will see it, the new parts lit.
+      for (const p of v.parts ?? []) this.r.element(p.id)?.querySelector(".edit-overlay")?.remove();
+      for (const id of this.justBuilt) {
+        const wrap = this.r.element(id);
+        if (!wrap) continue;
+        wrap.classList.remove("just-built");
+        void wrap.offsetWidth; // restart the animation for a part touched again
+        wrap.classList.add("just-built");
+        // The part and its glow end together; either ending clears it.
+        wrap.addEventListener("animationend", () => wrap.classList.remove("just-built"), { once: true });
+      }
+      this.justBuilt = [];
+      return;
+    }
     if (!this.state.editing) {
       for (const p of v.parts ?? []) {
         const wrap = this.r.element(p.id);
@@ -278,7 +338,8 @@ export class Editor {
       // its next focus event, such as the window coming back to the front.
       if (p.id !== id && overlay && document.activeElement === overlay) overlay.blur();
     }
-    if (this.r.view) this.renderInspector(this.r.view);
+    const iv = this.inspectorView();
+    if (iv) this.renderInspector(iv);
   }
 
   private update(p: PartView, set: PartChanges): void {
@@ -849,7 +910,7 @@ export class Editor {
   private sourcesPanel(v: View): HTMLElement[] {
     const out: HTMLElement[] = [el("h3", { class: "insp-sub" }, "Data sources")];
     const sources = v.sources ?? [];
-    if (sources.length === 0) out.push(el("p", { class: "insp-note" }, "None yet. Connection details go in elmsley.yaml."));
+    if (sources.length === 0) out.push(el("p", { class: "insp-note" }, "None yet. A sqlite source keeps records in a file beside the stack and needs no setup; postgres and rest connection details go in elmsley.yaml."));
     const list = el("ul", { class: "source-list" });
     for (const s of sources) {
       const del = el("button", { type: "button", class: "btn btn-link", "aria-label": `Remove source ${s.name}`, "data-key": `source:${s.name}` }, "Remove");
@@ -862,7 +923,13 @@ export class Editor {
     if (sources.length > 0) out.push(list);
     const name = this.draft(el("input", { class: "input", type: "text", placeholder: "billing-db", "aria-label": "New source name" }), "source-add:name");
     const kind = this.draft(
-      el("select", { class: "input", "aria-label": "New source kind" }, el("option", { value: "postgres" }, "postgres"), el("option", { value: "rest" }, "rest")),
+      el(
+        "select",
+        { class: "input", "aria-label": "New source kind" },
+        el("option", { value: "sqlite" }, "sqlite"),
+        el("option", { value: "postgres" }, "postgres"),
+        el("option", { value: "rest" }, "rest"),
+      ),
       "source-add:kind",
     );
     const add = el("button", { type: "button", class: "btn" }, "Add");

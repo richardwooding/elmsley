@@ -54,12 +54,12 @@ func columns(bg *stack.Background) string {
 
 // List returns bg's records matching q, in q's order (key order without q).
 func (d *DB) List(ctx context.Context, bg *stack.Background, q *interp.Query) (*interp.List, error) {
-	b := &sqlBuilder{}
+	b := newBuilder()
 	sql := "SELECT " + columns(bg) + " FROM " + ident(bg.Table)
 	var order string
 	if q != nil {
 		if q.Where != nil {
-			cond, err := compileWhere(b, q.Where, bg, q.Eval)
+			cond, err := b.Where(q.Where, bg, q.Eval)
 			if err != nil {
 				return nil, err
 			}
@@ -82,10 +82,10 @@ func (d *DB) List(ctx context.Context, bg *stack.Background, q *interp.Query) (*
 			if !ok || n < 0 || float64(n) != float64(int64(n)) {
 				return nil, fmt.Errorf("query %s must be a whole number of at least 0, got %s", strings.ToLower(clause.word), interp.FormatText(clause.v))
 			}
-			sql += " " + clause.word + " " + b.param(int64(n))
+			sql += " " + clause.word + " " + b.Param(int64(n))
 		}
 	}
-	return d.records(ctx, bg, sql, b.args)
+	return d.records(ctx, bg, sql, b.Args)
 }
 
 // Get returns the record with the given key, or nil.

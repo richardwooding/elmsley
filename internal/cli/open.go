@@ -5,12 +5,16 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
+	"path/filepath"
 	"time"
 
 	"github.com/richardwooding/elmsley/internal/data"
+	"github.com/richardwooding/elmsley/internal/data/sqlite"
 	"github.com/richardwooding/elmsley/internal/email"
 	"github.com/richardwooding/elmsley/internal/patter/check"
+	"github.com/richardwooding/elmsley/internal/patter/interp"
 	"github.com/richardwooding/elmsley/internal/patter/stdlib"
 	"github.com/richardwooding/elmsley/internal/runtime"
 	"github.com/richardwooding/elmsley/internal/stack"
@@ -40,11 +44,15 @@ func mailer(ws *workspace.Workspace, log io.Writer) (m stdlib.Mailer, note strin
 	return &email.Log{W: log}, "email logged, not sent"
 }
 
+// dataHelp describes --data for serve and mcp.
+const dataHelp = "where records come from: seed (the stack's seed/ files, then kept in .elmsley/data.db in the stack), memory (the seed files, held in memory and lost on exit), live (the workspace's sources), or auto (live if the workspace file exists, otherwise seed)"
+
 // openStack loads and checks a stack, reads the workspace if there is one,
-// and connects its data as dataMode says (seed, live or auto). Problems are
-// written to report (stack and schema diagnostics) or stderr; on failure it
-// returns nil and the exit code.
-func openStack(ctx context.Context, cmd, dir, wsPath, dataMode, env string, report, stderr io.Writer) (*opened, int) {
+// and connects its data as dataMode says (seed, memory, live or auto);
+// resetData starts seed data afresh. Problems are written to report (stack
+// and schema diagnostics) or stderr; on failure it returns nil and the exit
+// code.
+func openStack(ctx context.Context, cmd, dir, wsPath, dataMode, env string, resetData bool, report, stderr io.Writer) (*opened, int) {
 	s, err := stack.Load(dir)
 	if err != nil {
 		var errs stack.Errors
@@ -84,6 +92,13 @@ func openStack(ctx context.Context, cmd, dir, wsPath, dataMode, env string, repo
 	}
 	switch mode {
 	case "seed":
+		db, path, err := localData(dir, resetData)
+		if err != nil {
+			fmt.Fprintf(stderr, "elmsley %s: %v\n", cmd, err)
+			return nil, exitError
+		}
+		o.store, o.sources, o.note, o.close = db, &localSources{db: db, stack: func() *stack.Stack { return s }}, "data in "+path, func() { db.Close() }
+	case "memory":
 		o.store, o.note = runtime.NewMemStore(s), "seed data in memory"
 	case "live":
 		connectCtx, cancel := context.WithTimeout(ctx, 15*time.Second)
@@ -110,8 +125,67 @@ func openStack(ctx context.Context, cmd, dir, wsPath, dataMode, env string, repo
 		}
 		o.store, o.sources, o.close = conns, conns, func() { conns.Close() }
 	default:
-		fmt.Fprintf(stderr, "elmsley %s: --data must be seed, live or auto\n", cmd)
+		fmt.Fprintf(stderr, "elmsley %s: --data must be seed, memory, live or auto\n", cmd)
 		return nil, exitUsage
 	}
 	return o, exitOK
+}
+
+// localSources answer scripts' `sql` against the stack's sqlite sources
+// from its local data; postgres and rest sources need --data live. stack
+// is the running stack, which edits replace (a source the editor or the AI
+// adds must count at once).
+type localSources struct {
+	db    *sqlite.DB
+	stack func() *stack.Stack
+}
+
+// attach gives rt the stack's data sources, following rt's current stack.
+func (o *opened) attach(rt *runtime.Runtime) {
+	rt.Sources = o.sources
+	if l, ok := o.sources.(*localSources); ok {
+		l.stack = rt.Stack
+	}
+}
+
+func (l *localSources) SQL(ctx context.Context, source, query string, args []interp.Value) (*interp.List, error) {
+	if src := l.stack().Sources[source]; src == nil || src.Kind != stack.SQLite {
+		return nil, fmt.Errorf("sql: %q is not a sqlite source; postgres sources need --data live", source)
+	}
+	return l.db.SQL(ctx, query, args)
+}
+
+func (l *localSources) Request(context.Context, string, string, string, interp.Value) (interp.Value, error) {
+	return nil, errors.New("request needs live data sources; run with --data live")
+}
+
+// localData opens the stack's local data, .elmsley/data.db in its
+// directory: made from the seed files the first time, then kept. The folder
+// tells git to ignore it, and it is never exported (only the files the
+// stack format owns are). reset deletes it first, to start from the seed
+// files again.
+func localData(dir string, reset bool) (*sqlite.DB, string, error) {
+	folder := filepath.Join(dir, ".elmsley")
+	if err := os.MkdirAll(folder, 0o755); err != nil {
+		return nil, "", err
+	}
+	ignore := filepath.Join(folder, ".gitignore")
+	if _, err := os.Stat(ignore); errors.Is(err, fs.ErrNotExist) {
+		if err := os.WriteFile(ignore, []byte("# Elmsley's local data for this stack; not part of it.\n*\n"), 0o644); err != nil {
+			return nil, "", err
+		}
+	}
+	path := data.LocalPath(dir)
+	if reset {
+		for _, suffix := range []string{"", "-wal", "-shm"} {
+			if err := os.Remove(path + suffix); err != nil && !errors.Is(err, fs.ErrNotExist) {
+				return nil, "", err
+			}
+		}
+	}
+	db, err := sqlite.Open(path)
+	if err != nil {
+		return nil, "", err
+	}
+	return db, path, nil
 }

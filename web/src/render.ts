@@ -31,6 +31,12 @@ export class Renderer {
   readonly side = el("aside", { class: "inspector", hidden: "", "aria-label": "Inspector" });
   private readonly empty = el("div", { class: "empty", hidden: "" });
   private readonly status = el("div", { class: "status", role: "status", hidden: "" });
+  private readonly previewBanner = el(
+    "div",
+    { class: "preview-banner", role: "status", hidden: "" },
+    el("span", { class: "preview-dot", "aria-hidden": "true" }),
+    "AI preview · not saved yet",
+  );
   private readonly main = el("main", { class: "main", id: "main", tabindex: "-1" });
   // Announces moving to another card or record to screen readers.
   private readonly announcer = el("div", { class: "sr-only", role: "status", "aria-live": "polite" });
@@ -46,6 +52,7 @@ export class Renderer {
 
   constructor(root: HTMLElement, private readonly send: Send) {
     this.main.append(
+      this.previewBanner,
       el("section", { class: "card-head" }, el("div", { class: "heading" }, this.title, this.position, this.dirty), this.actions),
       this.empty,
       this.grid,
@@ -88,6 +95,17 @@ export class Renderer {
     this.side.inert = !connected;
     document.body.classList.toggle("disconnected", !connected);
     this.setStatus(connected ? "" : "Connection lost. Reconnecting… The card will come back as it was.");
+  }
+
+  /** setPreview shows the AI's working copy instead of the stack: the card
+   *  and the way to other cards can't be used, and a banner says so. */
+  setPreview(on: boolean): void {
+    this.previewBanner.hidden = !on;
+    this.grid.inert = on;
+    this.actions.inert = on;
+    this.nav.inert = on;
+    this.menu.inert = on;
+    document.body.classList.toggle("previewing", on);
   }
 
   setStatus(text: string): void {

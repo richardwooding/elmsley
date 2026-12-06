@@ -24,6 +24,13 @@ sources:
 ai:
   model: claude-opus-5-5
   api_key: ${ANTHROPIC_API_KEY}
+  # web: false                           # the AI panel searches the web unless this says not
+  # mcp_servers:                         # MCP servers the AI panel may use (docs/ai.md)
+  #   - name: github
+  #     url: https://example.com/mcp
+  #     token: ${GITHUB_MCP_TOKEN}
+  #   - name: files
+  #     command: [npx, -y, "@modelcontextprotocol/server-filesystem", /srv/files]
 # Optional: email.send. Without this section messages are logged, not sent.
 # Any provider's SMTP relay works (SES, SendGrid, Postmark, Mailgun, ...);
 # for local testing, Mailpit (port 1025, tls: none) catches everything.

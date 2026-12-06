@@ -46,6 +46,8 @@ type BackgroundSummary struct {
 	Parts     []PartSummary  `json:"parts"`
 	HasScript bool           `json:"hasScript"`
 	Columns   int            `json:"columns"`
+	// SampleRecords counts its seed records (setSeed replaces them).
+	SampleRecords int `json:"sampleRecords,omitempty"`
 }
 
 // FieldSummary describes one field.
@@ -97,7 +99,7 @@ func Describe(s *stack.Stack) StackSummary {
 		}
 	}
 	for _, b := range s.Backgrounds {
-		bs := BackgroundSummary{ID: b.ID, Name: b.Name, Source: b.Source, Table: b.Table, Path: b.Path, Key: b.Key, Fields: []FieldSummary{}, Parts: parts(b.Parts), HasScript: b.Script != nil, Columns: b.Layout.ColumnCount()}
+		bs := BackgroundSummary{ID: b.ID, Name: b.Name, Source: b.Source, Table: b.Table, Path: b.Path, Key: b.Key, Fields: []FieldSummary{}, Parts: parts(b.Parts), HasScript: b.Script != nil, Columns: b.Layout.ColumnCount(), SampleRecords: len(b.Seed)}
 		for _, f := range b.Fields {
 			bs.Fields = append(bs.Fields, FieldSummary{Name: f.Name, Type: f.Type, Label: f.Label, Enum: f.Enum, Required: f.Required, Multiline: f.Multiline})
 		}

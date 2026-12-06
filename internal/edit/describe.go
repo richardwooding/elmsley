@@ -78,6 +78,28 @@ func Describe(op Op) string {
 		return fmt.Sprintf("Rename card %s to %q", op.Card, op.Name)
 	case "deleteCard":
 		return "Delete card " + op.Card
+	case "addBackground":
+		name := op.Background
+		if c := op.BackgroundSet; c != nil && c.Name != nil {
+			name = *c.Name
+		}
+		desc := fmt.Sprintf("Add background %s", name)
+		var about []string
+		if c := op.BackgroundSet; c != nil && c.Source != nil && *c.Source != "" {
+			about = append(about, "source "+*c.Source)
+			if c.Table != nil && *c.Table != "" {
+				about = append(about, "table "+*c.Table)
+			}
+		}
+		about = append(about, fmt.Sprintf("%d %s", len(op.Fields), plural(len(op.Fields), "field", "fields")))
+		return desc + " (" + strings.Join(about, ", ") + ")"
+	case "deleteBackground":
+		return "Delete background " + op.Background
+	case "setSeed":
+		if len(op.Records) == 0 {
+			return "Remove the sample records of background " + op.Background
+		}
+		return fmt.Sprintf("Set %d sample %s for background %s", len(op.Records), plural(len(op.Records), "record", "records"), op.Background)
 	case "addField":
 		name, typ := "", ""
 		if c := op.FieldSet; c != nil && c.Name != nil && c.Type != nil {
@@ -164,4 +186,12 @@ func Describe(op Op) string {
 		return fmt.Sprintf("Set source %s to %s", op.Name, op.Kind)
 	}
 	return "Edit: " + op.Op
+}
+
+// plural is one or many, as n says.
+func plural(n int, one, many string) string {
+	if n == 1 {
+		return one
+	}
+	return many
 }

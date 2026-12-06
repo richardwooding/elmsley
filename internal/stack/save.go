@@ -187,10 +187,14 @@ func orderKeys(m *yaml.Node, order []string) {
 // is unchanged keeps old's nodes, with their comments and style: mapping
 // keys stay in old's order (new keys go at the end), list items are matched
 // by their id where they have one, and scalars equal in value are kept as
-// written.
+// written. An empty one-line list or mapping (`parts: []`) that gains
+// content is written out in block style, not as one long line.
 func merge(old, new *yaml.Node) *yaml.Node {
 	if old.Kind != new.Kind || old.Kind == yaml.AliasNode || old.Kind == yaml.DocumentNode {
 		return withComments(new, old)
+	}
+	if (old.Kind == yaml.MappingNode || old.Kind == yaml.SequenceNode) && len(old.Content) == 0 && len(new.Content) > 0 {
+		old.Style &^= yaml.FlowStyle
 	}
 	switch new.Kind {
 	case yaml.MappingNode:

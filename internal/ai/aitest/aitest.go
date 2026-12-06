@@ -68,7 +68,17 @@ func Reply(w http.ResponseWriter, requestBody []byte, status int, resp string) {
 	}
 	send("message_delta", map[string]any{
 		"delta": map[string]any{"stop_reason": msg["stop_reason"], "stop_sequence": nil},
-		"usage": map[string]any{"output_tokens": usage["output_tokens"]},
+		"usage": deltaUsage(usage),
 	})
 	send("message_stop", map[string]any{})
+}
+
+// deltaUsage is the usage a message_delta event carries: the output tokens,
+// and server tool use when the message had any.
+func deltaUsage(usage map[string]any) map[string]any {
+	out := map[string]any{"output_tokens": usage["output_tokens"]}
+	if st, ok := usage["server_tool_use"]; ok {
+		out["server_tool_use"] = st
+	}
+	return out
 }

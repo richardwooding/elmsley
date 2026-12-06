@@ -69,7 +69,8 @@ email.send(to: x)             -- library calls: name(args), named args with labe
   - `query "background-id" where status is "open" order by createdAt desc limit 10 offset 0`
     - bare names in `where`/`order by` are the background's fields.
   - `new record in "background-id"`
-  - `sql "select … where id = $1" with [x] from "source"` (SQL text must be a literal)
+  - `sql "select … where id = $1" with [x] from "source"` (a postgres or sqlite source; SQL text must
+    be a literal; keep to SQL both understand)
   - `request post "/path" from "source" with {…}` (methods get/post/put/patch/delete;
     for get/delete, `with` gives query parameters)
 - Dialogs: `ask "Question?"` (text, or empty if cancelled), `confirm "Sure?"` (boolean).

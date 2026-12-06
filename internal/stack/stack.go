@@ -121,8 +121,11 @@ func (s *Stack) MCPRecords() string {
 	return s.MCP.Records
 }
 
-// Source kinds.
+// Source kinds. A sqlite source keeps its records in a local SQLite file
+// (the stack's .elmsley/data.db unless the workspace names another), so it
+// needs no server; postgres and rest reach live systems.
 const (
+	SQLite   = "sqlite"
 	Postgres = "postgres"
 	REST     = "rest"
 )

@@ -54,7 +54,7 @@ func TestLoadErrors(t *testing.T) {
 	tests := []struct{ content, want string }{
 		{"sources:\n  db:\n    url: postgres://${MISSING}@x/y\n", `source "db": url uses ${MISSING}, which is not set`},
 		{"sources:\n  api:\n    url: https://x\n    headers:\n      Authorization: Bearer ${NOPE}\n", `source "api": header Authorization uses ${NOPE}, which is not set`},
-		{"sources:\n  db: {}\n", `source "db": url is required`},
+		{"sources:\n  db: {}\n", `source "db": url (or, for a sqlite source, path) is required`},
 		{"sources:\n  db:\n    url: x\n    password: y\n", "field password not found"},
 		{"sources: [\n", "did not find expected node content"},
 	}
@@ -228,6 +228,56 @@ func TestMCPTokenProblems(t *testing.T) {
 		_, err := Load(write(t, tt.yaml), "", vars)
 		if err == nil || !strings.Contains(err.Error(), tt.want) {
 			t.Errorf("%q: got %v, want %s", tt.yaml, err, tt.want)
+		}
+	}
+}
+
+// The AI panel's web access and MCP servers.
+func TestAIServers(t *testing.T) {
+	ws, err := Load(write(t, `sources: {}
+ai:
+  web: false
+  mcp_servers:
+    - name: github
+      url: https://example.com/mcp
+      token: ${GH}
+    - name: files
+      command: [npx, -y, server, "${DIR}"]
+      env: { LOG: "${LOG}" }
+`), "", env(map[string]string{"GH": "tok", "DIR": "/srv/recipes", "LOG": "warn"}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if ws.AI.WebAllowed() {
+		t.Error("web: false")
+	}
+	gh, files := ws.AI.MCPServers[0], ws.AI.MCPServers[1]
+	if gh.URL != "https://example.com/mcp" || gh.Token != "tok" || len(gh.Command) != 0 {
+		t.Errorf("github = %+v", gh)
+	}
+	if strings.Join(files.Command, " ") != "npx -y server /srv/recipes" || files.Env["LOG"] != "warn" {
+		t.Errorf("files = %+v", files)
+	}
+	var none *AI
+	if !none.WebAllowed() || !(&AI{}).WebAllowed() {
+		t.Error("the web is allowed by default")
+	}
+}
+
+func TestAIServerProblems(t *testing.T) {
+	for _, tt := range []struct{ servers, want string }{
+		{"    - url: https://x\n", "mcp server 1 needs a name"},
+		{"    - name: Bad_Name\n      url: https://x\n", "names must be lower-case kebab-case"},
+		{"    - name: a\n      url: https://x\n    - name: a\n      url: https://y\n", `"a": named twice`},
+		{"    - name: a\n", "give url (a remote server) or command (a local one)"},
+		{"    - name: a\n      url: https://x\n      command: [x]\n", "give url (a remote server) or command (a local one)"},
+		{"    - name: a\n      url: http://x\n", "url must start with https://"},
+		{"    - name: a\n      command: [x]\n      token: t\n", "token is only for a remote (url) server"},
+		{"    - name: a\n      url: https://x\n      token: ${NOPE}\n", "ai: mcp server a token uses ${NOPE}, which is not set"},
+	} {
+		_, err := Load(write(t, "sources: {}\nai:\n  mcp_servers:\n"+tt.servers), "", env(nil))
+		if err == nil || !strings.Contains(err.Error(), tt.want) {
+			t.Errorf("%q: got %v, want %q", tt.servers, err, tt.want)
 		}
 	}
 }

@@ -29,6 +29,7 @@ function connect(): void {
   ws.addEventListener("open", () => {
     retries = 0;
     renderer.setConnected(true);
+    editor.endPreview(); // the new connection has no AI run
     // A link like /#refund-request opens that card (or those records), and
     // /#refund-request/4 that record; after a reconnect, where the person was.
     goToHash();
@@ -64,6 +65,8 @@ function goToHash(): void {
 function receive(m: ServerMsg): void {
   switch (m.type) {
     case "view": {
+      // While the AI's work is previewed, the stack's own view waits.
+      if (editor.holdView(m.view)) break;
       renderer.render(m.view);
       // Keep the address shareable: it names the current card or records.
       const current = m.view.nav?.find((n) => n.current);
@@ -94,6 +97,9 @@ function receive(m: ServerMsg): void {
       break;
     case "download":
       editor.onDownload(m.url, m.name);
+      break;
+    case "aiPreview":
+      editor.onAIPreview(m.view, m.changed ?? []);
       break;
     case "script":
       editor.onScript(m.script);

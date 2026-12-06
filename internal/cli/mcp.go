@@ -21,7 +21,7 @@ import (
 func mcpCmd(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	fset := flag.NewFlagSet("mcp", flag.ContinueOnError)
 	fset.SetOutput(stderr)
-	dataMode := fset.String("data", "auto", "where records come from: seed (the stack's seed/ files, in memory), live (the workspace's sources), or auto (live if the workspace file exists)")
+	dataMode := fset.String("data", "auto", dataHelp)
 	wsPath := fset.String("workspace", "elmsley.yaml", "workspace file with the data sources' connection details")
 	env := fset.String("env", os.Getenv("ELMSLEY_ENV"), "workspace environment to use, e.g. staging (default $ELMSLEY_ENV, else the top-level sources)")
 	role := fset.String("role", "user", "role of `the user`, as scripts see the agent (until sign-in exists)")
@@ -42,7 +42,7 @@ func mcpCmd(ctx context.Context, args []string, stdin io.Reader, stdout, stderr 
 		return exitUsage
 	}
 
-	o, code := openStack(ctx, "mcp", fset.Arg(0), *wsPath, *dataMode, *env, stderr, stderr)
+	o, code := openStack(ctx, "mcp", fset.Arg(0), *wsPath, *dataMode, *env, false, stderr, stderr)
 	if o == nil {
 		return code
 	}
@@ -52,7 +52,7 @@ func mcpCmd(ctx context.Context, args []string, stdin io.Reader, stdout, stderr 
 		fmt.Fprintf(stderr, "elmsley mcp: %v\n", err)
 		return exitError
 	}
-	rt.Sources = o.sources
+	o.attach(rt)
 	var emailNote string
 	rt.Mailer, emailNote = mailer(o.ws, stderr)
 	if *name == "" {

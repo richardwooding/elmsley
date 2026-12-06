@@ -30,7 +30,7 @@ func TestMCP(t *testing.T) {
 	var stderr syncBuffer
 	done := make(chan int, 1)
 	go func() {
-		done <- Main(context.Background(), []string{"mcp", "../../examples/refunds"}, inR, outW, &stderr)
+		done <- Main(context.Background(), []string{"mcp", "--data", "memory", "../../examples/refunds"}, inR, outW, &stderr)
 		outW.Close()
 	}()
 	go func() {
@@ -93,7 +93,7 @@ func TestMCPErrors(t *testing.T) {
 		want string
 	}{
 		{[]string{"mcp"}, exitUsage, "Usage: elmsley mcp [flags] stack-dir"},
-		{[]string{"mcp", "--data", "cloud", "../../examples/refunds"}, exitUsage, "elmsley mcp: --data must be seed, live or auto"},
+		{[]string{"mcp", "--data", "cloud", "../../examples/refunds"}, exitUsage, "elmsley mcp: --data must be seed, memory, live or auto"},
 		{[]string{"mcp", "../../examples/nope"}, exitError, "elmsley mcp:"},
 	}
 	for _, tt := range tests {
@@ -131,7 +131,7 @@ func TestServeMCP(t *testing.T) {
 	var out, errOut syncBuffer
 	done := make(chan int)
 	go func() {
-		done <- Main(ctx, []string{"serve", "--data", "seed", "--edit=false", "--ai=false", "--workspace", ws, "../../examples/refunds"},
+		done <- Main(ctx, []string{"serve", "--data", "memory", "--edit=false", "--ai=false", "--workspace", ws, "../../examples/refunds"},
 			strings.NewReader(""), &out, &errOut)
 	}()
 	var addr net.Addr
@@ -218,7 +218,7 @@ func runMCP(t *testing.T, args []string, requests []string, n int) (map[float64]
 
 // Over stdio, email.send is logged to stderr as serve does, not refused (#24).
 func TestMCPEmail(t *testing.T) {
-	replies, stderr := runMCP(t, []string{"--data", "seed", "../../examples/loan-desk"}, []string{
+	replies, stderr := runMCP(t, []string{"--data", "memory", "../../examples/loan-desk"}, []string{
 		`{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"test","version":"1"}}}`,
 		`{"jsonrpc":"2.0","method":"notifications/initialized"}`,
 		`{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"loan_send_reminder","arguments":{"key":1,"confirm":true}}}`,

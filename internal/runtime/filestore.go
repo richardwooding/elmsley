@@ -16,7 +16,9 @@ import (
 
 // FileStore is a MemStore kept in a JSON file: it starts from the file if
 // there is one, otherwise from the stack's seed data, and writes the file
-// after every change. It is for a single process, such as a desktop app.
+// after every change. Desktop apps from v0.12 and v0.13 kept their records
+// this way; apps now use SQLite (internal/data/sqlite) and read a FileStore
+// only to bring those records over.
 type FileStore struct {
 	*MemStore
 	path string

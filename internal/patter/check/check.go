@@ -13,7 +13,9 @@ package check
 
 import (
 	"fmt"
+	"slices"
 	"sort"
+	"strings"
 
 	"github.com/richardwooding/elmsley/internal/patter/ast"
 	"github.com/richardwooding/elmsley/internal/patter/token"
@@ -626,11 +628,11 @@ func (c *checker) expr(x ast.Expr) {
 			c.expr(x.Args)
 		}
 		if x.Source != nil {
-			c.source(x.Source, "postgres", "sql")
+			c.source(x.Source, "sql", "postgres", "sqlite")
 		}
 	case *ast.RequestExpr:
 		c.expr(x.Path)
-		c.source(x.Source, "rest", "request")
+		c.source(x.Source, "request", "rest")
 		if x.Data != nil {
 			c.expr(x.Data)
 		}
@@ -913,7 +915,7 @@ func (c *checker) boundBackground(name *ast.StringLit, what string) *Background 
 	return bg
 }
 
-func (c *checker) source(name *ast.StringLit, kind, what string) {
+func (c *checker) source(name *ast.StringLit, what string, kinds ...string) {
 	if c.env.Sources == nil {
 		return
 	}
@@ -921,8 +923,8 @@ func (c *checker) source(name *ast.StringLit, kind, what string) {
 	switch {
 	case !ok:
 		c.errorf(name.Pos(), "no data source %q in this stack", name.Value)
-	case got != kind:
-		c.errorf(name.Pos(), "`%s` needs a %s source; %s is %s", what, kind, name.Value, got)
+	case !slices.Contains(kinds, got):
+		c.errorf(name.Pos(), "`%s` needs a %s source; %s is %s", what, strings.Join(kinds, " or "), name.Value, got)
 	}
 }
 

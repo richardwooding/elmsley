@@ -40,6 +40,10 @@ type Config struct {
 	// Renderer, if set and available, lets the authoring agent look at the
 	// cards it lays out (see package render).
 	Renderer Renderer
+	// Web lets the authoring agent search and read the web.
+	Web bool
+	// MCPServers are MCP servers the authoring agent may use.
+	MCPServers []MCPServer
 }
 
 // Renderer draws a card of a stack as people see it.
@@ -58,6 +62,9 @@ type Client struct {
 	model    string
 	onUsage  func(string, Usage)
 	renderer Renderer
+	web      bool
+	mcp      []MCPServer
+	local    localMCP
 }
 
 // New returns a client.
@@ -73,7 +80,50 @@ func New(cfg Config) *Client {
 	if model == "" {
 		model = DefaultModel
 	}
-	return &Client{api: anthropic.NewClient(opts...), model: model, onUsage: cfg.OnUsage, renderer: cfg.Renderer}
+	return &Client{api: anthropic.NewClient(opts...), model: model, onUsage: cfg.OnUsage, renderer: cfg.Renderer, web: cfg.Web, mcp: cfg.MCPServers}
+}
+
+// Close stops the local MCP servers the client started.
+func (c *Client) Close() { c.local.close() }
+
+// tools returns the authoring agent's tools for one run (and the remote MCP
+// servers, which travel separately): its own, plus looking at cards, the
+// web and MCP servers when it has them.
+func (c *Client) tools(ctx context.Context, step func(string)) ([]anthropic.BetaToolUnionParam, []anthropic.BetaRequestMCPServerURLDefinitionParam, bool) {
+	tools := append([]anthropic.BetaToolUnionParam(nil), authorTools...)
+	look := c.renderer != nil && c.renderer.Available(ctx)
+	if look {
+		tools = append(tools, lookTool)
+	}
+	if c.web {
+		tools = append(tools,
+			anthropic.BetaToolUnionParam{OfWebSearchTool20260209: &anthropic.BetaWebSearchTool20260209Param{MaxUses: anthropic.Int(8)}},
+			anthropic.BetaToolUnionParam{OfWebFetchTool20260209: &anthropic.BetaWebFetchTool20260209Param{MaxUses: anthropic.Int(8)}},
+		)
+	}
+	var remote []anthropic.BetaRequestMCPServerURLDefinitionParam
+	for _, m := range c.mcp {
+		if m.URL == "" {
+			continue
+		}
+		r := anthropic.BetaRequestMCPServerURLDefinitionParam{Name: m.Name, URL: m.URL}
+		if m.Token != "" {
+			r.AuthorizationToken = anthropic.String(m.Token)
+		}
+		remote = append(remote, r)
+		tools = append(tools, anthropic.BetaToolUnionParam{OfMCPToolset: &anthropic.BetaMCPToolsetParam{MCPServerName: m.Name}})
+	}
+	if len(c.mcp) > len(remote) {
+		c.local.start(ctx, c.mcp)
+		c.local.mu.Lock()
+		tools = append(tools, c.local.params...)
+		notes := c.local.notes
+		c.local.mu.Unlock()
+		for _, n := range notes {
+			step(n)
+		}
+	}
+	return tools, remote, look
 }
 
 // Model returns the model the client uses.

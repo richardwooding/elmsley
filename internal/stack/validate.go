@@ -90,8 +90,8 @@ func (v *validator) stack() {
 		if !idPattern.MatchString(name) {
 			v.errorf(file, "source %q: names must be lower-case kebab-case, like billing-db", name)
 		}
-		if src == nil || src.Kind != Postgres && src.Kind != REST {
-			v.errorf(file, "source %q: kind must be postgres or rest", name)
+		if src == nil || src.Kind != SQLite && src.Kind != Postgres && src.Kind != REST {
+			v.errorf(file, "source %q: kind must be sqlite, postgres or rest", name)
 		}
 	}
 	if m := v.s.MCP; m != nil {
@@ -150,11 +150,11 @@ func (v *validator) background(b *Background) {
 		case src.Kind == REST && b.Path == "":
 			v.errorf(file, "path is required for rest source %q", b.Source)
 		}
-		if src != nil && src.Kind == Postgres && b.Path != "" {
+		if src != nil && src.Kind != REST && b.Path != "" {
 			v.errorf(file, "path is only for rest sources; use table")
 		}
 		if src != nil && src.Kind == REST && b.Table != "" {
-			v.errorf(file, "table is only for postgres sources; use path")
+			v.errorf(file, "table is only for postgres and sqlite sources; use path")
 		}
 		if b.REST != nil {
 			if src != nil && src.Kind != REST {

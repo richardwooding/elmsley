@@ -3,6 +3,7 @@ package data
 import (
 	"context"
 	"encoding/json"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -11,6 +12,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 
+	"github.com/richardwooding/elmsley/internal/email"
 	"github.com/richardwooding/elmsley/internal/patter/interp"
 	"github.com/richardwooding/elmsley/internal/runtime"
 	"github.com/richardwooding/elmsley/internal/stack"
@@ -148,6 +150,7 @@ func TestLiveRefund(t *testing.T) {
 		t.Fatal(err)
 	}
 	rt.Sources = conns
+	rt.Mailer = &email.Log{W: io.Discard} // approving emails the customer
 
 	c := &client{}
 	user := interp.NewRecord().Set("email", interp.Text("ops@example.com")).Set("role", interp.Text("manager"))

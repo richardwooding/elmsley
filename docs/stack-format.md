@@ -57,7 +57,7 @@ description: Approve and track customer refunds.
 start: dashboard                    # card or background ID shown first
 sources:                            # references only; connections and secrets
   billing-db:                       # live in the workspace, never in the stack
-    kind: postgres                  # postgres | rest
+    kind: postgres                  # sqlite | postgres | rest
   payments:
     kind: rest
 theme:                              # optional; how the stack looks
@@ -67,6 +67,16 @@ mcp:                                # optional; what agents may use over MCP
   records: write                    # none (default) | read | write
   actions: [approve, reject]        # buttons agents may press
 ```
+
+**sources.** A `sqlite` source keeps its records in a local SQLite file,
+the stack's `.elmsley/data.db` unless the workspace gives a `path`, so it
+needs no setup: its tables are made on first use, filled from `seed/`, and
+follow the backgrounds' fields. Use it for data the stack keeps itself. A
+`postgres` or `rest` source reaches a live system whose connection details
+live in the workspace. To move a sqlite stack to Postgres, give each bound
+background a `table` (good practice from the start), change the source's
+`kind` to `postgres`, create the tables, and add the URL to `elmsley.yaml`;
+see [Where records live](data.md).
 
 **theme.** The accent colour fills primary buttons and marks selections, links
 and charts. Elmsley derives each theme's shades from it and adjusts them until
@@ -128,7 +138,7 @@ in `cards/`.
 ```yaml
 name: Refund Request                # required
 source: billing-db                  # optional; makes the background bound
-table: refund_requests              # postgres sources: the table
+table: refund_requests              # sqlite and postgres sources: the table (sqlite: optional, default bg_<id>)
 path: /refunds                      # rest sources: the collection path
 key: id                             # bound backgrounds: the key field
 fields:

@@ -502,6 +502,24 @@ video.media { flex: 1; height: 100%; background: #000; object-fit: contain; }
 .dialog-actions { display: flex; justify-content: flex-end; gap: var(--sp-2); }
 
 /* A full-width bar under the top bar, pushing the card down, not over it. */
+/* The AI's working copy, shown while it builds: a banner above the card,
+   and a brief glow on each part it adds or changes. */
+.preview-banner { display: flex; align-items: center; gap: var(--sp-2); margin-bottom: var(--sp-3); padding: var(--sp-2) var(--sp-3); border-radius: 6px; border-left: 4px solid var(--tone-info); background: color-mix(in srgb, var(--tone-info) 12%, var(--surface)); color: var(--text); font-size: var(--fs-md); font-weight: 500; }
+.preview-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--tone-info); animation: preview-pulse 1.4s ease-in-out infinite; }
+@keyframes preview-pulse { 50% { opacity: 0.35; } }
+body.previewing .grid { outline: 2px dashed color-mix(in srgb, var(--tone-info) 55%, transparent); outline-offset: 4px; }
+.just-built { animation: just-built-in 1.2s ease-out; }
+/* The glow hugs what people see: a button or text itself, otherwise the part. */
+.just-built.part-button .part-btn, .just-built.part-text .text, .just-built:not(.part-button):not(.part-text) { animation: just-built-glow 1.2s ease-out; border-radius: 6px; }
+@keyframes just-built-in { 0% { opacity: 0; transform: scale(0.96); } 35%, 100% { opacity: 1; transform: none; } }
+@keyframes just-built-glow { 0%, 35% { box-shadow: 0 0 0 3px var(--tone-info); } 100% { box-shadow: 0 0 0 3px transparent; } }
+@media (prefers-reduced-motion: reduce) {
+  .preview-dot { animation: none; }
+  .just-built { animation: none; }
+  .just-built.part-button .part-btn, .just-built.part-text .text, .just-built:not(.part-button):not(.part-text) { animation: just-built-still 1.2s step-end; }
+  @keyframes just-built-still { 0% { box-shadow: 0 0 0 3px var(--tone-info); } 100% { box-shadow: none; } }
+}
+
 .status {
   padding: var(--sp-2) var(--sp-4);
   text-align: center;

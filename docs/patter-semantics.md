@@ -317,8 +317,8 @@ current record.
 - an `order by` column the background does not have
 - a `where` identifier that is both a column and a variable (§5.6 of the
   grammar)
-- `sql` with a non-postgres source, `request` with a non-rest source, or an
-  unknown source
+- `sql` with a source that is not postgres or sqlite, `request` with a
+  non-rest source, or an unknown source
 - `the current record` in a script that has none (a card, or an unbound
   background)
 - a field the record does not have, wherever the record's background is known

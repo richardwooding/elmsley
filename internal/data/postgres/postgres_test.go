@@ -8,73 +8,21 @@ import (
 	"testing"
 	"time"
 
-	"github.com/richardwooding/elmsley/internal/patter/ast"
+	"github.com/richardwooding/elmsley/internal/data/storetest"
 	"github.com/richardwooding/elmsley/internal/patter/interp"
-	"github.com/richardwooding/elmsley/internal/patter/parser"
 	"github.com/richardwooding/elmsley/internal/runtime"
 	"github.com/richardwooding/elmsley/internal/stack"
 )
 
 func people() *stack.Background {
-	return &stack.Background{ID: "people", Name: "People", Source: "db", Table: "elmsley_people", Key: "id", Fields: []*stack.Field{
-		{Name: "id", Type: stack.Number}, {Name: "name", Type: stack.Text}, {Name: "age", Type: stack.Number},
-		{Name: "tags", Type: stack.Text}, {Name: "born", Type: stack.Date},
-	}, Seed: []map[string]any{
-		{"id": 1, "name": "Ada", "age": 36, "tags": "math,code", "born": "1815-12-10"},
-		{"id": 2, "name": "Grace", "age": 85, "tags": "navy,code"},
-		{"id": 3, "name": "Edsger", "age": 72, "born": "1930-05-11"},
-		{"id": 4, "name": "Alan"},
-	}}
+	bg := storetest.People()
+	bg.Source, bg.Table = "db", "elmsley_people"
+	return bg
 }
 
-// parseQuery parses `query "people" <src>` and returns it with an Eval that
-// knows the given variables.
 func parseQuery(t *testing.T, src string, vars map[string]interp.Value) *interp.Query {
 	t.Helper()
-	x, errs := parser.ParseExpr([]byte(`query "people" ` + src))
-	if len(errs) > 0 {
-		t.Fatalf("parse %q: %v", src, errs)
-	}
-	q := x.(*ast.QueryExpr)
-	eval := func(e ast.Expr) (interp.Value, error) {
-		switch e := e.(type) {
-		case *ast.Ident:
-			if v, ok := vars[e.Name]; ok {
-				return v, nil
-			}
-			return nil, fmt.Errorf("%s is not set", e.Name)
-		case *ast.NumberLit:
-			return interp.Number(e.Value), nil
-		case *ast.StringLit:
-			return interp.Text(e.Value), nil
-		case *ast.EmptyLit:
-			return interp.Empty{}, nil
-		case *ast.UnaryExpr:
-			if n, ok := e.X.(*ast.NumberLit); ok {
-				return interp.Number(-n.Value), nil
-			}
-		case *ast.ListLit:
-			l := &interp.List{}
-			for _, el := range e.Elems {
-				switch el := el.(type) {
-				case *ast.StringLit:
-					l.Elems = append(l.Elems, interp.Text(el.Value))
-				case *ast.NumberLit:
-					l.Elems = append(l.Elems, interp.Number(el.Value))
-				}
-			}
-			return l, nil
-		}
-		return nil, fmt.Errorf("test eval cannot handle %T", e)
-	}
-	query := &interp.Query{Background: "people", Where: q.Where, OrderBy: q.OrderBy, Limit: interp.Empty{}, Offset: interp.Empty{}, Eval: eval}
-	if q.Limit != nil {
-		query.Limit, _ = eval(q.Limit)
-	}
-	if q.Offset != nil {
-		query.Offset, _ = eval(q.Offset)
-	}
-	return query
+	return storetest.ParseQuery(t, src, vars)
 }
 
 func TestCompileWhere(t *testing.T) {
@@ -103,13 +51,13 @@ func TestCompileWhere(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.where, func(t *testing.T) {
 			q := parseQuery(t, "where "+tt.where, vars)
-			b := &sqlBuilder{}
-			sql, err := compileWhere(b, q.Where, people(), q.Eval)
+			b := newBuilder()
+			sql, err := b.Where(q.Where, people(), q.Eval)
 			if err != nil {
 				t.Fatal(err)
 			}
-			if sql != tt.sql || fmt.Sprint(b.args) != tt.args {
-				t.Errorf("\ngot:  %s %v\nwant: %s %s", sql, b.args, tt.sql, tt.args)
+			if sql != tt.sql || fmt.Sprint(b.Args) != tt.args {
+				t.Errorf("\ngot:  %s %v\nwant: %s %s", sql, b.Args, tt.sql, tt.args)
 			}
 		})
 	}
@@ -120,7 +68,7 @@ func TestCompileWhere(t *testing.T) {
 		"name is in [\"a\", 1]": "must hold one type of value",
 	} {
 		q := parseQuery(t, "where "+where, vars)
-		if _, err := compileWhere(&sqlBuilder{}, q.Where, people(), q.Eval); err == nil || !strings.Contains(err.Error(), want) {
+		if _, err := newBuilder().Where(q.Where, people(), q.Eval); err == nil || !strings.Contains(err.Error(), want) {
 			t.Errorf("%s: got %v, want %q", where, err, want)
 		}
 	}
@@ -206,64 +154,14 @@ func testDB(t *testing.T) *DB {
 
 func names(t *testing.T, l *interp.List) string {
 	t.Helper()
-	var out []string
-	for _, e := range l.Elems {
-		out = append(out, interp.FormatText(e.(*interp.Record).Get("name")))
-	}
-	return strings.Join(out, ",")
+	return storetest.Names(l)
 }
 
-// TestMatchesMemStore runs the same queries against Postgres and the
+// TestMatchesMemStore runs the shared queries against Postgres and the
 // in-memory store, which must agree: a stack behaves the same on seed data
 // and on a real database.
 func TestMatchesMemStore(t *testing.T) {
-	db := testDB(t)
-	bg := people()
-	mem := runtime.NewMemStore(&stack.Stack{Backgrounds: []*stack.Background{bg}})
-	ctx := context.Background()
-	vars := map[string]interp.Value{"minimum": interp.Number(70), "who": interp.Text("Ada")}
-	for _, src := range []string{
-		"",
-		"where age > 50",
-		"where age > minimum",
-		"where age >= 72 and age <= 85",
-		"where age < 40 or name is \"Alan\"",
-		"where not (age > 50)",
-		"where name is who",
-		"where name is not who",
-		"where tags contains \"code\"",
-		"where tags is empty",
-		"where tags is not empty",
-		"where age is empty",
-		"where name is in [\"Ada\", \"Alan\"]",
-		"where name is not in [\"Ada\", \"Alan\"]",
-		"where age is in [36, 72]",
-		"where age + 10 > 90",
-		"where -age < -80",
-		"where name & \"!\" is \"Ada!\"",
-		"order by name",
-		"order by age desc",
-		"order by age",
-		"order by born",
-		"order by born desc, name",
-		"order by id limit 2",
-		"order by id limit 2 offset 1",
-		"offset 10",
-	} {
-		t.Run(src, func(t *testing.T) {
-			got, err := db.List(ctx, bg, parseQuery(t, src, vars))
-			if err != nil {
-				t.Fatal(err)
-			}
-			want, err := mem.List(ctx, bg, parseQuery(t, src, vars))
-			if err != nil {
-				t.Fatal(err)
-			}
-			if names(t, got) != names(t, want) {
-				t.Errorf("postgres %s, memory %s", names(t, got), names(t, want))
-			}
-		})
-	}
+	storetest.Conformance(t, testDB(t), people())
 }
 
 func TestRecordsRoundTrip(t *testing.T) {

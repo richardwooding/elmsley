@@ -98,7 +98,7 @@ func TestDiagnostics(t *testing.T) {
 		{"where unknown name", `  set r to query "refunds" where stauts is 1`, []string{"2:34: error: stauts is not set"}},
 		{"where ambiguous", "  set status to 1\n  set r to query \"refunds\" where status is status",
 			[]string{"3:34: error: status is both a field of refunds and a variable; rename the variable"}},
-		{"sql source kind", `  set r to sql "select 1" from "api"`, []string{"2:32: error: `sql` needs a postgres source; api is rest"}},
+		{"sql source kind", `  set r to sql "select 1" from "api"`, []string{"2:32: error: `sql` needs a postgres or sqlite source; api is rest"}},
 		{"request source kind", `  set r to request get "/" from "db"`, []string{"2:33: error: `request` needs a rest source; db is postgres"}},
 		{"unknown source", `  set r to sql "select 1" from "other"`, []string{`2:32: error: no data source "other" in this stack`}},
 

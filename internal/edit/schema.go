@@ -3,6 +3,7 @@ package edit
 import (
 	"errors"
 	"fmt"
+	"maps"
 	"slices"
 	"strconv"
 	"strings"
@@ -36,9 +37,14 @@ type BackgroundChanges struct {
 // bindings, and the stack's sources; ok is false for other ops.
 func applySchema(s *stack.Stack, op Op) (res Result, ok bool, err error) {
 	switch op.Op {
-	case "addField", "updateField", "deleteField", "updateBackground":
+	case "addField", "updateField", "deleteField", "updateBackground", "setSeed":
 	case "setSource":
 		return Result{}, true, setSource(s, op)
+	case "addBackground":
+		res, err := addBackground(s, op)
+		return res, true, err
+	case "deleteBackground":
+		return Result{}, true, deleteBackground(s, op)
 	default:
 		return Result{}, false, nil
 	}
@@ -47,6 +53,18 @@ func applySchema(s *stack.Stack, op Op) (res Result, ok bool, err error) {
 		return Result{}, true, fmt.Errorf("no background %q", op.Background)
 	}
 	switch op.Op {
+	case "setSeed":
+		if !b.IsBound() {
+			return Result{}, true, fmt.Errorf("background %s is not bound to a data source, so it has no records to sample", b.ID)
+		}
+		if len(op.Records) > MaxSeedRecords {
+			return Result{}, true, fmt.Errorf("at most %d sample records, not %d", MaxSeedRecords, len(op.Records))
+		}
+		b.Seed = nil
+		for _, rec := range op.Records {
+			b.Seed = append(b.Seed, maps.Clone(rec))
+		}
+		return Result{Background: b.ID}, true, nil
 	case "addField":
 		c := op.FieldSet
 		if c == nil || c.Name == nil || c.Type == nil {
@@ -237,6 +255,69 @@ func convert(v any, typ string) (any, bool) {
 	return nil, false
 }
 
+// MaxSeedRecords bounds a background's sample records: sample data, not a
+// database.
+const MaxSeedRecords = 500
+
+// addBackground adds a background: bound to a source (records) or, with
+// none, a template for cards. The stack's validation checks the rest.
+func addBackground(s *stack.Stack, op Op) (Result, error) {
+	c := op.BackgroundSet
+	if c == nil || c.Name == nil || strings.TrimSpace(*c.Name) == "" {
+		return Result{}, errors.New("addBackground needs backgroundSet.name")
+	}
+	id := op.Background
+	if id == "" {
+		id = freshID(kebab(*c.Name), func(id string) bool { return s.Background(id) != nil || s.Card(id) != nil })
+	}
+	if s.Background(id) != nil {
+		return Result{}, fmt.Errorf("there is already a background %q", id)
+	}
+	b := &stack.Background{ID: id, Name: *c.Name}
+	for _, set := range []struct {
+		to   *string
+		from *string
+	}{{&b.Source, c.Source}, {&b.Table, c.Table}, {&b.Path, c.Path}, {&b.Key, c.Key}} {
+		if set.from != nil {
+			*set.to = *set.from
+		}
+	}
+	for i, fc := range op.Fields {
+		if fc.Name == nil || fc.Type == nil {
+			return Result{}, fmt.Errorf("field %d needs a name and a type", i+1)
+		}
+		if b.Field(*fc.Name) != nil {
+			return Result{}, fmt.Errorf("field %s is given twice", *fc.Name)
+		}
+		f := &stack.Field{Name: *fc.Name}
+		changeField(s, b, f, &fc)
+		b.Fields = append(b.Fields, f)
+	}
+	if b.IsBound() && b.Key == "" {
+		return Result{}, errors.New("a background bound to a source needs a key: the field that identifies each record")
+	}
+	s.Backgrounds = append(s.Backgrounds, b)
+	return Result{Background: id}, nil
+}
+
+// deleteBackground removes a background no card uses; its sample records go
+// with it.
+func deleteBackground(s *stack.Stack, op Op) error {
+	b := s.Background(op.Background)
+	if b == nil {
+		return fmt.Errorf("no background %q", op.Background)
+	}
+	if cards := cardsOf(s, b); len(cards) > 0 {
+		names := make([]string, len(cards))
+		for i, c := range cards {
+			names[i] = c.ID
+		}
+		return fmt.Errorf("cards %s use background %s; delete them or give them another background first", strings.Join(names, ", "), b.ID)
+	}
+	s.Backgrounds = slices.DeleteFunc(s.Backgrounds, func(x *stack.Background) bool { return x == b })
+	return nil
+}
+
 // setSource adds or changes the stack's source op.Name to kind op.Kind, or
 // removes it when op.Kind is "".
 func setSource(s *stack.Stack, op Op) error {
@@ -250,8 +331,8 @@ func setSource(s *stack.Stack, op Op) error {
 		delete(s.Sources, op.Name)
 		return nil
 	}
-	if op.Kind != stack.Postgres && op.Kind != stack.REST {
-		return errors.New("a source's kind is postgres or rest")
+	if op.Kind != stack.SQLite && op.Kind != stack.Postgres && op.Kind != stack.REST {
+		return errors.New("a source's kind is sqlite, postgres or rest")
 	}
 	if s.Sources == nil {
 		s.Sources = map[string]*stack.Source{}

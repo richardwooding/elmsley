@@ -19,7 +19,13 @@ type Usage struct {
 	// Unpriced is set when a request used a model missing from the price
 	// list; CostUSD then covers only the others.
 	Unpriced bool `json:"unpriced,omitempty"`
+	// WebSearches counts the authoring agent's web searches, priced in
+	// CostUSD at webSearchPrice each.
+	WebSearches int64 `json:"webSearches,omitempty"`
 }
+
+// webSearchPrice is the list price of one web search ($10 per 1,000).
+const webSearchPrice = 0.01
 
 // price is a model's list price in US dollars per million tokens.
 type price struct{ in, out, cacheRead float64 }
@@ -47,6 +53,8 @@ func (u *Usage) add(model string, m anthropic.BetaUsage) {
 	u.CacheReadTokens += m.CacheReadInputTokens
 	u.CacheWriteTokens += m.CacheCreationInputTokens
 	u.OutputTokens += m.OutputTokens
+	u.WebSearches += m.ServerToolUse.WebSearchRequests
+	u.CostUSD += float64(m.ServerToolUse.WebSearchRequests) * webSearchPrice
 	p, ok := prices[model]
 	if !ok {
 		u.Unpriced = true
@@ -67,6 +75,9 @@ func (u Usage) String() string {
 		s += fmt.Sprintf(" (%s from cache)", commas(u.CacheReadTokens))
 	}
 	s += fmt.Sprintf(", %s out, ", commas(u.OutputTokens))
+	if u.WebSearches > 0 {
+		s += fmt.Sprintf("%d %s, ", u.WebSearches, plural(int(u.WebSearches), "web search", "web searches"))
+	}
 	switch {
 	case u.Unpriced && u.CostUSD == 0:
 		s += "cost unknown"

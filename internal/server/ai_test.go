@@ -121,7 +121,7 @@ func TestAIAuthoring(t *testing.T) {
 	for _, m := range msgs[:len(msgs)-1] {
 		progress = append(progress, m.Type+":"+m.Message)
 	}
-	if got := strings.Join(progress, "|"); got != `aiText:Addin|aiText:g it.|aiStep:Add button "Export" to card dashboard|aiText:Added an Ex|aiText:port button.` {
+	if got := strings.Join(progress, "|"); got != `aiText:Addin|aiText:g it.|aiStep:Add button "Export" to card dashboard|aiPreview:|aiText:Added an Ex|aiText:port button.` {
 		t.Errorf("progress = %s", got)
 	}
 	p := msgs[len(msgs)-1].Proposal

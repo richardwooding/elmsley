@@ -191,6 +191,7 @@ export type ServerMsg =
   | { type: "aiProposal"; proposal: Proposal | null }
   | { type: "results"; text: string; results: SearchResult[] | null }
   | { type: "download"; url: string; name: string }
+  | { type: "aiPreview"; view: View; changed?: string[] }
   | ({ type: "aiResult" } & AIResult);
 
 export type Direction = "next" | "previous" | "first" | "last";

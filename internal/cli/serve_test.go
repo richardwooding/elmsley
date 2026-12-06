@@ -47,7 +47,7 @@ func TestServe(t *testing.T) {
 	var out, errOut syncBuffer
 	done := make(chan int)
 	go func() {
-		done <- Main(ctx, []string{"serve", "../../examples/refunds"}, strings.NewReader(""), &out, &errOut)
+		done <- Main(ctx, []string{"serve", "--data", "memory", "../../examples/refunds"}, strings.NewReader(""), &out, &errOut)
 	}()
 
 	var addr net.Addr
@@ -100,7 +100,7 @@ func TestServeErrors(t *testing.T) {
 		{"script errors", []string{"serve", bad}, exitError, "x is not set"},
 		{"invalid stack", []string{"serve", invalid}, exitError, "field nom not found"},
 		{"missing dir", []string{"serve", filepath.Join(bad, "nope")}, exitError, "no such file"},
-		{"bad data mode", []string{"serve", "--data", "cloud", "../../examples/refunds"}, exitUsage, "--data must be seed, live or auto"},
+		{"bad data mode", []string{"serve", "--data", "cloud", "../../examples/refunds"}, exitUsage, "--data must be seed, memory, live or auto"},
 		{"live without workspace", []string{"serve", "--data", "live", "--workspace", filepath.Join(bad, "none.yaml"), "../../examples/refunds"}, exitError, "no such file"},
 		{"live with missing source", []string{"serve", "--data", "live", "--workspace", emptyWS, "../../examples/refunds"}, exitError, `source "billing-db": not defined in the workspace`},
 		{"unknown environment", []string{"serve", "--env", "staging", "--workspace", emptyWS, "../../examples/refunds"}, exitError, `no environment "staging" (it defines none)`},
@@ -118,7 +118,7 @@ func TestServeErrors(t *testing.T) {
 
 	listen = func(string, string) (net.Listener, error) { return nil, io.ErrClosedPipe }
 	defer func() { listen = net.Listen }()
-	if code, _, errOut := runCLI(t, ctx, "", "serve", "../../examples/refunds"); code != exitError || !strings.Contains(errOut, "closed pipe") {
+	if code, _, errOut := runCLI(t, ctx, "", "serve", "--data", "memory", "../../examples/refunds"); code != exitError || !strings.Contains(errOut, "closed pipe") {
 		t.Errorf("listen failure: exit %d, stderr %q", code, errOut)
 	}
 }

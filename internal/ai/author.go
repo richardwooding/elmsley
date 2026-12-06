@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strconv"
 	"strings"
 
 	"github.com/anthropics/anthropic-sdk-go/v2"
@@ -53,11 +54,27 @@ How to work:
 - When the look_at_card tool is offered, look at every card you lay out or change, as it will appear,
   and on a phone (phone: true) when parts sit side by side. Fix overlapping or crowded parts, ragged
   alignment and anything hard to read, then look again; two or three looks per card are usually enough.
+- When web search is offered, use it for facts you don't have (real recipes, an API's documentation,
+  reference data), and web fetch to read a page. Write any sample data in your own words, and say in your
+  summary what you looked up. Tools from MCP servers (named server__tool, or offered as a server's
+  toolset) are the person's own services: use them when the request calls for what they offer.
 - Write Patter exactly as described in the reference below. After writing scripts, call check and fix
   every error it reports. Warnings deserve a look too.
-- Schema changes (fields, bindings, sources) change the stack, not the database or API behind it. If you
-  add or change fields of a background bound to a database, say in your summary that its table needs the
-  matching columns. Prefer adding fields to renaming or deleting them, which can break scripts and data.
+- Keep records in bound backgrounds, Elmsley's record types: addBackground with typed fields, a key
+  and a source, then setSeed with a handful of realistic sample records (written in your own words).
+  Each record then has its own card (the background's parts, with field parts bound to its fields), with
+  previous/next, New, Save and Delete built in; a card lists records with a table part filled by
+  set table "list" to query "recipe" order by name, and the table's script (on click row, go to row,
+  end click) opens one. Use sql only for what query cannot express, and never create tables with sql.
+- For data the stack keeps itself (a recipe book, a tracker, an inventory), use a sqlite source: its
+  records live in a file beside the stack, start from the background's sample data and need no setup.
+  Use postgres or rest only when the person asks for one or names an existing database or API. Give
+  every bound background a table name (plural snake_case, like recipes), so the stack can move to
+  Postgres later by changing the source's kind.
+- Schema changes (fields, bindings, sources) change the stack, not a postgres database or API behind it:
+  sqlite tables follow the fields by themselves, but if you add or change fields of a background bound to
+  postgres, say in your summary that its table needs the matching columns. Prefer adding fields to
+  renaming or deleting them, which can break scripts and data.
 - Finish with a short summary for the person: what you changed and anything they should know. Plain
   sentences, no headings.
 
@@ -82,15 +99,22 @@ The edit tool takes one operation at a time:
   the stack script. script is the whole new source ("" removes it).
 - addCard: name, optional card ID, optional background (an unbound background's ID).
 - renameCard: card, name.  deleteCard: card.
+- addBackground: backgroundSet.name, backgroundSet.source (a source's name; none makes a template for
+  cards), backgroundSet.table, backgroundSet.key (the field identifying records, usually a number id),
+  and fields: a list of field settings as for fieldSet. background is an optional ID (lower-case
+  kebab-case, singular, like recipe). Then add its parts with addPart (background: its ID).
+- deleteBackground: background. Not while cards use it; its sample records go too.
+- setSeed: background (bound), records: the whole list of sample records, each an object of field values
+  with the key set (dates as 2006-01-02). Replaces any there were; [] removes them.
 - addField: background, fieldSet.name and fieldSet.type (text, number, boolean, date), plus fieldSet.label,
   fieldSet.enum (text: the allowed values), fieldSet.required, fieldSet.multiline (text).
 - updateField: background, field (its name), and the settings in fieldSet to change; fieldSet.name renames it
   (parts bound to it, the key and sample data follow; scripts do not, so fix them and run check).
 - deleteField: background, field. Not the key, nor a field a part shows.
-- updateBackground: background, backgroundSet with name, source, table (postgres), path (rest), key;
-  "" clears one. Binding needs source, table or path, and key together.
-- setSource: name, kind (postgres or rest); kind "" removes the source. Connection details are not part of
-  the stack: the person adds them to elmsley.yaml.
+- updateBackground: background, backgroundSet with name, source, table (sqlite, postgres), path (rest), key;
+  "" clears one. Binding needs source, table (optional for sqlite) or path, and key together.
+- setSource: name, kind (sqlite, postgres or rest); kind "" removes the source. sqlite needs nothing more.
+  Postgres and REST connection details are not part of the stack: the person adds them to elmsley.yaml.
 - setAction: card or background, part (a button), agents (true or false): whether AI agents may press
   the button over MCP ("let agents approve refunds"). The stack's mcp actions list follows.
 - setEmail: name (lower-case kebab-case), emailSet.subject, emailSet.body, emailSet.background (optional: the
@@ -109,15 +133,34 @@ The edit tool takes one operation at a time:
 // display, onStep (if set) is called with a short description of each step,
 // and onText with the agent's notes as it writes them.
 func (c *Client) Author(ctx context.Context, dir, request string, focus Focus, onStep, onText func(string)) (*Proposal, error) {
+	return c.AuthorWithProgress(ctx, dir, request, focus, Progress{Step: onStep, Text: onText})
+}
+
+// Progress follows the authoring agent as it works. Any field may be nil.
+type Progress struct {
+	// Step is a short description of each step.
+	Step func(string)
+	// Text is the agent's notes, in pieces as it writes them.
+	Text func(string)
+	// Change is called after each edit the working copy accepts, with the
+	// working copy as it now is. It runs inside the agent's loop, so s holds
+	// still while it is read; it must not keep s.
+	Change func(s *stack.Stack, op edit.Op, res edit.Result)
+}
+
+// AuthorWithProgress is Author, reporting progress as p says.
+func (c *Client) AuthorWithProgress(ctx context.Context, dir, request string, focus Focus, p Progress) (*Proposal, error) {
 	w, err := newWorkingCopy(dir)
 	if err != nil {
 		return nil, err
 	}
+	w.change = p.Change
+	onText := p.Text
 	var usage Usage
 	defer c.report("author", &usage)
 	step := func(s string) {
-		if onStep != nil {
-			onStep(s)
+		if p.Step != nil {
+			p.Step(s)
 		}
 	}
 
@@ -133,10 +176,10 @@ func (c *Client) Author(ctx context.Context, dir, request string, focus Focus, o
 		fmt.Sprintf("Request: %s\n\n%s\n\nThe stack now:\n%s", request, focusText, intro),
 	))}
 
-	tools := authorTools
-	look := c.renderer != nil && c.renderer.Available(ctx)
-	if look {
-		tools = append(append([]anthropic.BetaToolUnionParam(nil), authorTools...), lookTool)
+	tools, remote, look := c.tools(ctx, step)
+	var betas []anthropic.AnthropicBeta
+	if len(remote) > 0 {
+		betas = append(betas, anthropic.AnthropicBetaMCPClient2025_11_20)
 	}
 
 	for turn := 0; turn < maxTurns; turn++ {
@@ -147,6 +190,8 @@ func (c *Client) Author(ctx context.Context, dir, request string, focus Focus, o
 				CacheControl: anthropic.NewBetaCacheControlEphemeralParam(),
 			}},
 			Tools:        tools,
+			MCPServers:   remote,
+			Betas:        betas,
 			Messages:     messages,
 			OutputConfig: anthropic.BetaOutputConfigParam{Effort: anthropic.BetaOutputConfigEffortHigh},
 		}, &usage, onText)
@@ -157,16 +202,33 @@ func (c *Client) Author(ctx context.Context, dir, request string, focus Focus, o
 
 		var results []anthropic.BetaContentBlockParamUnion
 		for _, block := range msg.Content {
+			switch b := block.AsAny().(type) {
+			case anthropic.BetaServerToolUseBlock:
+				stepServerTool(b, step)
+				continue
+			case anthropic.BetaMCPToolUseBlock:
+				step("Used " + b.ServerName + ": " + b.Name)
+				continue
+			}
 			use, ok := block.AsAny().(anthropic.BetaToolUseBlock)
 			if !ok {
 				continue
 			}
+			input := []byte(use.JSON.Input.Raw())
 			if use.Name == "look_at_card" && look {
-				results = append(results, c.look(ctx, w, use.ID, []byte(use.JSON.Input.Raw()), step))
+				results = append(results, c.look(ctx, w, use.ID, input, step))
 				continue
 			}
-			out, isErr := w.run(use.Name, []byte(use.JSON.Input.Raw()), step)
+			if out, isErr, ok := c.local.call(ctx, use.Name, input, step); ok {
+				results = append(results, anthropic.NewBetaToolResultBlock(use.ID, out, isErr))
+				continue
+			}
+			out, isErr := w.run(use.Name, input, step)
 			results = append(results, anthropic.NewBetaToolResultBlock(use.ID, out, isErr))
+		}
+		if msg.StopReason == anthropic.BetaStopReasonPauseTurn {
+			// A long run of web searches paused; sending the turn back resumes it.
+			continue
 		}
 		if msg.StopReason != anthropic.BetaStopReasonToolUse {
 			return &Proposal{
@@ -185,9 +247,10 @@ func (c *Client) Author(ctx context.Context, dir, request string, focus Focus, o
 // workingCopy is the agent's private copy of the stack and the edits made
 // to it so far.
 type workingCopy struct {
-	dir string
-	s   *stack.Stack
-	ops []edit.Op
+	dir    string
+	s      *stack.Stack
+	ops    []edit.Op
+	change func(*stack.Stack, edit.Op, edit.Result) // after each accepted edit; may be nil
 }
 
 func newWorkingCopy(dir string) (*workingCopy, error) {
@@ -204,6 +267,9 @@ func (w *workingCopy) apply(op edit.Op) (edit.Result, error) {
 	res, err := edit.Apply(w.s, op)
 	if err == nil {
 		w.ops = append(w.ops, op)
+		if w.change != nil {
+			w.change(w.s, op, res)
+		}
 		return res, nil
 	}
 	fresh, loadErr := stack.Load(w.dir)
@@ -321,6 +387,21 @@ func findPart(parts []*stack.Part, id string) *stack.Part {
 	return nil
 }
 
+// stepServerTool reports a web search or fetch as a progress step.
+func stepServerTool(b anthropic.BetaServerToolUseBlock, step func(string)) {
+	in, _ := b.Input.(map[string]any)
+	switch b.Name {
+	case "web_search":
+		if q, ok := in["query"].(string); ok {
+			step("Searched the web for " + strconv.Quote(q))
+		}
+	case "web_fetch":
+		if u, ok := in["url"].(string); ok {
+			step("Read " + u)
+		}
+	}
+}
+
 // look draws a card of the working copy and returns it as a tool result
 // holding the picture.
 func (c *Client) look(ctx context.Context, w *workingCopy, id string, input []byte, step func(string)) anthropic.BetaContentBlockParamUnion {
@@ -398,6 +479,20 @@ func tool(name, desc string, strict bool, props map[string]any, required ...stri
 	}}
 }
 
+// fieldSchema is a field's settings, as fieldSet and each of fields take them.
+var fieldSchema = map[string]any{
+	"type":                 "object",
+	"additionalProperties": false,
+	"properties": map[string]any{
+		"name":      map[string]any{"type": "string"},
+		"type":      map[string]any{"type": "string", "enum": []string{"text", "number", "boolean", "date"}},
+		"label":     map[string]any{"type": "string"},
+		"enum":      map[string]any{"type": "array", "items": map[string]any{"type": "string"}},
+		"required":  map[string]any{"type": "boolean"},
+		"multiline": map[string]any{"type": "boolean"},
+	},
+}
+
 // lookTool is offered when the client has a renderer that works here.
 var lookTool = tool("look_at_card", "See a card of the working copy as people will: a picture of it drawn in a browser with the stack's sample data. card is a card ID, or a bound background's ID for its first record; phone draws it at a phone's width.", true, map[string]any{
 	"card":  map[string]any{"type": "string", "description": "Card ID, or a bound background's ID"},
@@ -415,7 +510,8 @@ var authorTools = []anthropic.BetaToolUnionParam{
 			"required":             []string{"op"},
 			"properties": map[string]any{
 				"op": map[string]any{"type": "string", "enum": []string{"addPart", "updatePart", "deletePart", "setScript", "addCard", "renameCard", "deleteCard",
-					"addField", "updateField", "deleteField", "updateBackground", "setSource", "setMCP", "setAction", "setEmail", "deleteEmail", "setTheme"}},
+					"addField", "updateField", "deleteField", "updateBackground", "addBackground", "deleteBackground", "setSeed",
+					"setSource", "setMCP", "setAction", "setEmail", "deleteEmail", "setTheme"}},
 				"themeSet": map[string]any{
 					"type":                 "object",
 					"additionalProperties": false,
@@ -448,18 +544,13 @@ var authorTools = []anthropic.BetaToolUnionParam{
 				"name":       map[string]any{"type": "string"},
 				"script":     map[string]any{"type": "string"},
 				"field":      map[string]any{"type": "string"},
-				"kind":       map[string]any{"type": "string", "enum": []string{"", "postgres", "rest"}},
-				"fieldSet": map[string]any{
-					"type":                 "object",
-					"additionalProperties": false,
-					"properties": map[string]any{
-						"name":      map[string]any{"type": "string"},
-						"type":      map[string]any{"type": "string", "enum": []string{"text", "number", "boolean", "date"}},
-						"label":     map[string]any{"type": "string"},
-						"enum":      map[string]any{"type": "array", "items": map[string]any{"type": "string"}},
-						"required":  map[string]any{"type": "boolean"},
-						"multiline": map[string]any{"type": "boolean"},
-					},
+				"kind":       map[string]any{"type": "string", "enum": []string{"", "sqlite", "postgres", "rest"}},
+				"fieldSet":   fieldSchema,
+				"fields":     map[string]any{"type": "array", "items": fieldSchema, "description": "addBackground: its fields, in order"},
+				"records": map[string]any{
+					"type":        "array",
+					"description": "setSeed: the sample records, each an object of field values (dates as 2006-01-02), with the key field set",
+					"items":       map[string]any{"type": "object"},
 				},
 				"backgroundSet": map[string]any{
 					"type":                 "object",

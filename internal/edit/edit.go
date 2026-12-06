@@ -34,7 +34,13 @@ import (
 //	updateField       background, field, fieldSet (a new name renames it)
 //	deleteField       background, field
 //	updateBackground  background, backgroundSet
-//	setSource         name, kind (postgres | rest; "" removes the source)
+//	setSource         name, kind (sqlite | postgres | rest; "" removes the source)
+//	addBackground     backgroundSet (name required; source, table, key), fields,
+//	                  background (optional ID): a record type, or with no source a
+//	                  template for cards
+//	deleteBackground  background: not while cards use it; its sample records go too
+//	setSeed           background (bound), records: replaces its sample records
+//	                  (at most MaxSeedRecords; [] removes them)
 //	setMCP      mcpSet: records (none | read | write) and/or the whole actions list
 //	setAction   card|background, part (a button), agents (true lists it as an
 //	            action, written as its bare ID when that is unambiguous)
@@ -66,6 +72,8 @@ type Op struct {
 	Agents        *bool              `json:"agents,omitempty"`
 	Data          string             `json:"data,omitempty"`
 	ThemeSet      *ThemeChanges      `json:"themeSet,omitempty"`
+	Fields        []FieldChanges     `json:"fields,omitempty"`  // addBackground: its fields
+	Records       []map[string]any   `json:"records,omitempty"` // setSeed: the sample records
 }
 
 // ThemeChanges are the theme settings a setTheme edit changes; nil fields
@@ -107,9 +115,10 @@ type PartChanges struct {
 
 // Result reports what an edit created.
 type Result struct {
-	Part  string `json:"part,omitempty"`
-	Card  string `json:"card,omitempty"`
-	Asset string `json:"asset,omitempty"` // addAsset: the new asset's path
+	Part       string `json:"part,omitempty"`
+	Card       string `json:"card,omitempty"`
+	Background string `json:"background,omitempty"` // addBackground: the new background's ID
+	Asset      string `json:"asset,omitempty"`      // addAsset: the new asset's path
 }
 
 // Apply performs op on s and validates the result. On error s may be

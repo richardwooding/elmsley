@@ -42,8 +42,10 @@ git clone https://github.com/richardwooding/elmsley && cd elmsley
 elmsley serve --role manager examples/refunds
 ```
 
-Open http://localhost:8080. The example runs on sample data from its `seed/`
-folder, held in memory, so there is nothing else to set up. `--role` sets
+Open http://localhost:8080. The example starts from sample data in its
+`seed/` folder and keeps your changes in `.elmsley/data.db` beside it, so
+there is nothing else to set up (`--reset-data` starts afresh; see
+[Where records live](docs/data.md)). `--role` sets
 `the user.role`, which the example's approval rule checks.
 
 For a bigger example, try `elmsley serve examples/loan-desk`: an equipment
@@ -91,7 +93,9 @@ and everyone viewing the stack sees them at once. One person edits at a time;
 
 **Ask the AI.** With Anthropic credentials (`ANTHROPIC_API_KEY`, or `ai.api_key`
 in `elmsley.yaml`), describe what you want built and review the changes the
-assistant proposes before applying them. The script editor can explain and fix
+assistant proposes before applying them. It can search the web, look at the
+cards it lays out, and use MCP servers you configure (see [The AI
+assistant](docs/ai.md)). The script editor can explain and fix
 scripts, and scripts can call `ask ai "…" as one of ["low", "high"]` for answers
 of a given type. Each AI result shows the tokens it used and an estimated cost,
 and `serve` logs the same for every call. `--ai=false` turns this off.

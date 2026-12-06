@@ -232,7 +232,7 @@ func TestValidation(t *testing.T) {
 		{"unknown key", map[string]string{"stack.yaml": "name: S\ncolour: red\n"}, "stack.yaml: line 2: field colour not found"},
 		{"yaml syntax", map[string]string{"stack.yaml": "name: [\n"}, "stack.yaml: line 1: did not find expected node content"},
 		{"wrong yaml type", map[string]string{"stack.yaml": "name: [a]\n"}, "cannot unmarshal !!seq into string"},
-		{"bad source kind", map[string]string{"stack.yaml": "name: S\nsources:\n  db:\n    kind: mysql\n"}, `source "db": kind must be postgres or rest`},
+		{"bad source kind", map[string]string{"stack.yaml": "name: S\nsources:\n  db:\n    kind: mysql\n"}, `source "db": kind must be sqlite, postgres or rest`},
 		{"bad source name", map[string]string{"stack.yaml": "name: S\nsources:\n  My_DB:\n    kind: rest\n"}, `source "My_DB": names must be lower-case kebab-case`},
 		{"bad start", map[string]string{"stack.yaml": "name: S\nstart: nowhere\n"}, `start "nowhere" is not a card or background`},
 		{"bad mcp records", map[string]string{"stack.yaml": "name: S\nmcp:\n  records: all\n"}, `stack.yaml: mcp: records must be none, read or write, not "all"`},
@@ -257,7 +257,7 @@ func TestValidation(t *testing.T) {
 		{"page size on link paging", bg("name: B\nsource: api\npath: /x\nrest: {paging: link, page_size: 50}\nkey: id\nfields:\n  - name: id\n    type: number\n"), "rest page_size is only for paging page"},
 		{"filter not a field", bg("name: B\nsource: api\npath: /x\nrest: {filters: [status]}\nkey: id\nfields:\n  - name: id\n    type: number\n"), `rest filter "status" is not a field`},
 		{"path on postgres", bg("name: B\nsource: db\ntable: t\npath: /x\nkey: id\nfields:\n  - name: id\n    type: number\n"), "path is only for rest sources"},
-		{"table on rest", bg("name: B\nsource: api\npath: /x\ntable: t\nkey: id\nfields:\n  - name: id\n    type: number\n"), "table is only for postgres sources"},
+		{"table on rest", bg("name: B\nsource: api\npath: /x\ntable: t\nkey: id\nfields:\n  - name: id\n    type: number\n"), "table is only for postgres and sqlite sources"},
 		{"key required", bg("name: B\nsource: db\ntable: t\n"), "key is required for a bound background"},
 		{"key must be field", bg("name: B\nsource: db\ntable: t\nkey: id\n"), `key "id" is not a field`},
 		{"unbound with table", bg("name: B\ntable: t\n"), "table needs a source"},
@@ -562,5 +562,68 @@ func TestMediaParts(t *testing.T) {
 		if err == nil || !strings.Contains(err.Error(), tt.want) {
 			t.Errorf("got %v\nwant %s", err, tt.want)
 		}
+	}
+}
+
+// A sqlite source needs no table name (its table is then bg_<id>), and may
+// have one, as Postgres will need; path stays REST's.
+func TestSQLiteSource(t *testing.T) {
+	const stackYAML = "name: S\nsources:\n  local:\n    kind: sqlite\n"
+	fields := "key: id\nfields:\n  - name: id\n    type: number\n"
+	for _, tc := range []struct{ name, bg, want string }{
+		{"no table", "name: B\nsource: local\n" + fields, ""},
+		{"a table", "name: B\nsource: local\ntable: books\n" + fields, ""},
+		{"a path", "name: B\nsource: local\npath: /books\n" + fields, "path is only for rest sources"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			_, err := Load(writeStack(t, map[string]string{"stack.yaml": stackYAML, "backgrounds/b/background.yaml": tc.bg}))
+			if tc.want == "" && err != nil {
+				t.Fatal(err)
+			}
+			if tc.want != "" && (err == nil || !strings.Contains(err.Error(), tc.want)) {
+				t.Fatalf("got %v, want %q", err, tc.want)
+			}
+		})
+	}
+}
+
+// A card written with an empty one-line list (parts: []) gets its new parts
+// in block style, while lists written on one line with content keep that
+// style.
+func TestSaveFillsEmptyFlowListInBlockStyle(t *testing.T) {
+	dir := writeStack(t, map[string]string{
+		"stack.yaml":           "name: S\nstart: home\n",
+		"cards/home/card.yaml": "name: Home\nparts: []\n",
+	})
+	s, err := Load(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c := s.Card("home")
+	c.Parts = append(c.Parts,
+		&Part{ID: "title", Kind: "text", Label: "Recipes", Row: 1, Span: 12},
+		&Part{ID: "list", Kind: "table", Label: "All", Row: 2, Span: 12, Props: map[string]any{"columns": []any{"name", "cuisine"}}},
+	)
+	if err := Save(s, dir); err != nil {
+		t.Fatal(err)
+	}
+	got, _ := os.ReadFile(filepath.Join(dir, "cards/home/card.yaml"))
+	if strings.Contains(string(got), "parts: [") || !strings.Contains(string(got), "parts:\n  - id: title\n") {
+		t.Errorf("card.yaml:\n%s", got)
+	}
+
+	// A one-line list that already had content stays on one line.
+	os.WriteFile(filepath.Join(dir, "cards/home/card.yaml"), []byte("name: Home\nparts:\n  - id: list\n    kind: table\n    label: All\n    row: 1\n    span: 12\n    props:\n      columns: [name, cuisine]\n"), 0o644)
+	s, err = Load(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.Card("home").Parts[0].Label = "Every recipe"
+	if err := Save(s, dir); err != nil {
+		t.Fatal(err)
+	}
+	got, _ = os.ReadFile(filepath.Join(dir, "cards/home/card.yaml"))
+	if !strings.Contains(string(got), "columns: [name, cuisine]") || !strings.Contains(string(got), "label: Every recipe") {
+		t.Errorf("card.yaml:\n%s", got)
 	}
 }

@@ -49,6 +49,8 @@
 //	{"type":"download", "url":"/export/<token>", "name":"Calculator-macOS.zip"}   fetch once, within 2 minutes
 //	{"type":"aiStep", "message":"Add button \"Export\" to card dashboard"}   progress
 //	{"type":"aiText", "message":"I'll add"}  the agent's notes as it writes them, in pieces
+//	{"type":"aiPreview", "view":{…}, "changed":["export"]}   the AI's working copy after each of its
+//	                                        edits, at the card it is working on; nothing is saved
 //	{"type":"aiProposal", "proposal":{…}}   see ai.Proposal; null once applied or discarded
 //	{"type":"aiResult", "explanation":"…", "usage":{…}} or {"type":"aiResult", "fix":{"script":"…", "summary":"…", "usage":{…}}}
 //	                                        usage: see ai.Usage (also in aiProposal)
@@ -219,9 +221,10 @@ type outMsg struct {
 	Outcome *edit.Outcome   `json:"outcome,omitempty"`
 	Script  *scriptText     `json:"script,omitempty"`
 	Results []runtime.Match `json:"results,omitempty"`
-	Text    string          `json:"text,omitempty"` // results: the search they answer
-	URL     string          `json:"url,omitempty"`  // download
-	Name    string          `json:"name,omitempty"` // download: the file's name
+	Text    string          `json:"text,omitempty"`    // results: the search they answer
+	URL     string          `json:"url,omitempty"`     // download
+	Changed []string        `json:"changed,omitempty"` // aiPreview: the parts just added or changed
+	Name    string          `json:"name,omitempty"`    // download: the file's name
 
 	Proposal    *ai.Proposal `json:"proposal"`
 	Explanation string       `json:"explanation,omitempty"`
@@ -306,6 +309,7 @@ func (s *Server) serveWS(w http.ResponseWriter, r *http.Request) {
 			s.broadcastEditor(context.Background())
 		}
 	}()
+	c.user = user
 	sess, err := s.rt.NewSession(ctx, c, user)
 	if sess == nil {
 		c.send(ctx, outMsg{Type: "error", Message: err.Error()})
@@ -493,10 +497,14 @@ func (s *Server) handleAI(ctx context.Context, c *conn, m inMsg) error {
 		if m.Focus != nil {
 			focus = *m.Focus
 		}
-		p, err := model.Author(actx, ed.Dir(), m.Request, focus, func(step string) {
-			c.send(ctx, outMsg{Type: "aiStep", Message: step})
-		}, func(text string) {
-			c.send(ctx, outMsg{Type: "aiText", Message: text})
+		preview := &previewer{c: c, target: focus.Card}
+		if preview.target == "" {
+			preview.target = focus.Background
+		}
+		p, err := model.AuthorWithProgress(actx, ed.Dir(), m.Request, focus, ai.Progress{
+			Step:   func(step string) { c.send(ctx, outMsg{Type: "aiStep", Message: step}) },
+			Text:   func(text string) { c.send(ctx, outMsg{Type: "aiText", Message: text}) },
+			Change: func(s *stack.Stack, op edit.Op, res edit.Result) { preview.change(ctx, s, op, res) },
 		})
 		if err != nil {
 			if errors.Is(err, context.Canceled) && ctx.Err() == nil {
@@ -673,9 +681,10 @@ func handle(ctx context.Context, sess *runtime.Session, m inMsg) error {
 // conn is one browser connection. It implements runtime.Client.
 type conn struct {
 	ws      *websocket.Conn
-	id      string       // identifies the tab to the editor lock
-	name    string       // the user's name, shown to others while editing
-	editor  *edit.Editor // nil when editing is off; holding its lock shows hidden parts
+	id      string         // identifies the tab to the editor lock
+	name    string         // the user's name, shown to others while editing
+	user    *interp.Record // `the user`, for previews of the AI's work too
+	editor  *edit.Editor   // nil when editing is off; holding its lock shows hidden parts
 	writeMu sync.Mutex
 	events  chan inMsg
 	refresh chan struct{}

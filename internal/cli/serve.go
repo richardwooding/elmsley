@@ -22,6 +22,7 @@ import (
 	"github.com/richardwooding/elmsley/internal/render"
 	"github.com/richardwooding/elmsley/internal/runtime"
 	"github.com/richardwooding/elmsley/internal/server"
+	"github.com/richardwooding/elmsley/internal/workspace"
 	"github.com/richardwooding/elmsley/web"
 )
 
@@ -33,7 +34,8 @@ func serveCmd(ctx context.Context, args []string, stdout, stderr io.Writer) int 
 	fset.SetOutput(stderr)
 	addr := fset.String("addr", "localhost:8080", "address to listen on")
 	role := fset.String("role", "admin", "role of `the user` (until sign-in exists)")
-	dataMode := fset.String("data", "auto", "where records come from: seed (the stack's seed/ files, in memory), live (the workspace's sources), or auto (live if the workspace file exists)")
+	dataMode := fset.String("data", "auto", dataHelp)
+	resetData := fset.Bool("reset-data", false, "start the stack's local data (.elmsley/data.db) afresh from its seed files")
 	wsPath := fset.String("workspace", "elmsley.yaml", "workspace file with the data sources' connection details")
 	env := fset.String("env", os.Getenv("ELMSLEY_ENV"), "workspace environment to use, e.g. staging (default $ELMSLEY_ENV, else the top-level sources)")
 	editable := fset.Bool("edit", true, "let browsers edit the stack (one at a time); edits are saved to stack-dir")
@@ -55,19 +57,19 @@ func serveCmd(ctx context.Context, args []string, stdout, stderr io.Writer) int 
 	}
 	dir := fset.Arg(0)
 
-	o, code := openStack(ctx, "serve", dir, *wsPath, *dataMode, *env, stdout, stderr)
+	o, code := openStack(ctx, "serve", dir, *wsPath, *dataMode, *env, *resetData, stdout, stderr)
 	if o == nil {
 		return code
 	}
 	defer o.close()
-	s, ws, store, sources, dataNote := o.stack, o.ws, o.store, o.sources, o.note
+	s, ws, store, dataNote := o.stack, o.ws, o.store, o.note
 
 	rt, err := runtime.New(s, store)
 	if err != nil {
 		fmt.Fprintf(stderr, "elmsley serve: %v\n", err)
 		return exitError
 	}
-	rt.Sources = sources
+	o.attach(rt)
 	var emailNote string
 	rt.Mailer, emailNote = mailer(ws, stderr)
 	var model *ai.Client
@@ -81,7 +83,16 @@ func serveCmd(ctx context.Context, args []string, stdout, stderr io.Writer) int 
 		}}
 		if ws != nil && ws.AI != nil {
 			cfg.Model, cfg.APIKey = ws.AI.Model, ws.AI.APIKey
+			for _, m := range ws.AI.MCPServers {
+				cfg.MCPServers = append(cfg.MCPServers, ai.MCPServer{Name: m.Name, URL: m.URL, Token: m.Token, Command: m.Command, Env: m.Env})
+			}
 		}
+		// The authoring agent may search the web unless the workspace says not.
+		var aiSettings *workspace.AI
+		if ws != nil {
+			aiSettings = ws.AI
+		}
+		cfg.Web = aiSettings.WebAllowed()
 		if *editable {
 			// The authoring agent looks at the cards it lays out, when Chrome
 			// is installed here.
@@ -90,6 +101,7 @@ func serveCmd(ctx context.Context, args []string, stdout, stderr io.Writer) int 
 			cfg.Renderer = look
 		}
 		model = ai.New(cfg)
+		defer model.Close() // stops local MCP servers
 		rt.AI = model
 	}
 	name := "user"

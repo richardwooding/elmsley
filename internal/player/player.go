@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"net"
 	"net/http"
 	"os"
@@ -18,6 +19,7 @@ import (
 	"time"
 
 	"github.com/richardwooding/elmsley/internal/bundle"
+	"github.com/richardwooding/elmsley/internal/data/sqlite"
 	"github.com/richardwooding/elmsley/internal/email"
 	"github.com/richardwooding/elmsley/internal/patter/check"
 	"github.com/richardwooding/elmsley/internal/patter/interp"
@@ -37,9 +39,10 @@ type App struct {
 	URL     string // where the window should point
 	DataDir string // where its files and records live
 
-	srv  *server.Server
-	http *http.Server
-	logs io.Closer
+	srv   *server.Server
+	http  *http.Server
+	logs  io.Closer
+	store *sqlite.DB
 }
 
 // Start unpacks the stack joined to the executable at exePath into
@@ -98,16 +101,18 @@ func start(stackZip []byte, dataRoot string) (*App, error) {
 	if len(problems) > 0 {
 		return nil, fmt.Errorf("the stack has errors:\n%s", strings.Join(problems, "\n"))
 	}
-	store, err := runtime.OpenFileStore(s, filepath.Join(home, "records.json"))
+	store, err := openData(s, home)
 	if err != nil {
 		return nil, err
 	}
 	rt, err := runtime.New(s, store)
 	if err != nil {
+		store.Close()
 		return nil, err
 	}
 	logs, err := os.OpenFile(filepath.Join(home, "email.log"), os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o644)
 	if err != nil {
+		store.Close()
 		return nil, err
 	}
 	rt.Mailer = &email.Log{W: logs}
@@ -124,11 +129,12 @@ func start(stackZip []byte, dataRoot string) (*App, error) {
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		logs.Close()
+		store.Close()
 		return nil, err
 	}
 	hs := &http.Server{Handler: srv, ReadHeaderTimeout: 10 * time.Second}
 	go hs.Serve(ln)
-	return &App{Name: s.Name, URL: "http://" + ln.Addr().String() + "/", DataDir: home, srv: srv, http: hs, logs: logs}, nil
+	return &App{Name: s.Name, URL: "http://" + ln.Addr().String() + "/", DataDir: home, srv: srv, http: hs, logs: logs, store: store}, nil
 }
 
 // removeOld removes unpacked copies of earlier versions of the stack.
@@ -148,4 +154,66 @@ func (a *App) Close() {
 	defer cancel()
 	a.http.Shutdown(ctx)
 	a.logs.Close()
+	a.store.Close()
+}
+
+// openData opens the app's records, data.db in its folder, made from the
+// stack's seed files the first time. Records an earlier version kept in
+// records.json are brought over once, and that file is set aside.
+func openData(s *stack.Stack, home string) (*sqlite.DB, error) {
+	path := filepath.Join(home, "data.db")
+	_, statErr := os.Stat(path)
+	fresh := errors.Is(statErr, fs.ErrNotExist)
+	db, err := sqlite.Open(path)
+	if err != nil {
+		return nil, err
+	}
+	old := filepath.Join(home, "records.json")
+	if _, err := os.Stat(old); err != nil || !fresh {
+		return db, nil
+	}
+	if err := importJSON(s, old, db); err != nil {
+		db.Close()
+		os.Remove(path)
+		return nil, fmt.Errorf("bringing over %s: %v", old, err)
+	}
+	if err := os.Rename(old, old+".imported"); err != nil {
+		db.Close()
+		return nil, err
+	}
+	return db, nil
+}
+
+// importJSON copies every record of a records.json into db, replacing the
+// seed records it starts with.
+func importJSON(s *stack.Stack, path string, db *sqlite.DB) error {
+	ctx := context.Background()
+	old, err := runtime.OpenFileStore(s, path)
+	if err != nil {
+		return err
+	}
+	for _, bg := range s.Backgrounds {
+		if !bg.IsBound() {
+			continue
+		}
+		seeded, err := db.List(ctx, bg, nil)
+		if err != nil {
+			return err
+		}
+		for _, e := range seeded.Elems {
+			if err := db.Delete(ctx, bg, e.(*interp.Record).Get(bg.Key)); err != nil {
+				return err
+			}
+		}
+		rows, err := old.List(ctx, bg, nil)
+		if err != nil {
+			return err
+		}
+		for _, e := range rows.Elems {
+			if _, err := db.Put(ctx, bg, e.(*interp.Record)); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
 }

@@ -270,22 +270,23 @@ func (s *Session) Delete(ctx context.Context, r *interp.Record) error {
 	return s.send(ctx, s.locationChain(""), nil, "openCard")
 }
 
-// SQL runs `sql "…"`. Without `from`, it uses the stack's only postgres source.
+// SQL runs `sql "…"`. Without `from`, it uses the stack's only postgres or
+// sqlite source.
 func (s *Session) SQL(ctx context.Context, query string, args []interp.Value, source string) (*interp.List, error) {
 	if s.rt.Sources == nil {
-		return nil, errors.New("sql needs live data sources; run with --data live")
+		return nil, errors.New("sql needs a data source; run with --data live or seed")
 	}
 	if source == "" {
-		var pg []string
+		var dbs []string
 		for name, src := range s.v.stack.Sources {
-			if src.Kind == stack.Postgres {
-				pg = append(pg, name)
+			if src.Kind == stack.Postgres || src.Kind == stack.SQLite {
+				dbs = append(dbs, name)
 			}
 		}
-		if len(pg) != 1 {
-			return nil, errors.New("this stack has more than one postgres source (or none); say which with `from`")
+		if len(dbs) != 1 {
+			return nil, errors.New("this stack has more than one database source (or none); say which with `from`")
 		}
-		source = pg[0]
+		source = dbs[0]
 	}
 	return s.rt.Sources.SQL(ctx, source, query, args)
 }

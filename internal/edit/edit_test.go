@@ -514,7 +514,7 @@ func TestSchemaEdits(t *testing.T) {
 		t.Errorf("table = %q", bg("refund-request").Table)
 	}
 	run(Op{Op: "setSource", Name: "crm", Kind: "rest"}, "")
-	run(Op{Op: "updateBackground", Background: "refund-request", BackgroundSet: &BackgroundChanges{Source: str("crm")}}, "table is only for postgres sources")
+	run(Op{Op: "updateBackground", Background: "refund-request", BackgroundSet: &BackgroundChanges{Source: str("crm")}}, "table is only for postgres and sqlite sources")
 	run(Op{Op: "setSource", Name: "billing-db"}, `source "billing-db" is not defined`)
 	run(Op{Op: "setSource", Name: "crm", Kind: "grpc"}, "postgres or rest")
 	run(Op{Op: "setSource", Name: "Bad_Name", Kind: "rest"}, "Bad_Name")
@@ -524,6 +524,17 @@ func TestSchemaEdits(t *testing.T) {
 	}
 	run(Op{Op: "setSource", Name: "crm"}, `no source "crm"`)
 	run(Op{Op: "addField", Background: "nope", FieldSet: &FieldChanges{Name: str("x"), Type: &text}}, `no background "nope"`)
+
+	// A sqlite source, and a background bound to it with no table name.
+	run(Op{Op: "setSource", Name: "local", Kind: "sqlite"}, "")
+	if s.Sources["local"] == nil || s.Sources["local"].Kind != stack.SQLite {
+		t.Fatalf("sources = %v", s.Sources)
+	}
+	run(Op{Op: "updateBackground", Background: "refund-request", BackgroundSet: &BackgroundChanges{Source: str("local"), Table: str("")}}, "")
+	if b := bg("refund-request"); b.Source != "local" || b.Table != "" {
+		t.Errorf("refund-request is bound to %q, table %q", b.Source, b.Table)
+	}
+	run(Op{Op: "setSource", Name: "x", Kind: "mysql"}, "a source's kind is sqlite, postgres or rest")
 }
 
 func TestDescribeSchemaOps(t *testing.T) {

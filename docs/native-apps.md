@@ -33,10 +33,11 @@ with errors is refused, as `serve` refuses it.
 - It shows the stack as the browser does, in a native window titled with
   the stack's name. Its server runs inside the app, on 127.0.0.1 only.
 - Records start from the stack's `seed/` files, and every save is kept in
-  `records.json` in the app's folder: `~/Library/Application Support/Elmsley
+  `data.db` (SQLite; see [Where records live](data.md)) in the app's folder: `~/Library/Application Support/Elmsley
   Apps/<slug>/` on macOS, `%AppData%\Elmsley Apps\<slug>\` on Windows,
   `~/.config/Elmsley Apps/<slug>/` on Linux. A newer export of the same stack
-  keeps them; fields it no longer has are dropped, new ones start empty.
+  keeps them; new fields start empty. (Apps from v0.12 and v0.13 kept a
+  `records.json`; a newer app brings its records over once.)
 - There is no editing, AI, MCP or live data. Email is written to
   `email.log` in the same folder instead of being sent.
 - `the user` is the computer's user name, with the role `admin`.

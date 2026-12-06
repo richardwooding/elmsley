@@ -13,6 +13,14 @@
 //	ai:                                      # optional; for the AI features
 //	  model: claude-opus-5-5                 # default
 //	  api_key: ${ANTHROPIC_API_KEY}          # default: the Anthropic SDK's usual lookup
+//	  web: true                              # the AI panel may search and read the web; default true
+//	  mcp_servers:                           # MCP servers the AI panel may use
+//	    - name: github                       # remote: Anthropic connects to it
+//	      url: https://example.com/mcp
+//	      token: ${GITHUB_MCP_TOKEN}         # optional
+//	    - name: files                        # local: Elmsley runs it and connects
+//	      command: [npx, -y, "@modelcontextprotocol/server-filesystem", /srv/recipes]
+//	      env: { LOG_LEVEL: warn }           # optional
 //	email:                                   # optional; without it, email.send only logs
 //	  from: Refunds <refunds@example.com>    # the sender of every message
 //	  smtp:
@@ -102,11 +110,29 @@ type SMTP struct {
 type AI struct {
 	Model  string `yaml:"model,omitempty"`
 	APIKey string `yaml:"api_key,omitempty"`
+	// Web lets the authoring agent search and read the web; nil means yes.
+	Web *bool `yaml:"web,omitempty"`
+	// MCPServers are MCP servers the authoring agent may use.
+	MCPServers []*MCPServer `yaml:"mcp_servers,omitempty"`
+}
+
+// WebAllowed reports whether the AI may use the web (the default).
+func (a *AI) WebAllowed() bool { return a == nil || a.Web == nil || *a.Web }
+
+// MCPServer is an MCP server for the authoring agent: remote (url, reached
+// by Anthropic's MCP connector) or local (command, run by Elmsley).
+type MCPServer struct {
+	Name    string            `yaml:"name"`
+	URL     string            `yaml:"url,omitempty"`
+	Token   string            `yaml:"token,omitempty"`
+	Command []string          `yaml:"command,omitempty"`
+	Env     map[string]string `yaml:"env,omitempty"`
 }
 
 // Source is how to reach one data source.
 type Source struct {
 	URL     string            `yaml:"url"`
+	Path    string            `yaml:"path,omitempty"` // sqlite: the file, relative to the workspace (default the stack's .elmsley/data.db)
 	Headers map[string]string `yaml:"headers,omitempty"`
 	Timeout time.Duration     `yaml:"timeout,omitempty"`
 }
@@ -127,6 +153,9 @@ type environment struct {
 	Email   *Email             `yaml:"email"`
 	MCP     *MCP               `yaml:"mcp"`
 }
+
+// mcpName is the form of an MCP server's name: it becomes part of tool names.
+var mcpName = regexp.MustCompile(`^[a-z][a-z0-9]*(-[a-z0-9]+)*$`)
 
 var envRef = regexp.MustCompile(`\$\{([A-Za-z_][A-Za-z0-9_]*)\}`)
 
@@ -190,8 +219,12 @@ func Load(path, env string, lookup func(string) (string, bool)) (*Workspace, err
 	sort.Strings(names)
 	for _, name := range names {
 		src := f.Sources[name]
-		if src == nil || src.URL == "" {
-			problems = append(problems, fmt.Sprintf("source %q: url is required", name))
+		if src == nil || src.URL == "" && src.Path == "" {
+			problems = append(problems, fmt.Sprintf("source %q: url (or, for a sqlite source, path) is required", name))
+			continue
+		}
+		if src.URL != "" && src.Path != "" {
+			problems = append(problems, fmt.Sprintf("source %q: give url or path, not both", name))
 			continue
 		}
 		expand := func(what, s string) string {
@@ -203,7 +236,7 @@ func Load(path, env string, lookup func(string) (string, bool)) (*Workspace, err
 				return v
 			})
 		}
-		out := &Source{URL: expand("url", src.URL), Timeout: src.Timeout}
+		out := &Source{URL: expand("url", src.URL), Path: expand("path", src.Path), Timeout: src.Timeout}
 		if len(src.Headers) > 0 {
 			out.Headers = map[string]string{}
 			for k, v := range src.Headers {
@@ -213,13 +246,53 @@ func Load(path, env string, lookup func(string) (string, bool)) (*Workspace, err
 		ws.Sources[name] = out
 	}
 	if f.AI != nil {
-		ws.AI = &AI{Model: f.AI.Model, APIKey: envRef.ReplaceAllStringFunc(f.AI.APIKey, func(ref string) string {
-			v, ok := lookup(envRef.FindStringSubmatch(ref)[1])
-			if !ok {
-				problems = append(problems, fmt.Sprintf("ai: api_key uses %s, which is not set", ref))
+		expand := func(what, s string) string {
+			return envRef.ReplaceAllStringFunc(s, func(ref string) string {
+				v, ok := lookup(envRef.FindStringSubmatch(ref)[1])
+				if !ok {
+					problems = append(problems, fmt.Sprintf("ai: %s uses %s, which is not set", what, ref))
+				}
+				return v
+			})
+		}
+		ws.AI = &AI{Model: f.AI.Model, APIKey: expand("api_key", f.AI.APIKey), Web: f.AI.Web}
+		seen := map[string]bool{}
+		for i, m := range f.AI.MCPServers {
+			if m == nil {
+				continue
 			}
-			return v
-		})}
+			where := fmt.Sprintf("ai: mcp server %q", m.Name)
+			switch {
+			case m.Name == "":
+				problems = append(problems, fmt.Sprintf("ai: mcp server %d needs a name", i+1))
+				continue
+			case !mcpName.MatchString(m.Name):
+				problems = append(problems, where+": names must be lower-case kebab-case, like github")
+			case seen[m.Name]:
+				problems = append(problems, where+": named twice")
+			}
+			seen[m.Name] = true
+			switch {
+			case (m.URL == "") == (len(m.Command) == 0):
+				problems = append(problems, where+": give url (a remote server) or command (a local one)")
+				continue
+			case m.URL != "" && !strings.HasPrefix(m.URL, "https://"):
+				problems = append(problems, where+": url must start with https://")
+			case m.Token != "" && m.URL == "":
+				problems = append(problems, where+": token is only for a remote (url) server")
+			}
+			out := &MCPServer{Name: m.Name, URL: m.URL, Token: expand("mcp server "+m.Name+" token", m.Token)}
+			for _, arg := range m.Command {
+				out.Command = append(out.Command, expand("mcp server "+m.Name+" command", arg))
+			}
+			if len(m.Env) > 0 {
+				out.Env = map[string]string{}
+				for k, v := range m.Env {
+					out.Env[k] = expand("mcp server "+m.Name+" env "+k, v)
+				}
+			}
+			ws.AI.MCPServers = append(ws.AI.MCPServers, out)
+		}
 	}
 	if f.Email != nil {
 		ws.Email = loadEmail(f.Email, lookup, &problems)
