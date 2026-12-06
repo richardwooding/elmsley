@@ -88,7 +88,9 @@ export class Editor {
       this.edit({ ...op, op: "updatePart", set: { props: { ...props, [key]: o.result.asset } } });
     }
     this.diagnostics = o.diagnostics ?? [];
-    if (o.result.part) this.selected = o.result.part;
+    // Select a part the edit made or renamed, but don't take back a part
+    // deselected while the edit was on its way.
+    if (o.result.part && (this.selected !== null || !(this.r.view?.parts ?? []).some((p) => p.id === o.result.part))) this.selected = o.result.part;
     if (o.reloadError) toast(`Saved, but not running until fixed: ${o.reloadError}`, "error");
     if (o.undid) toast(`Undid: ${o.undid}`);
     if (o.redid) toast(`Redid: ${o.redid}`);
@@ -270,7 +272,11 @@ export class Editor {
     for (const p of this.r.view?.parts ?? []) {
       const wrap = this.r.element(p.id);
       wrap?.classList.toggle("selected", p.id === id);
-      wrap?.querySelector(".edit-overlay")?.setAttribute("aria-pressed", String(p.id === id));
+      const overlay = wrap?.querySelector<HTMLElement>(".edit-overlay");
+      overlay?.setAttribute("aria-pressed", String(p.id === id));
+      // A part focused but no longer selected would choose itself again on
+      // its next focus event, such as the window coming back to the front.
+      if (p.id !== id && overlay && document.activeElement === overlay) overlay.blur();
     }
     if (this.r.view) this.renderInspector(this.r.view);
   }
