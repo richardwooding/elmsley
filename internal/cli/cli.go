@@ -32,6 +32,7 @@ Usage:
   elmsley check [--live] path ...
   elmsley serve [flags] stack-dir
   elmsley mcp [flags] stack-dir
+  elmsley export [flags] stack-dir
   elmsley version
   elmsley help
 
@@ -53,6 +54,9 @@ Commands:
   mcp    Serve a stack to one AI agent over MCP on stdin and stdout, as its
          stack.yaml's mcp section allows: tools to describe the stack and to
          list and read records. Data comes as for serve.
+  export Make a desktop app (macOS, Windows or Linux) of a stack: a player
+         with the stack inside, starting from its seed data and keeping
+         changes on the computer it runs on. See docs/native-apps.md.
 `
 
 // Main runs the command line and returns the process exit code.
@@ -72,6 +76,8 @@ func Main(ctx context.Context, args []string, stdin io.Reader, stdout, stderr io
 		return serveCmd(ctx, args[1:], stdout, stderr)
 	case "mcp":
 		return mcpCmd(ctx, args[1:], stdin, stdout, stderr)
+	case "export":
+		return exportCmd(ctx, args[1:], stdout, stderr)
 	case "version", "-version", "--version":
 		return versionCmd(stdout)
 	case "help", "-h", "-help", "--help":

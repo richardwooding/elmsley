@@ -32,7 +32,10 @@ go run ./cmd/elmsley fmt -l -w <paths>                         # gofmt-style for
 go run ./cmd/elmsley check examples/refunds                    # static checks for a stack or .pat files
 go run ./cmd/elmsley serve --role manager examples/refunds     # http://localhost:8080, ?edit opens edit mode
 go run ./cmd/elmsley mcp examples/refunds                      # MCP server on stdio (stack.yaml's mcp: section)
+go run ./cmd/elmsley export --players dist/players examples/calculator   # a desktop app (docs/native-apps.md)
 ```
+
+**Desktop apps** (`docs/native-apps.md`): `cmd/elmsley-player` is a Wails v3 window onto a stack served in-process by `internal/player`; it is behind the `player` build tag (`go build -tags player,production`), so `./...` skips it and needs no GTK. `internal/bundle` packs a stack (only `stack.OwnedRoots`, never `elmsley.yaml`), joins it to a player (a trailer on Windows/Linux, `Contents/Resources/stack.zip` in the macOS bundle) and fetches players from the release (`Players`, checksummed, cached). Records persist in `runtime.FileStore`. Build players with `cmd/elmsley-player/build.sh <platform>`; the release workflow's `players` jobs build all five and upload them with their own checksums. The editor's Export as app is the `exportApp` message, answered by a one-time `/export/{token}` download (edit lock required; `server.Options.Players`).
 
 `serve` and `mcp` share `openStack` (`internal/cli/open.go`) for loading, checking and connecting data, and `mailer` for email (SMTP from the workspace, else logged to stderr). `serve` uses live sources if `elmsley.yaml` exists (otherwise in-memory `seed/` data), saves edits straight into the stack directory, and enables AI unless `--ai=false`. Flags: `--data seed|live|auto`, `--workspace`, `--env` (an `environments:` entry in `elmsley.yaml` that replaces sources by name; default `$ELMSLEY_ENV`), `--edit`.
 

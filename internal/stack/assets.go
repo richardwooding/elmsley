@@ -92,3 +92,9 @@ func (s *Stack) OpenAsset(name string) (*os.File, error) {
 	defer root.Close()
 	return root.Open(filepath.FromSlash(name))
 }
+
+// OwnedRoots are the files and directories, relative to a stack's
+// directory, that hold the files the stack format owns. Anything else there
+// (a workspace's elmsley.yaml with its secrets, notes, a schema) is not part
+// of the stack. In assets/ only files of a served type belong to it.
+var OwnedRoots = []string{"stack.yaml", "stack.pat", "backgrounds", "cards", "seed", "emails", "assets"}

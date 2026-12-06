@@ -46,3 +46,23 @@ jobs:
           name: screenshots
           path: ${{ runner.temp }}/screenshots
           if-no-files-found: warn
+
+  # The desktop player is behind the player build tag, so the job above
+  # skips it; build it here so it keeps compiling.
+  player:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v7.0.1
+
+      - uses: actions/setup-go@v7.0.0
+        with:
+          go-version-file: go.mod
+
+      - name: Build the macOS player
+        env:
+          OUT: ${{ runner.temp }}/players
+        run: cmd/elmsley-player/build.sh darwin-universal
+
+      - name: Vet the player
+        run: go vet -tags player,production ./cmd/elmsley-player
+

@@ -1,5 +1,8 @@
 # Builds and publishes a release with GoReleaser when a v* tag is pushed:
 # binaries on the GitHub release, an image on ghcr.io, and a Homebrew cask.
+# Then it builds the desktop players (cmd/elmsley-player) on each platform
+# and adds them to the release, with their own checksums, for the editor's
+# Export as app (docs/native-apps.md).
 #   git tag v0.1.0 && git push origin v0.1.0
 name: release
 
@@ -43,3 +46,56 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           # Deploy key with write access to richardwooding/homebrew-tap only.
           HOMEBREW_TAP_DEPLOY_KEY: ${{ secrets.HOMEBREW_TAP_DEPLOY_KEY }}
+
+  players:
+    needs: goreleaser
+    strategy:
+      matrix:
+        include:
+          - { platform: darwin-universal, os: macos-latest }
+          - { platform: linux-amd64, os: ubuntu-latest }
+          - { platform: linux-arm64, os: ubuntu-24.04-arm }
+          - { platform: windows-amd64, os: ubuntu-latest }
+          - { platform: windows-arm64, os: ubuntu-latest }
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v7.0.1
+
+      - uses: actions/setup-go@v7.0.0
+        with:
+          go-version-file: go.mod
+
+      - name: Install GTK 4 and WebKitGTK 6.0
+        if: startsWith(matrix.platform, 'linux')
+        run: sudo apt-get update && sudo apt-get install -y build-essential pkg-config libgtk-4-dev libwebkitgtk-6.0-dev
+
+      - name: Build
+        env:
+          VERSION: ${{ github.ref_name }}
+          OUT: ${{ runner.temp }}/players
+        run: VERSION="${VERSION#v}" cmd/elmsley-player/build.sh ${{ matrix.platform }}
+
+      - uses: actions/upload-artifact@v7.0.2
+        with:
+          name: player-${{ matrix.platform }}
+          path: ${{ runner.temp }}/players/*.zip
+
+  publish-players:
+    needs: players
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v8.0.2
+        with:
+          pattern: player-*
+          merge-multiple: true
+          path: players
+
+      - name: Upload to the release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          cd players
+          sha256sum elmsley-player_*.zip > "elmsley-player_${TAG#v}_checksums.txt"
+          gh release upload "$TAG" elmsley-player_* --repo "$GITHUB_REPOSITORY" --clobber
+

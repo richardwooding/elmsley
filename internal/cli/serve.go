@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/richardwooding/elmsley/internal/ai"
+	"github.com/richardwooding/elmsley/internal/bundle"
 	"github.com/richardwooding/elmsley/internal/edit"
 	"github.com/richardwooding/elmsley/internal/mcp"
 	"github.com/richardwooding/elmsley/internal/patter/interp"
@@ -36,6 +37,7 @@ func serveCmd(ctx context.Context, args []string, stdout, stderr io.Writer) int 
 	env := fset.String("env", os.Getenv("ELMSLEY_ENV"), "workspace environment to use, e.g. staging (default $ELMSLEY_ENV, else the top-level sources)")
 	editable := fset.Bool("edit", true, "let browsers edit the stack (one at a time); edits are saved to stack-dir")
 	useAI := fset.Bool("ai", true, "offer the AI features (authoring, script help, ask ai); they call the Claude API")
+	playersDir := fset.String("players", "", "directory of player archives for the editor's Export as app (default $ELMSLEY_PLAYERS, else downloaded from the release)")
 	fset.Usage = func() {
 		fmt.Fprintln(stderr, "Usage: elmsley serve [flags] stack-dir")
 		fset.PrintDefaults()
@@ -113,8 +115,14 @@ func serveCmd(ctx context.Context, args []string, stdout, stderr io.Writer) int 
 	srv := server.New(rt, server.Options{
 		Assets: web.Assets(),
 		Editor: editor,
-		AI:     model,
-		MCP:    agents,
+		Players: func() *bundle.Players {
+			if editor == nil {
+				return nil
+			}
+			return players(*playersDir)
+		}(),
+		AI:  model,
+		MCP: agents,
 		User: func(*http.Request) *interp.Record {
 			return interp.NewRecord().Set("name", interp.Text(name)).Set("role", interp.Text(*role))
 		},

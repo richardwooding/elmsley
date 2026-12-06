@@ -92,6 +92,9 @@ function receive(m: ServerMsg): void {
     case "results":
       goTo.onResults(m.text, m.results ?? []);
       break;
+    case "download":
+      editor.onDownload(m.url, m.name);
+      break;
     case "script":
       editor.onScript(m.script);
       break;

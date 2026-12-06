@@ -25,6 +25,8 @@
 //	{"type":"script", "op":{"card":"dashboard", "part":"refresh"}}   fetch a script to edit
 //	{"type":"undo"} {"type":"redo"}         this tab's own edits
 //	{"type":"edit", "op":{"op":"addAsset", "name":"ship.png", "data":"<base64>"}}   upload a picture
+//	{"type":"exportApp", "platform":"darwin-universal"}   make a desktop app (needs the edit lock
+//	                                        and a server with players); answered by download
 //
 // AI (when the server has an AI client):
 //
@@ -44,6 +46,7 @@
 //	{"type":"editor", "editor":{"available":true, "editing":true, "by":"Ada"}}   lock state, to every tab
 //	{"type":"edited", "outcome":{…}}        see edit.Outcome
 //	{"type":"script", "script":{"path":"…", "text":"…"}}
+//	{"type":"download", "url":"/export/<token>", "name":"Calculator-macOS.zip"}   fetch once, within 2 minutes
 //	{"type":"aiStep", "message":"Add button \"Export\" to card dashboard"}   progress
 //	{"type":"aiText", "message":"I'll add"}  the agent's notes as it writes them, in pieces
 //	{"type":"aiProposal", "proposal":{…}}   see ai.Proposal; null once applied or discarded
@@ -64,13 +67,17 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"mime"
 	"net/http"
+	"strconv"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/coder/websocket"
 
 	"github.com/richardwooding/elmsley/internal/ai"
+	"github.com/richardwooding/elmsley/internal/bundle"
 	"github.com/richardwooding/elmsley/internal/edit"
 	"github.com/richardwooding/elmsley/internal/patter/ast"
 	"github.com/richardwooding/elmsley/internal/patter/interp"
@@ -90,6 +97,9 @@ type Options struct {
 	AI *ai.Client
 	// MCP, if set, serves agents at /mcp (see mcp.NewHTTPHandler).
 	MCP http.Handler
+	// Players, if set (with Editor), lets the editor export the stack as a
+	// desktop app (see package bundle).
+	Players *bundle.Players
 }
 
 // Server serves one stack.
@@ -98,13 +108,24 @@ type Server struct {
 	opts Options
 	mux  *http.ServeMux
 
-	mu    sync.Mutex
-	conns map[*conn]bool
+	mu        sync.Mutex
+	conns     map[*conn]bool
+	downloads map[string]download // exported apps waiting to be fetched, by token
 }
+
+// download is an exported app waiting for its one fetch.
+type download struct {
+	name    string
+	data    []byte
+	expires time.Time
+}
+
+// downloadTTL is how long an exported app waits to be fetched.
+const downloadTTL = 2 * time.Minute
 
 // New returns a server for rt.
 func New(rt *runtime.Runtime, opts Options) *Server {
-	s := &Server{rt: rt, opts: opts, mux: http.NewServeMux(), conns: map[*conn]bool{}}
+	s := &Server{rt: rt, opts: opts, mux: http.NewServeMux(), conns: map[*conn]bool{}, downloads: map[string]download{}}
 	s.mux.HandleFunc("GET /ws", s.serveWS)
 	if opts.MCP != nil {
 		for _, method := range []string{"GET", "POST", "DELETE"} {
@@ -112,6 +133,7 @@ func New(rt *runtime.Runtime, opts Options) *Server {
 		}
 	}
 	s.mux.HandleFunc("GET /assets/{path...}", s.serveAsset)
+	s.mux.HandleFunc("GET /export/{token}", s.serveExport)
 	s.mux.Handle("GET /", http.FileServerFS(opts.Assets))
 	return s
 }
@@ -179,7 +201,8 @@ type inMsg struct {
 	Value       any       `json:"value,omitempty"`
 	Dir         string    `json:"dir,omitempty"`
 	Card        string    `json:"card,omitempty"`
-	Key         string    `json:"key,omitempty"` // go: a record of the background named by card
+	Key         string    `json:"key,omitempty"`      // go: a record of the background named by card
+	Platform    string    `json:"platform,omitempty"` // exportApp
 	ID          int       `json:"id,omitempty"`
 	OK          bool      `json:"ok,omitempty"`
 }
@@ -197,6 +220,8 @@ type outMsg struct {
 	Script  *scriptText     `json:"script,omitempty"`
 	Results []runtime.Match `json:"results,omitempty"`
 	Text    string          `json:"text,omitempty"` // results: the search they answer
+	URL     string          `json:"url,omitempty"`  // download
+	Name    string          `json:"name,omitempty"` // download: the file's name
 
 	Proposal    *ai.Proposal `json:"proposal"`
 	Explanation string       `json:"explanation,omitempty"`
@@ -225,6 +250,14 @@ type editorState struct {
 	AI        bool   `json:"ai"`      // the AI features are on
 	Editing   bool   `json:"editing"` // this tab holds the lock
 	By        string `json:"by,omitempty"`
+	// Export lists the platforms the stack can be exported for, the first
+	// being this computer's, when the server has players.
+	Export []exportPlatform `json:"export,omitempty"`
+}
+
+type exportPlatform struct {
+	ID   string `json:"id"`
+	Name string `json:"name"`
 }
 
 type scriptText struct {
@@ -298,6 +331,8 @@ func (s *Server) serveWS(w http.ResponseWriter, r *http.Request) {
 				err = s.handleEdit(ctx, c, m)
 			case "aiAuthor", "aiApply", "aiDiscard", "aiScript":
 				err = s.handleAI(ctx, c, m)
+			case "exportApp":
+				err = s.exportApp(ctx, c, m.Platform)
 			case "search":
 				// Answered on its own: the view hasn't changed.
 				ms, err := sess.Search(ctx, m.Text, 12)
@@ -375,6 +410,59 @@ func (s *Server) handleEdit(ctx context.Context, c *conn, m inMsg) error {
 	c.send(ctx, outMsg{Type: "edited", Outcome: &out})
 	s.refreshOthers(c)
 	return nil
+}
+
+// exportApp makes a desktop app of the stack in the background (fetching a
+// player can take a while) and tells the tab where to download it.
+func (s *Server) exportApp(ctx context.Context, c *conn, platform string) error {
+	ed := s.opts.Editor
+	if ed == nil || s.opts.Players == nil {
+		return errors.New("exporting apps is not enabled on this server")
+	}
+	if !ed.HeldBy(c.id) {
+		return edit.ErrNotEditing
+	}
+	if !bundle.ValidPlatform(platform) {
+		return fmt.Errorf("there is no player for %q", platform)
+	}
+	go func() {
+		name, data, err := bundle.Build(ctx, ed.Dir(), platform, s.opts.Players)
+		if err != nil {
+			c.send(ctx, outMsg{Type: "error", Message: err.Error()})
+			return
+		}
+		token := newID()
+		s.mu.Lock()
+		now := time.Now()
+		for t, d := range s.downloads {
+			if now.After(d.expires) {
+				delete(s.downloads, t)
+			}
+		}
+		s.downloads[token] = download{name: name, data: data, expires: now.Add(downloadTTL)}
+		s.mu.Unlock()
+		c.send(ctx, outMsg{Type: "download", URL: "/export/" + token, Name: name})
+	}()
+	return nil
+}
+
+// serveExport hands over an exported app, once.
+func (s *Server) serveExport(w http.ResponseWriter, r *http.Request) {
+	token := r.PathValue("token")
+	s.mu.Lock()
+	d, ok := s.downloads[token]
+	delete(s.downloads, token)
+	s.mu.Unlock()
+	if !ok || time.Now().After(d.expires) {
+		http.Error(w, "This download has expired; export the app again.", http.StatusNotFound)
+		return
+	}
+	h := w.Header()
+	h.Set("Content-Type", "application/octet-stream")
+	h.Set("Content-Disposition", mime.FormatMediaType("attachment", map[string]string{"filename": d.name}))
+	h.Set("Content-Length", strconv.Itoa(len(d.data)))
+	h.Set("Cache-Control", "no-store")
+	w.Write(d.data)
 }
 
 // handleAI handles the AI messages.
@@ -493,7 +581,13 @@ func (s *Server) editorState(c *conn) *editorState {
 	if s.opts.Editor == nil {
 		return &editorState{}
 	}
-	return &editorState{Available: true, AI: s.opts.AI != nil, By: s.opts.Editor.Holder(), Editing: s.opts.Editor.HeldBy(c.id)}
+	st := &editorState{Available: true, AI: s.opts.AI != nil, By: s.opts.Editor.Holder(), Editing: s.opts.Editor.HeldBy(c.id)}
+	if s.opts.Players != nil {
+		for _, p := range bundle.Platforms {
+			st.Export = append(st.Export, exportPlatform{ID: p, Name: bundle.PlatformNames[p]})
+		}
+	}
+	return st
 }
 
 // broadcastEditor tells every tab who is editing.

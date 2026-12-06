@@ -61,6 +61,11 @@ The smallest complete stack is `examples/calculator`: a pocket calculator on
 one card, its keys all handled by one short script. Start there to see how a
 stack fits together; see [its README](examples/calculator/README.md).
 
+Any stack can become a desktop app for macOS, Windows or Linux: in the
+editor choose **Export as app**, or run `elmsley export examples/calculator`.
+The app runs offline from the stack's seed data and keeps changes on that
+computer; see [Desktop apps](docs/native-apps.md).
+
 With Docker, mount a stack and listen on all interfaces:
 
 ```sh

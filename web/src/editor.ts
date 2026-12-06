@@ -29,6 +29,9 @@ const FIELD_TYPES: FieldInfo["type"][] = ["text", "number", "boolean", "date"];
 
 export class Editor {
   private state: EditorState = { available: false, ai: false, editing: false };
+  /** The platform chosen for Export as app, and whether an export is under way. */
+  private exportPlatform = "";
+  private exporting = false;
   private selected: string | null = null;
   private diagnostics: Diagnostic[] = [];
   private pendingScript: ((s: { path: string; text: string }) => void) | null = null;
@@ -151,6 +154,10 @@ export class Editor {
   }
 
   onError(): void {
+    if (this.exporting) {
+      this.exporting = false;
+      this.refreshInspector();
+    }
     if (this.aiRunning) {
       this.aiRunning = false;
       this.refreshInspector();
@@ -667,7 +674,7 @@ export class Editor {
       }),
     );
     out.push(el("h3", { class: "insp-sub" }, "Add a part"), palette);
-    out.push(...this.backgroundPanel(v), ...this.sourcesPanel(v), ...this.lookPanel(v), ...this.emailsPanel(v), ...this.picturesPanel(v), ...this.agentsPanel(v));
+    out.push(...this.backgroundPanel(v), ...this.sourcesPanel(v), ...this.lookPanel(v), ...this.emailsPanel(v), ...this.picturesPanel(v), ...this.agentsPanel(v), ...this.exportPanel());
 
     const scripts: HTMLElement[] = [];
     const scriptButton = (label: string, op: EditOp, title: string) => {
@@ -1086,6 +1093,46 @@ export class Editor {
     subject.focus();
   }
 
+  /** exportPanel makes a desktop app of the stack: a player for the chosen
+   *  platform with the stack inside, starting from its seed data. */
+  private exportPanel(): HTMLElement[] {
+    const platforms = this.state.export ?? [];
+    if (!platforms.length) return [];
+    if (!platforms.some((p) => p.id === this.exportPlatform)) this.exportPlatform = thisPlatform(platforms.map((p) => p.id));
+    const pick = el("select", { class: "input" }, ...platforms.map((p) => el("option", { value: p.id }, p.name)));
+    pick.value = this.exportPlatform;
+    const go = el("button", { type: "button", class: "btn" }, this.exporting ? "Preparing…" : "Export as app");
+    go.disabled = this.exporting;
+    const note = el("p", { class: "insp-note" }, exportNote(this.exportPlatform));
+    pick.addEventListener("change", () => {
+      this.exportPlatform = pick.value;
+      note.textContent = exportNote(pick.value);
+    });
+    go.addEventListener("click", () => {
+      this.exporting = true;
+      go.disabled = true;
+      go.textContent = "Preparing…";
+      this.send({ type: "exportApp", platform: this.exportPlatform });
+    });
+    return [
+      el("h3", { class: "insp-sub" }, "Desktop app"),
+      el("label", { class: "insp-row" }, el("span", {}, "Platform"), pick),
+      el("div", { class: "insp-row" }, go),
+      note,
+    ];
+  }
+
+  /** onDownload saves an exported app, through the browser's downloads. */
+  onDownload(url: string, name: string): void {
+    this.exporting = false;
+    const a = el("a", { href: url, download: name, hidden: "" });
+    document.body.append(a);
+    a.click();
+    a.remove();
+    toast(`Downloading ${name}`);
+    this.refreshInspector();
+  }
+
   /** agentsPanel shows and sets what the stack offers AI agents over MCP:
    *  record access here, and buttons from each button's own panel. */
   private agentsPanel(v: View): HTMLElement[] {
@@ -1428,4 +1475,20 @@ function clamp(n: number, lo: number, hi: number): number {
 
 function capitalize(s: string): string {
   return s.charAt(0).toUpperCase() + s.slice(1);
+}
+
+/** thisPlatform guesses which of the platforms this browser runs on. */
+function thisPlatform(ids: string[]): string {
+  const ua = navigator.userAgent;
+  const arm = /arm|aarch64/i.test(ua);
+  const guess = /Mac/.test(ua) ? "darwin-universal" : /Windows/.test(ua) ? (arm ? "windows-arm64" : "windows-amd64") : /Linux/.test(ua) ? (arm ? "linux-arm64" : "linux-amd64") : "";
+  return ids.includes(guess) ? guess : ids[0];
+}
+
+/** exportNote says what to expect of an app for the platform. */
+function exportNote(platform: string): string {
+  const common = "The app starts from the stack's seed data and keeps changes on the computer it runs on. It has no editing, AI or email.";
+  if (platform.startsWith("darwin")) return `${common} It isn't signed by Apple: the first time, right-click it and choose Open.`;
+  if (platform.startsWith("windows")) return `${common} It isn't signed: if Windows warns, choose More info, then Run anyway. It needs WebView2 (part of Windows 10 and 11).`;
+  return `${common} It needs GTK 4 and WebKitGTK 6.0 (for example: sudo apt install libgtk-4-1 libwebkitgtk-6.0-4).`;
 }

@@ -89,6 +89,8 @@ export interface EditorState {
   ai: boolean;
   editing: boolean;
   by?: string;
+  /** Platforms the stack can be exported for as a desktop app, when the server has players. */
+  export?: { id: string; name: string }[];
 }
 
 export interface Diagnostic {
@@ -188,6 +190,7 @@ export type ServerMsg =
   | { type: "aiText"; message: string }
   | { type: "aiProposal"; proposal: Proposal | null }
   | { type: "results"; text: string; results: SearchResult[] | null }
+  | { type: "download"; url: string; name: string }
   | ({ type: "aiResult" } & AIResult);
 
 export type Direction = "next" | "previous" | "first" | "last";
@@ -205,4 +208,5 @@ export type ClientMsg =
   | { type: "aiAuthor"; request: string; focus: { card?: string; background?: string } }
   | { type: "aiCancel" | "aiDiscard" }
   | { type: "aiApply"; ops: EditOp[] }
+  | { type: "exportApp"; platform: string }
   | { type: "aiScript"; mode: "explain" | "fix"; op: EditOp; text: string; instruction?: string };

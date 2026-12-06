@@ -260,7 +260,7 @@ func (e *Editor) step(id string, undo bool) (Outcome, error) {
 
 // ownedRoots are where the files the stack format owns live. assets/ holds
 // pictures, so undo can put back an upload or a deletion.
-var ownedRoots = []string{"stack.yaml", "stack.pat", "backgrounds", "cards", "seed", "emails", "assets"}
+var ownedRoots = stack.OwnedRoots
 
 // contents remembers files read before, by path, size and modification
 // time, so the snapshots kept for undo share one copy of each picture

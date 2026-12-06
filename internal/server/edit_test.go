@@ -48,7 +48,8 @@ func startEditableServer(t *testing.T) (*httptest.Server, string) {
 		User: func(r *http.Request) *interp.Record {
 			return interp.NewRecord().Set("name", interp.Text(r.URL.Query().Get("name")))
 		},
-		Editor: edit.NewEditor(dir, rt),
+		Editor:  edit.NewEditor(dir, rt),
+		Players: testPlayers(t),
 	})
 	ts := httptest.NewServer(srv)
 	t.Cleanup(ts.Close)

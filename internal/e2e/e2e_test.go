@@ -75,8 +75,9 @@ func startExample(t *testing.T, example string, replies ...string) *env {
 		User: func(*http.Request) *interp.Record {
 			return interp.NewRecord().Set("name", interp.Text("Ada")).Set("role", interp.Text("manager"))
 		},
-		Editor: ed,
-		AI:     ai.New(ai.Config{APIKey: "test", BaseURL: apiServer.URL}),
+		Editor:  ed,
+		AI:      ai.New(ai.Config{APIKey: "test", BaseURL: apiServer.URL}),
+		Players: fakePlayers(t),
 	})
 	ts := httptest.NewServer(srv)
 	t.Cleanup(ts.Close)
